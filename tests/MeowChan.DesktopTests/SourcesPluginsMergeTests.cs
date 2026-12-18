@@ -1,3 +1,10 @@
+using System.Reflection;
+using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Threading;
+using MeowChan.Downloader;
+using MeowChan.Interfaces;
 using MeowChan.PluginHost.Contracts;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
@@ -14,6 +21,101 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class SourcesPluginsMergeTests
 {
+    [Theory]
+    [InlineData(false, 6)]
+    [InlineData(true, 3)]
+    public void LiveSourceRefreshKeepsMatchingCardsAndRefreshesTheAccountAndWatchDetails(bool booruOnly, int count) =>
+        BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        var page = new SourcesPage();
+        var window = new Window { Content = page, Width = 1400, Height = 820 };
+        window.Show();
+        try
+        {
+            SourceDescription description = Source("one", "One") with
+            {
+                Capabilities = SourceCapabilities.PostSearch,
+                Account = new(BooruAccountAccess.Optional, BooruAccountScheme.Basic, [], BooruAccountOperations.Search)
+            };
+            var provider = new ProviderDescriptor("one", "One", new Uri("https://example.test"),
+                booruOnly ? ProviderCapabilities.None : ProviderCapabilities.ThreadWatch, [], null, false);
+            var view = new DesktopSessionView([], [], [], DesktopSessionState.Ready, null);
+            SetCatalog(description);
+            page.Refresh([provider], view, true);
+            page.SelectSource("one");
+            Dispatcher.UIThread.RunJobs();
+            var cards = page.FindControl<UniformGrid>("CapabilityCards")!;
+            Control[] initial = cards.Children.ToArray();
+            Assert.Equal(count, initial.Length);
+            var account = page.FindControl<TextBlock>("SourceAccountHint")!;
+            Assert.Contains(Texts.T("booru.accounts.optional", "One"), account.Text);
+
+            SetCatalog(description with { Account = description.Account! with { Access = BooruAccountAccess.Required } });
+            var thread = new DesktopThreadEntry(42, new ThreadSnapshot(new ResourceId("one", "g", "123"),
+                "https://example.test/g/thread/123", "Fixture", "/media", ThreadActivity.Error, ThreadSourceState.Active,
+                null, 0, 0, new Dictionary<string, FailureInfo>(), null, new DownloadCounts(2, 0)), "One", "g");
+            page.Refresh([provider], view with { Threads = [thread] }, true);
+            Assert.Equal(initial, cards.Children.ToArray());
+            Assert.Contains(Texts.T("booru.accounts.required", "One"), account.Text);
+            Assert.Equal(42, Assert.Single(page.FindControl<ListBox>("SourceWatchesList")!.Items.OfType<SourceWatchRow>()).Target.WatchId);
+
+            Texts.SetLanguage("de");
+            page.Refresh([provider], view, true);
+            Assert.Equal(count, cards.Children.Count);
+            Assert.All(cards.Children, card => Assert.DoesNotContain(card, initial));
+            Assert.Contains(Texts.T("sources.originals"), CardTexts(cards));
+
+            cards.Children.Clear();
+            page.Refresh([provider], view, true);
+            Assert.Equal(count, cards.Children.Count);
+
+            using TempDirectory packs = new();
+            string pack = Path.Combine(packs.Path, "fr.json");
+            ReloadPack("Originaux (A)");
+            Texts.SetLanguage("fr");
+            page.Refresh([provider], view, true);
+            Control[] beforePackReplacement = cards.Children.ToArray();
+            Assert.Contains("Originaux (A)", CardTexts(cards));
+            ReloadPack("Originaux (B)");
+            Assert.Equal("fr", Texts.Language);
+            page.Refresh([provider], view, true);
+            Assert.All(cards.Children, card => Assert.DoesNotContain(card, beforePackReplacement));
+            Assert.Contains("Originaux (B)", CardTexts(cards));
+
+            page.Refresh([provider with { Capabilities = null }], view, true);
+            Assert.Equal(6, cards.Children.Count);
+            Assert.Contains(Texts.T("sources.unspecified"), CardTexts(cards));
+
+            void ReloadPack(string originals)
+            {
+                var strings = new Dictionary<string, string> { ["sources.originals"] = originals };
+                File.WriteAllText(pack, JsonSerializer.Serialize(new { schemaVersion = 1, code = "fr", nativeName = "Français", strings }));
+                Texts.Initialize(packs.Path);
+            }
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+        }
+
+        void SetCatalog(SourceDescription description)
+        {
+            var catalog = new PluginCatalogSnapshot(new(0, [], []), [Plugin("owner", "candidate", description)], []);
+            typeof(PluginsPage).GetField("_catalog", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(page.PluginManagement, catalog);
+        }
+
+        static IEnumerable<string?> CardTexts(UniformGrid cards) =>
+            cards.Children.OfType<Border>().SelectMany(card => Assert.IsType<StackPanel>(card.Child).Children.OfType<TextBlock>())
+                .Select(text => text.Text);
+    });
+
     [Fact]
     public void DescribedInactiveSourcesFollowRegisteredOnesAndHaveNoConsentOrCaptureAuthority()
     {

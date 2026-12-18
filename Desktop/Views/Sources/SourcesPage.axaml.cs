@@ -294,41 +294,7 @@ public partial class SourcesPage : UserControl
             ? string.Join(", ", row.Descriptor.SupportedHosts) : Texts.T("sources.unspecified"));
         this.FindControl<TextBlock>("SourceVersion")!.Text = Texts.T("sources.version", row.Descriptor.AdapterVersion ?? Texts.T("sources.unspecified"));
         this.FindControl<Expander>("AdapterDetails")!.Header = Texts.T("sources.details");
-        UniformGrid capabilities = this.FindControl<UniformGrid>("CapabilityCards")!;
-        capabilities.Children.Clear();
-        foreach ((ProviderCapabilities capability, string label) in new[]
-        {
-            (ProviderCapabilities.ThreadWatch, "sources.threads"), (ProviderCapabilities.BoardCatalog, "sources.catalog"),
-            (ProviderCapabilities.PostCapture, "sources.capture"), (ProviderCapabilities.OriginalMedia, "sources.originals"),
-            (ProviderCapabilities.Previews, "sources.previews")
-        })
-        {
-            if (row.IsBooruOnly && capability is ProviderCapabilities.ThreadWatch or ProviderCapabilities.BoardCatalog
-                or ProviderCapabilities.PostCapture) continue;
-            string state = row.Descriptor.Capabilities is not ProviderCapabilities supported ? "sources.unspecified"
-                : supported.HasFlag(capability) ? "sources.supported" : "sources.unsupported";
-            AddCapability(label, state);
-        }
-        if (row.SupportsPostSearch) AddCapability("sources.postSearch", "sources.supported");
-        capabilities.Columns = capabilities.Children.Count;
-
-        void AddCapability(string label, string state)
-        {
-            StackPanel labels = new StackPanel { Spacing = WorkspaceMetrics.Space4 };
-            TextBlock capabilityLabel = new() { Text = Texts.T(label), TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
-            TextBlock value = new() { Text = Texts.T(state), TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
-            labels.Children.Add(capabilityLabel);
-            labels.Children.Add(value);
-            Border card = new Border
-            {
-                Child = labels,
-                [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card"),
-                BorderThickness = new Thickness(0),
-                [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control"),
-                Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8)
-            };
-            capabilities.Children.Add(card);
-        }
+        RenderCapabilityCards(row);
         SourceCaptureAvailability.IsVisible = !row.IsBooruOnly;
         SourceCaptureAvailability.Text = Texts.T(row.Descriptor.CaptureAvailable
             ? "sources.captureAvailable" : "sources.captureUnavailable");
@@ -366,6 +332,56 @@ public partial class SourcesPage : UserControl
             this.FindControl<Button>(name)!.IsEnabled = _available && !IsBusy;
         RefreshWatchSelection();
         RefreshWorkViewPresentation();
+    }
+
+    private static readonly (ProviderCapabilities Capability, string Label)[] CapabilityLabels =
+    [
+        (ProviderCapabilities.ThreadWatch, "sources.threads"),
+        (ProviderCapabilities.BoardCatalog, "sources.catalog"),
+        (ProviderCapabilities.PostCapture, "sources.capture"),
+        (ProviderCapabilities.OriginalMedia, "sources.originals"),
+        (ProviderCapabilities.Previews, "sources.previews")
+    ];
+
+    private (ProviderCapabilities? Capabilities, bool BooruOnly, bool PostSearch) _renderedCapabilities;
+    private List<(string Label, string Value)> _renderedCapabilityTexts = new();
+
+    private void RenderCapabilityCards(SourceListRow row)
+    {
+        UniformGrid cards = this.FindControl<UniformGrid>("CapabilityCards")!;
+        var capabilities = (row.Descriptor.Capabilities, row.IsBooruOnly, row.SupportsPostSearch);
+        var texts = new List<(string Label, string Value)>(CapabilityLabels.Length + 1);
+        foreach ((ProviderCapabilities capability, string label) in CapabilityLabels)
+        {
+            if (row.IsBooruOnly && capability is ProviderCapabilities.ThreadWatch or ProviderCapabilities.BoardCatalog
+                or ProviderCapabilities.PostCapture) continue;
+            string state = row.Descriptor.Capabilities is not ProviderCapabilities supported ? "sources.unspecified"
+                : supported.HasFlag(capability) ? "sources.supported" : "sources.unsupported";
+            texts.Add((Texts.T(label), Texts.T(state)));
+        }
+        if (row.SupportsPostSearch) texts.Add((Texts.T("sources.postSearch"), Texts.T("sources.supported")));
+
+        if (cards.Children.Count == texts.Count && capabilities == _renderedCapabilities
+            && texts.SequenceEqual(_renderedCapabilityTexts)) return;
+
+        cards.Children.Clear();
+        foreach ((string label, string value) in texts)
+        {
+            StackPanel labels = new() { Spacing = WorkspaceMetrics.Space4 };
+            labels.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } });
+            labels.Children.Add(new TextBlock { Text = value, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } });
+            cards.Children.Add(new Border
+            {
+                Child = labels,
+                [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card"),
+                BorderThickness = new Thickness(0),
+                [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control"),
+                Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8)
+            });
+        }
+        cards.Columns = cards.Children.Count;
+        _renderedCapabilities = capabilities;
+        _renderedCapabilityTexts = texts;
     }
 
     private void RenderSourceMediaIntegrity(SourceListRow row)
