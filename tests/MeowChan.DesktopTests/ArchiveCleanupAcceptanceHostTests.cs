@@ -22,6 +22,179 @@ public sealed class ArchiveCleanupAcceptanceHostTests
 {
     private static ResourceId Id(string thread, string board = "g") => new("4chan", board, thread);
 
+    [Theory]
+    [InlineData(0, 4, 0)]
+    [InlineData(300, 6, 2)]
+    [InlineData(301, 6, 4)]
+    [InlineData(500, 6, 4)]
+    [InlineData(501, 10, 6)]
+    [InlineData(2000, 18, 16)]
+    public async Task CleanupReadsDirectoriesInBothCatalogInventoriesByPage(int count, int expectedOpens, int expectedSelects)
+    {
+        using Fixture fixture = new();
+        await fixture.SeedAsync(Enumerable.Range(1, count).Select(i => (Id(i.ToString("D4")), 0)).ToArray());
+        var first = Id("0001");
+        string additional = Path.Combine(fixture.Output, "extra");
+        if (count > 0)
+        {
+            Directory.CreateDirectory(additional);
+            using SqliteConnection connection = new($"Data Source={Path.Combine(fixture.Profile, "archive.db")};Pooling=False");
+            connection.Open();
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO archive_media_directories(source,board,thread,directory) VALUES
+                ('4chan','g','0001',$additional), ('4chan','g','0001',$alias);
+                """;
+            command.Parameters.AddWithValue("$additional", additional);
+            command.Parameters.AddWithValue("$alias", Path.Combine(additional, "."));
+            command.ExecuteNonQuery();
+        }
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        int opens = 0, selects = 0;
+        var observer = ArchiveSql.ConnectionOpenedForTests;
+        var prior = observer.Value;
+        ArchiveCleanupPreview preview;
+        try
+        {
+            observer.Value = connection =>
+            {
+                if (connection.DataSource != Path.Combine(fixture.Profile, "archive.db")) return;
+                Interlocked.Increment(ref opens);
+                SQLitePCL.raw.sqlite3_trace(connection.Handle!, (SQLitePCL.strdelegate_trace)((_, sql) =>
+                {
+                    if (sql.Contains("SELECT directory FROM archive_media_directories", StringComparison.OrdinalIgnoreCase)
+                        || sql.Contains("JOIN archive_media_directories", StringComparison.OrdinalIgnoreCase))
+                        Interlocked.Increment(ref selects);
+                }), null);
+            };
+            preview = await host.PrepareArchiveCleanupAsync([]);
+        }
+        finally { observer.Value = prior; }
+        Assert.True(preview.Complete, string.Join("; ", preview.Errors));
+        Assert.False(preview.IsStale);
+        Assert.Equal(count, preview.Rows.Count);
+        if (count > 0)
+        {
+            var directories = Assert.Single(preview.Rows, row => row.Id == first).Media.Directories.Select(item => item.Directory);
+            Assert.Equal(new[] { additional, fixture.Media(first) }.OrderBy(path => path, ArchiveCleanupMediaInventory.Paths), directories);
+        }
+        Assert.True(opens == expectedOpens && selects == expectedSelects,
+            $"{count} rows: {opens} opens and {selects} directory statements; expected {expectedOpens} and {expectedSelects}.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CleanupDetectsDirectoryOrManifestChangesDuringPreview(bool catalogChange)
+    {
+        using Fixture fixture = new();
+        var id = Id("100");
+        await fixture.SeedAsync((id, 1));
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        var stable = await host.PrepareArchiveCleanupAsync([]);
+        Assert.Equal(stable.EvidenceToken, (await host.PrepareArchiveCleanupAsync([])).EvidenceToken);
+        int passes = 0;
+        host.ArchiveCleanupMediaVerified = (directory, _) =>
+        {
+            if (directory != fixture.Media(id) || ++passes != 1) return;
+            if (!catalogChange)
+            {
+                string replacement = Path.Combine(fixture.Output, "replacement-manifest.json");
+                File.WriteAllText(replacement, """{"Version":1,"Entries":{}}""");
+                File.Move(replacement, Path.Combine(directory, ".meowchan-manifest.json"), overwrite: true);
+                return;
+            }
+            using SqliteConnection connection = new($"Data Source={Path.Combine(fixture.Profile, "archive.db")};Pooling=False");
+            connection.Open();
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "INSERT INTO archive_media_directories VALUES ('4chan','g','100',$extra)";
+            command.Parameters.AddWithValue("$extra", Path.Combine(fixture.Output, "new-directory"));
+            command.ExecuteNonQuery();
+        };
+        var changed = await host.PrepareArchiveCleanupAsync([]);
+        Assert.Equal(2, passes);
+        Assert.True(changed.IsStale);
+        Assert.Equal(stable.EvidenceToken, changed.EvidenceToken);
+        Assert.False((await host.PrepareArchiveCleanupExecutionAsync(changed, [id])).CanExecute);
+    }
+
+    [Fact]
+    public async Task CleanupScopedExecutionKeepsTheOtherBoardAndMatchesPreviewToken()
+    {
+        using Fixture fixture = new();
+        ResourceId selected = Id("100"), otherBoard = Id("100", "x");
+        await fixture.SeedAsync((selected, 1), (otherBoard, 1));
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        var preview = await host.PrepareArchiveCleanupAsync([]);
+        Assert.Equal(2, preview.Rows.Count);
+        var row = Assert.Single(preview.Rows, item => item.Id == selected);
+        var plan = await host.PrepareArchiveCleanupExecutionAsync(preview, [selected]);
+        Assert.True(plan.CanExecute, string.Join("; ", plan.Reasons));
+        Assert.Equal(row.EvidenceToken, Assert.Single(plan.Rows).EvidenceToken);
+
+        var result = await host.ExecuteArchiveCleanupAsync(plan);
+        Assert.Empty(result.Errors);
+        Assert.Equal(selected, Assert.Single(result.DeletedThreads));
+        Assert.True(File.Exists(Path.Combine(fixture.Media(otherBoard), "asset0.bin")));
+        var remaining = await host.PrepareArchiveCleanupAsync([]);
+        Assert.Equal(otherBoard, Assert.Single(remaining.Rows).Id);
+    }
+
+    [Fact]
+    public void CleanupIndexesTheBeforeJournalInOnePassAndPreservesOrderedMatches()
+    {
+        static ArchiveCleanupWorkEntry Entry(string url, string root, bool thread = true) =>
+            new(new WorkResource
+            {
+                Url = url, OutputRoot = root, IsThread = thread, Generation = 1, Intent = WorkIntent.Completed
+            }, []);
+
+        Assert.Null(DesktopSessionHost.IndexCleanupWork(null));
+        Assert.Empty(DesktopSessionHost.IndexCleanupWork(new([], [], false))!);
+        ArchiveCleanupWorkEntry[] unique = Enumerable.Range(1, 2000).Select(i =>
+            Entry("https://offline.invalid/g/thread/" + i, "/original")).ToArray();
+        CountingWorkEntries observed = new(unique);
+        var index = DesktopSessionHost.IndexCleanupWork(new(observed, [], false))!;
+        Assert.Equal(2000, observed.EntriesRead);
+        foreach (var entry in unique) Assert.Same(entry, Assert.Single(index[entry.Resource.Url]));
+        Assert.Equal(2000, observed.EntriesRead); // 2,000 lookups never revisit the journal.
+
+        const string url = "https://offline.invalid/g/thread/one";
+        var first = Entry(url, "/earlier");
+        var second = Entry(url, "/later");
+        var caseVariant = Entry(url.ToUpperInvariant(), "/case-variant");
+        var board = Entry(url, "/board", false);
+        ArchiveCleanupWorkEntry[] journal = [board, first, caseVariant, second];
+        var filtered = DesktopSessionHost.IndexCleanupWork(new(journal, [], false))!;
+        Assert.Equal(new[] { first, second }, filtered[url].ToArray());
+        Assert.Equal("/earlier", filtered[url].First().Resource.OutputRoot);
+        Assert.Same(caseVariant, Assert.Single(filtered[caseVariant.Resource.Url]));
+        Assert.Empty(filtered["https://offline.invalid/g/thread/absent"]);
+        Assert.Equal(ArchiveCleanupFingerprint.Of(journal.Where(entry => entry.Resource.IsThread
+            && entry.Resource.Url == url).ToArray()), ArchiveCleanupFingerprint.Of(filtered[url].ToArray()));
+    }
+
+    private sealed class CountingWorkEntries(ArchiveCleanupWorkEntry[] entries) : IReadOnlyList<ArchiveCleanupWorkEntry>
+    {
+        internal int EntriesRead { get; private set; }
+        public int Count => entries.Length;
+        public ArchiveCleanupWorkEntry this[int index]
+        {
+            get
+            {
+                EntriesRead++;
+                return entries[index];
+            }
+        }
+
+        public IEnumerator<ArchiveCleanupWorkEntry> GetEnumerator()
+        {
+            for (int i = 0; i < Count; i++) yield return this[i];
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     [Fact]
     public async Task CleanupUsesSharedReadBudgetAndPosixStageChargesTheHeldFile()
     {

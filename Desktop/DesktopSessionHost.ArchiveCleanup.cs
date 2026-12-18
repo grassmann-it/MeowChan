@@ -152,11 +152,10 @@ internal sealed partial class DesktopSessionHost
         catch (Exception error) when (CleanupEvidenceError(error))
         { errors.Add("Archive recheck: " + error.Message); stale = true; }
 
-        ArchiveCleanupMediaEvidence MediaFor(ArchiveDeletedThread thread, Dictionary<string, ArchiveCleanupDirectoryEvidence> inventory,
+        ArchiveCleanupMediaEvidence MediaFor(ArchiveDeletedThread thread, string outputRoot, MediaWork[] succeeded,
+            Dictionary<string, ArchiveCleanupDirectoryEvidence> inventory,
             IReadOnlyList<(ResourceId Thread, ArchiveCleanupDirectoryEvidence Directory)> witnesses)
         {
-            string outputRoot = before.Work?.Entries.FirstOrDefault(entry => entry.Resource.IsThread
-                && entry.Resource.Url == thread.Summary.Url)?.Resource.OutputRoot ?? Config.DownloadPath;
             ArchiveCleanupDirectoryEvidence[] directories = thread.MediaDirectories.Select(directory =>
             {
                 IEnumerable<(ResourceId Thread, ArchiveCleanupDirectoryEvidence Directory)> boundWitnesses = witnesses;
@@ -172,9 +171,6 @@ internal sealed partial class DesktopSessionHost
                 return ArchiveCleanupMediaInventory.WithMissingWitness(inventory[directory], thread.Summary.Id, outputRoot, boundWitnesses, token);
             }).ToArray();
             ArchiveCleanupMediaEvidence media = ArchiveCleanupMediaInventory.Combine(Array.AsReadOnly(directories));
-            var succeeded = before.Work?.Entries.Where(entry => entry.Resource.IsThread && entry.Resource.Url == thread.Summary.Url)
-                .SelectMany(entry => entry.Media).Where(work => work.Status == MediaWorkStatus.Succeeded).ToArray()
-                ?? Array.Empty<MediaWork>();
             if (succeeded.Any(work => !HasMatchingCleanupMedia(thread.Summary.Id, work,
                 directories.Where(directory => directory.Manifest != null).Select(directory => directory.Manifest!))))
                 media = media with { SavedAssetCount = null, Error = "Succeeded media work has no matching verified stored asset.",
@@ -231,12 +227,17 @@ internal sealed partial class DesktopSessionHost
 
         var firstKeepers = AlbumKeepers(firstMedia);
         var secondKeepers = AlbumKeepers(secondMedia);
+        var threadWork = selectedCatalog.Count == 0 ? null : IndexCleanupWork(before.Work);
         List<ArchiveCleanupPreviewRow> rows = new();
         foreach (ArchiveDeletedThread thread in selectedCatalog)
         {
             token.ThrowIfCancellationRequested();
-            ArchiveCleanupMediaEvidence media = MediaFor(thread, firstMedia, firstWitnesses);
-            ArchiveCleanupMediaEvidence second = MediaFor(thread, secondMedia, secondWitnesses);
+            ArchiveCleanupWorkEntry[] work = threadWork?[thread.Summary.Url].ToArray() ?? [];
+            string outputRoot = work.FirstOrDefault()?.Resource.OutputRoot ?? Config.DownloadPath;
+            MediaWork[] succeeded = work.Length == 0 ? [] : work.SelectMany(entry => entry.Media)
+                .Where(item => item.Status == MediaWorkStatus.Succeeded).ToArray();
+            ArchiveCleanupMediaEvidence media = MediaFor(thread, outputRoot, succeeded, firstMedia, firstWitnesses);
+            ArchiveCleanupMediaEvidence second = MediaFor(thread, outputRoot, succeeded, secondMedia, secondWitnesses);
             var (protectAlbum, albumWitnesses) = AlbumProof(thread, media, firstKeepers);
             var (protectAlbumAgain, secondAlbumWitnesses) = AlbumProof(thread, second, secondKeepers);
             if (media.EvidenceToken != second.EvidenceToken || protectAlbum != protectAlbumAgain
@@ -244,8 +245,6 @@ internal sealed partial class DesktopSessionHost
             List<ArchiveCleanupReason> reasons = new();
             if (protectAlbum) reasons.Add(ArchiveCleanupReason.MediaAlbum);
             if (before.Protections.TryGetValue(thread.Summary.Id, out var protectedReasons)) reasons.AddRange(protectedReasons);
-            ArchiveCleanupWorkEntry[] work = before.Work?.Entries.Where(entry => entry.Resource.IsThread
-                && entry.Resource.Url == thread.Summary.Url).ToArray() ?? Array.Empty<ArchiveCleanupWorkEntry>();
             bool active = before.Work?.ActiveThreads.Contains(thread.Summary.Id) == true;
             if (active) reasons.Add(ArchiveCleanupReason.ActiveWatch);
             bool pending = work.Any(entry => entry.Resource.Intent is WorkIntent.Watching or WorkIntent.Repairing
@@ -284,6 +283,9 @@ internal sealed partial class DesktopSessionHost
             { MediaAnnotationsProof = before.MediaAnnotationsProof, AlbumMembers = before.AlbumMembers };
     }
 
+    internal static ILookup<string, ArchiveCleanupWorkEntry>? IndexCleanupWork(ArchiveCleanupWorkState? work) =>
+        work?.Entries.Where(entry => entry.Resource.IsThread).ToLookup(entry => entry.Resource.Url, StringComparer.Ordinal);
+
     private async Task<IReadOnlyList<ArchiveDeletedThread>> ReadCleanupCatalogAsync(CancellationToken token)
     {
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(ProfileDirectory, token).ConfigureAwait(false);
@@ -297,11 +299,16 @@ internal sealed partial class DesktopSessionHost
             if (total < 0) total = page.TotalCount;
             if (page.TotalCount != total || page.Items.Count == 0 && offset < total)
                 throw new InvalidDataException("The archive changed during paging.");
+            ResourceId[] ids = page.Items.Select(summary => summary.Id).ToArray();
+            foreach (ResourceId id in ids)
+            {
+                if (!seen.Add(id)) throw new InvalidDataException("The archive changed during paging.");
+            }
+            var directories = await reader.GetMediaDirectoriesBatchAsync(ids, token).ConfigureAwait(false);
             foreach (ArchiveThreadSummary summary in page.Items)
             {
-                if (!seen.Add(summary.Id)) throw new InvalidDataException("The archive changed during paging.");
-                var directories = await reader.GetMediaDirectoriesAsync(summary.Id, token).ConfigureAwait(false);
-                string[] paths = directories.Append(summary.MediaDirectory).Select(directory =>
+                token.ThrowIfCancellationRequested();
+                string[] paths = directories[summary.Id].Append(summary.MediaDirectory).Select(directory =>
                 {
                     try { return ArchiveCleanupMediaInventory.Canonical(directory); }
                     catch (Exception error) when (error is ArgumentException or NotSupportedException) { return directory; }

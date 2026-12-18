@@ -19,6 +19,9 @@ internal static partial class ArchiveSql
     internal const int SchemaVersion = 13;
     internal const int ApplicationId = 0x4F43484E;
 
+    // Flow-local observer so tests can count statements in worker reads without tracing other profiles.
+    internal static readonly AsyncLocal<Action<SqliteConnection>?> ConnectionOpenedForTests = new();
+
     internal static SqliteConnection OpenConnection(string path, SqliteOpenMode mode, bool setFullSync = true,
         ProfileSqliteConnectionRole role = ProfileSqliteConnectionRole.TransientQuery,
         ProfileSqliteTuning? tuning = null, bool applyTuning = true)
@@ -43,6 +46,7 @@ internal static partial class ArchiveSql
             if (applyTuning && (mode == SqliteOpenMode.ReadOnly || setFullSync))
                 ProfileSqliteTuning.ApplyConnectionPragmas(connection, ProfileSqliteTuning.InferDatabaseKind(path),
                     role, ProfileStorageKind.Unknown, tuning);
+            ConnectionOpenedForTests.Value?.Invoke(connection);
             SqliteConnection opened = connection;
             connection = null;
             return opened;
