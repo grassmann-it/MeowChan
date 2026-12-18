@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using MeowChan.Desktop.Localization;
+using MeowChan.Diagnostics;
 
 namespace MeowChan.Desktop;
 
@@ -60,17 +61,19 @@ internal static class MediaTagList
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(ownName);
         MediaTagCountResult result = counts ?? MediaTagCountResult.Empty;
+        string query = (options.Query ?? string.Empty).Trim();
+        string? foldedQuery = query.Length == 0 ? null : FoldQuery(query);
         List<MediaTagListItem> rows = new();
-        AddGroup(rows, MediaTagGroup.Own, result.Own, terms.Where(term => term.Field == MediaFilterField.Tag).ToArray(), result.OwnAvailable, options,
+        AddGroup(rows, MediaTagGroup.Own, result.Own, terms.Where(term => term.Field == MediaFilterField.Tag).ToArray(), result.OwnAvailable, options, query, foldedQuery,
             term => ownName(Guid.Parse(term.Value)) ?? Texts.T("tags.filter.deleted"));
         MediaFilterTerm[] sourceTerms = terms.Where(term => term.Field == MediaFilterField.SourceTag).ToArray();
         if (result.SourceMedia > 0 || result.Source.Count > 0 || sourceTerms.Length > 0)
-            AddGroup(rows, MediaTagGroup.Source, result.Source, sourceTerms, result.SourceAvailable, options, term => term.Value);
+            AddGroup(rows, MediaTagGroup.Source, result.Source, sourceTerms, result.SourceAvailable, options, query, foldedQuery, term => term.Value);
         return rows;
     }
 
     private static void AddGroup(List<MediaTagListItem> rows, MediaTagGroup group, IReadOnlyList<MediaTagCount> counts, MediaFilterTerm[] active,
-        bool available, MediaTagListOptions options, Func<MediaFilterTerm, string> nameOf)
+        bool available, MediaTagListOptions options, string query, string? foldedQuery, Func<MediaFilterTerm, string> nameOf)
     {
         bool collapsed = options.Collapsed.Contains(group);
         string heading = Texts.T(group == MediaTagGroup.Own ? "media.tags.group.own" : "media.tags.group.source", counts.Count.ToString("N0", Texts.Culture));
@@ -91,9 +94,8 @@ internal static class MediaTagList
             string name = byKey.TryGetValue(term.Value, out found) ? found.Name : nameOf(term);
             rows.Add(new MediaTagListItem(MediaTagListKind.Tag, group, term.Value, name, count, term.Exclude ? -1 : 1, Term: term with { Exclude = false }));
         }
-        string query = (options.Query ?? string.Empty).Trim();
         IEnumerable<MediaTagCount> others = counts.Where(count => !held.Contains(count.Key));
-        if (query.Length > 0) others = others.Where(count => Matches(count.Name, query));
+        if (foldedQuery != null) others = others.Where(count => MatchesFolded(count.Name, foldedQuery));
         MediaTagCount[] ordered = (options.Sort == MediaTagListSort.Name
             ? others.OrderBy(count => count.Name, StringComparer.OrdinalIgnoreCase).ThenBy(count => count.Name, StringComparer.Ordinal)
             : others.OrderByDescending(count => count.Count).ThenBy(count => count.Name, StringComparer.OrdinalIgnoreCase).ThenBy(count => count.Name, StringComparer.Ordinal))
@@ -118,11 +120,17 @@ internal static class MediaTagList
     private static MediaTagListItem Note(MediaTagGroup group, string key, string text) => new(MediaTagListKind.Note, group, key, text);
 
     // The search box finds a tag by any part of its name; case and the underscores of provider names are ignored ("blue eyes" finds blue_eyes).
-    internal static bool Matches(string name, string query)
+    internal static bool Matches(string name, string query) => MatchesFolded(name, FoldQuery(query));
+
+    private static bool MatchesFolded(string name, string foldedQuery) => Fold(name).Contains(foldedQuery, StringComparison.OrdinalIgnoreCase);
+
+    private static string FoldQuery(string query)
     {
-        static string Fold(string text) => text.Replace('_', ' ').Trim();
-        return Fold(name).Contains(Fold(query), StringComparison.OrdinalIgnoreCase);
+        PerformanceDiagnostics.Record("media.tags.query.fold");
+        return Fold(query);
     }
+
+    private static string Fold(string text) => text.Replace('_', ' ').Trim();
 
     /// <summary>
     /// What a gesture on a tag row does with the filter. A click (include) adds the tag, takes an included tag out again and turns an

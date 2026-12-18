@@ -1,5 +1,6 @@
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Diagnostics;
 
 namespace MeowChan.DesktopTests;
 
@@ -76,6 +77,21 @@ public sealed class MediaTagListTests : IDisposable
         Assert.Equal(["Cats", "cat_ears"], MediaTagList.Arrange(counts, [], Options(query: "cat"), Name).Where(row => row.Kind == MediaTagListKind.Tag).Select(row => row.Name));
         Assert.True(MediaTagList.Matches("long_hair", "g h"));
         Assert.False(MediaTagList.Matches("long_hair", "short"));
+    }
+
+    [Theory]
+    [InlineData(" BLUE_EYES ", 1)]
+    [InlineData("__", 1)]
+    [InlineData("  ", 0)]
+    public void ArrangeFoldsTheQueryOnceAcrossBothGroupsAndKeepsOrdering(string query, int folds)
+    {
+        MediaTagCountResult counts = Counts(4, Own(Cats, "blue EYES", 5), Own(Dogs, "Blue Eyes", 5),
+            Source("blue_eyes_b", 8), Source("BLUE_EYES_a", 8), Source("Blue_Eyes_c", 9));
+        using var run = PerformanceDiagnostics.BeginRun("media-tag-query", "", "", countEveryEvent: true);
+        IReadOnlyList<MediaTagListItem> rows = MediaTagList.Arrange(counts, [], Options(query: query), Name);
+        Assert.Equal(folds, run.Snapshot().Events.Count(item => item.Phase == "media.tags.query.fold"));
+        Assert.Equal(["Blue Eyes", "blue EYES"], Tags(rows, MediaTagGroup.Own));
+        Assert.Equal(["Blue_Eyes_c", "BLUE_EYES_a", "blue_eyes_b"], Tags(rows, MediaTagGroup.Source));
     }
 
     [Fact]
