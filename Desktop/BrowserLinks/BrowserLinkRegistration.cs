@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 
@@ -11,17 +12,17 @@ internal readonly record struct BrowserLinkRegistrationStatus(BrowserLinkRegistr
 internal interface IBrowserLinkRegistration
 {
     bool CanRegister { get; }
-    BrowserLinkRegistrationStatus Read();
-    void Register();
+    BrowserLinkRegistrationStatus Read(IReadOnlyList<string> schemes);
+    void Register(IReadOnlyList<string> schemes);
     void Remove();
 }
 
 internal static class BrowserLinkRegistration
 {
-    internal static BrowserLinkRegistrationStatus ReadAll(Func<string, BrowserLinkRegistrationState> read, bool canRemove = false)
+    internal static BrowserLinkRegistrationStatus ReadAll(IReadOnlyList<string> schemes, Func<string, BrowserLinkRegistrationState> read, bool canRemove = false)
     {
         BrowserLinkRegistrationState? combined = null;
-        foreach (string scheme in UrlCommandParser.Schemes)
+        foreach (string scheme in schemes)
         {
             BrowserLinkRegistrationState state = read(scheme);
             if (state == BrowserLinkRegistrationState.Unavailable) return new(state, canRemove);

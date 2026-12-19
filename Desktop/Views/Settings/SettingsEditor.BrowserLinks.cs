@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Interactivity;
 using MeowChan.Desktop;
@@ -30,10 +31,12 @@ public partial class SettingsEditor
     public string RemoveBrowserLinkLabel => Texts.T("settings.browserLinks.remove");
     public bool ShowBrowserLinkActions => _browserLinkRegistration?.CanRegister == true;
     public bool CanRegisterBrowserLinks => ShowBrowserLinkActions && !_browserLinkRegistrationBusy &&
+        !BrowserSchemesChanged && _config.ActiveBrowserSchemes().Length != 0 &&
         _browserLinkStatus.State != BrowserLinkRegistrationState.Registered;
     public bool CanRemoveBrowserLinks => !_browserLinkRegistrationBusy && _browserLinkStatus.CanRemove;
 
-    public string BrowserLinkStatusText => Texts.T(_browserLinkRegistrationFailed ? "settings.browserLinks.changeFailed"
+    public string BrowserLinkStatusText => Texts.T(BrowserSchemesChanged ? "settings.browserLinks.saveFirst"
+        : _browserLinkRegistrationFailed ? "settings.browserLinks.changeFailed"
         : _browserLinkRegistrationBusy ? "settings.browserLinks.checking"
         : _browserLinkStatus.State switch
         {
@@ -43,12 +46,19 @@ public partial class SettingsEditor
             _ => "settings.browserLinks.unavailable"
         });
 
-    private void RefreshBrowserLinkLabels() => Raise([
-        nameof(BrowserLinksHeading), nameof(AcceptBrowserLinksLabel), nameof(AcceptBrowserLinksHint),
-        nameof(RegisterBrowserLinkLabel), nameof(RemoveBrowserLinkLabel), nameof(BrowserLinkStatusText)]);
+    private void RefreshBrowserLinkLabels()
+    {
+        UpdateBrowserSchemeLabels();
+        Raise([nameof(BrowserLinksHeading), nameof(AcceptBrowserLinksLabel), nameof(AcceptBrowserLinksHint),
+            nameof(RegisterBrowserLinkLabel), nameof(RemoveBrowserLinkLabel), nameof(BrowserLinkStatusText)]);
+    }
 
-    private void OnRegisterBrowserLinks(object? sender, RoutedEventArgs args) =>
-        OpenActions.Start(() => RefreshBrowserLinkRegistrationAsync(static registration => registration.Register()), "browser-links.register");
+    private void OnRegisterBrowserLinks(object? sender, RoutedEventArgs args)
+    {
+        if (!CanRegisterBrowserLinks) return;
+        string[] schemes = _config.ActiveBrowserSchemes();
+        OpenActions.Start(() => RefreshBrowserLinkRegistrationAsync(registration => registration.Register(schemes)), "browser-links.register");
+    }
 
     private void OnRemoveBrowserLinks(object? sender, RoutedEventArgs args) =>
         OpenActions.Start(() => RefreshBrowserLinkRegistrationAsync(static registration => registration.Remove()), "browser-links.remove");
@@ -69,7 +79,17 @@ public partial class SettingsEditor
             Log.Warning(error, "Could not change the browser link registration.");
         }
 
-        try { _browserLinkStatus = await Task.Run(registration.Read); }
+        try
+        {
+            // Saving a draft can change the set during an outstanding status check.
+            string[] schemes;
+            do
+            {
+                schemes = _config.ActiveBrowserSchemes(!OperatingSystem.IsMacOS());
+                _browserLinkStatus = await Task.Run(() => registration.Read(schemes));
+            }
+            while (!_isClosed && !schemes.SequenceEqual(_config.ActiveBrowserSchemes(!OperatingSystem.IsMacOS())));
+        }
         catch (Exception error) when (IsBrowserLinkRegistrationError(error))
         {
             _browserLinkStatus = new(BrowserLinkRegistrationState.Unavailable, _browserLinkStatus.CanRemove);

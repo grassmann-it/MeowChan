@@ -551,6 +551,7 @@ namespace MeowChan
             MonitorClipboardUrls = config.MonitorClipboardUrls;
             SubmitUrlsOnPaste = config.SubmitUrlsOnPaste;
             AcceptBrowserLinks = config.AcceptBrowserLinks;
+            LoadBrowserSchemes(config);
             AutomaticUpdateChecks = config.AutomaticUpdateChecks;
             ShowInformationNotifications = config.ShowInformationNotifications;
             ShowWarningNotifications = config.ShowWarningNotifications;
@@ -1391,6 +1392,7 @@ namespace MeowChan
             MonitorClipboardUrls = _config.MonitorClipboardUrls;
             SubmitUrlsOnPaste = _config.SubmitUrlsOnPaste;
             AcceptBrowserLinks = _config.AcceptBrowserLinks;
+            LoadBrowserSchemes(_config);
             AutomaticUpdateChecks = _config.AutomaticUpdateChecks;
             ShowInformationNotifications = _config.ShowInformationNotifications;
             LoadWorkViewSwitchNoticeDraft(_config);
@@ -1964,6 +1966,8 @@ namespace MeowChan
                 if (!_isClosed)
                 {
                     CancelChangesAfterSave(savedShortcuts);
+                    if (_selectedCategoryId == "settings.behavior")
+                        OpenActions.Start(() => RefreshBrowserLinkRegistrationAsync(), "browser-links.status");
                     SetStatusMessage(ShortcutsEditor.IsDirty ? "settings.unsaved" : "settings.saved");
                     if (!readingFilesCleanedUp) SetErrorMessage("resume.optOutCleanupFailed");
                     IsBusy = false;
@@ -2042,6 +2046,7 @@ namespace MeowChan
             candidate.MonitorClipboardUrls = MonitorClipboardUrls;
             candidate.SubmitUrlsOnPaste = SubmitUrlsOnPaste;
             candidate.AcceptBrowserLinks = AcceptBrowserLinks;
+            ApplyBrowserSchemes(candidate);
             candidate.AutomaticUpdateChecks = AutomaticUpdateChecks;
             candidate.ShowInformationNotifications = ShowInformationNotifications;
             ApplyWorkViewSwitchNoticeDraft(candidate);
@@ -2158,6 +2163,7 @@ namespace MeowChan
             MonitorClipboardUrls = _config.MonitorClipboardUrls;
             SubmitUrlsOnPaste = _config.SubmitUrlsOnPaste;
             AcceptBrowserLinks = _config.AcceptBrowserLinks;
+            LoadBrowserSchemes(_config);
             AutomaticUpdateChecks = _config.AutomaticUpdateChecks;
             ShowInformationNotifications = _config.ShowInformationNotifications;
             LoadWorkViewSwitchNoticeDraft(_config);

@@ -402,6 +402,9 @@ public partial class SettingsEditor
         foreach (var field in YtDlpNumericFields()) yield return field;
         foreach (var field in TagQueueNumericFields()) yield return field;
         foreach (var field in BooruGalleryNumericFields()) yield return field;
+        foreach (var input in new[] { CustomSchemeCountInput, CustomSchemeLengthInput })
+            yield return (input, input.Value, input == CustomSchemeCountInput ? CustomSchemeCountFieldLabel.Text! : CustomSchemeLengthFieldLabel.Text!,
+                string.Empty, input.Minimum, input.Maximum, true);
         foreach (var field in BooruListNumericFields()) yield return field;
         foreach (var field in ViewerNumericFields()) yield return field;
         foreach (var field in HeaderTaglineNumericFields()) yield return field;
@@ -547,6 +550,7 @@ public partial class SettingsEditor
             SetFieldErrorHelp(field.Input, message);
             _firstInvalidInput ??= field.Input;
         }
+        _firstInvalidInput ??= UpdateBrowserSchemeDraft();
         ValidateAdaptiveRecheckOrder();
         return FinishFieldValidation(focusError) && ValidateBooruListDraft(focusError) && ValidateYtDlpPath(focusError);
     }

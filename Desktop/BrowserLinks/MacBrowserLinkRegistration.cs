@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -14,7 +15,7 @@ internal sealed class MacBrowserLinkRegistration(string? executable) : IBrowserL
 
     public bool CanRegister => false;
 
-    public BrowserLinkRegistrationStatus Read() => BrowserLinkRegistration.ReadAll(ReadScheme);
+    public BrowserLinkRegistrationStatus Read(IReadOnlyList<string> schemes) => BrowserLinkRegistration.ReadAll(schemes, ReadScheme);
 
     private BrowserLinkRegistrationState ReadScheme(string scheme)
     {
@@ -42,7 +43,7 @@ internal sealed class MacBrowserLinkRegistration(string? executable) : IBrowserL
         finally { CFRelease(url); }
     }
 
-    public void Register() => throw new NotSupportedException();
+    public void Register(IReadOnlyList<string> schemes) => throw new NotSupportedException();
     public void Remove() => throw new NotSupportedException();
 
     [DllImport(CoreFoundation)]
