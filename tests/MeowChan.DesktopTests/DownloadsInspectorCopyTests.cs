@@ -285,7 +285,9 @@ public sealed class DownloadsInspectorCopyTests
             {
                 window.FocusDownloadSearch();
                 fixture.Find<TextBox>("DownloadSearchInput").Text = "Thread 1";
-                while (window.VisibleThreads.Count != 1) await Task.Delay(10, deadline.Token);
+                // The thread slice can finish before boards and selection repair enable commands.
+                while (window.SessionRowsApplying || window.VisibleThreads.Count != 1)
+                    await Task.Delay(10, deadline.Token);
             }
 
             TaskCompletionSource<string> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
