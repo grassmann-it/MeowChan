@@ -1034,7 +1034,12 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Button load = WaitFor(BooruWorkbenchView.LoadPrefix);
         double initial = Neighbor();
         Button menuButton = ById<Button>(sidebar, "BooruPanelPostActions:101");
-        string route = ContextGestures.TracePointer(window, () => ContextGestures.Click(menuButton));
+        Rect navigation = In(sidebar.Navigation, sidebar), actions = In(menuButton, sidebar);
+        Assert.True(navigation.Right <= actions.Left,
+            $"Navigation {navigation} overlaps the post actions button {actions} at {width} DIP.");
+        // FitActions switches the navigation and action widths together. Wait
+        // for the compositor to expose this exact button at its arranged center.
+        string route = BooruComponentDispatcher.Wait(ContextGestures.TraceCenterClickAsync(window, menuButton, MouseButton.Left));
         Assert.True(menuButton.ContextMenu != null,
             $"Post actions at {width} DIP, attached={menuButton.IsAttachedToVisualTree()}, enabled={menuButton.IsEffectivelyEnabled}, {route}");
         ContextMenu menu = Assert.IsType<ContextMenu>(menuButton.ContextMenu);
