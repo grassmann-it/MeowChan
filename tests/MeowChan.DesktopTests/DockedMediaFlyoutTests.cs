@@ -171,11 +171,13 @@ public sealed class DockedMediaFlyoutTests
         Assert.Equal(new Point(1008, expectedY), plan.Origin(new Size(170, 100)));
     }
 
-    internal static void AssertDockPopup(Control frame, Control anchor, Control region, Control? header, double preferredWidth)
+    internal static void AssertDockPopup(Control frame, Control anchor, Control region, Control? header, double preferredWidth,
+        bool extendOutsideDock = false)
     {
         TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(anchor));
         ContextGestures.Settle(root);
-        DockFlyoutPlacement.Plan plan = Assert.IsType<DockFlyoutPlacement.Plan>(DockFlyoutPlacement.For(anchor, region, header));
+        DockFlyoutPlacement.Plan plan = Assert.IsType<DockFlyoutPlacement.Plan>(DockFlyoutPlacement.For(anchor, region, header,
+            extendOutsideDock ? preferredWidth : 0));
         Rect bounds = PopupContentAssertions.VisibleBounds(frame, root);
         Point origin = plan.Origin(bounds.Size);
         Assert.True(bounds.Height > 0);
@@ -223,7 +225,7 @@ public sealed class DockedMediaFlyoutTests
         Assert.Equal(surface.Title.Text, ToolTip.GetTip(surface.Title));
         if (star.GetVisualAncestors().OfType<ReaderMediaSidebar>().FirstOrDefault() is { } sidebar)
         {
-            AssertDockPopup(popup.Frame, star, sidebar, sidebar.PopupHeader, 320);
+            AssertDockPopup(popup.Frame, star, sidebar, sidebar.PopupHeader, session.Config.TagDock.FlyoutWidth, extendOutsideDock: true);
             // r92: nothing to undo and an empty stamp take no room in the flyout (no grey boxes).
             Assert.False(surface.UndoButton.IsVisible || surface.StampButton.IsVisible);
         }
@@ -232,9 +234,11 @@ public sealed class DockedMediaFlyoutTests
         await BooruTestSupport.WaitAsync(() => surface.SuggestionButtons.Count == 1, "the published mouse tag suggestion");
         Button suggestion = Assert.Single(surface.SuggestionButtons);
         suggestion.BringIntoView();
+        AssertSuggestionMounted();
         TopLevel suggestionRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(suggestion));
         ContextGestures.Settle(suggestionRoot);
         ContextGestures.CommitRender(suggestionRoot);
+        AssertSuggestionMounted();
         Assert.Same(suggestion, Assert.Single(surface.SuggestionButtons));
         Point suggestionPoint = Assert.IsType<Point>(suggestion.TranslatePoint(new Rect(suggestion.Bounds.Size).Center, suggestionRoot));
         Assert.Contains(suggestion, Assert.IsAssignableFrom<Visual>(suggestionRoot.InputHitTest(suggestionPoint)).GetSelfAndVisualAncestors());
@@ -273,6 +277,11 @@ public sealed class DockedMediaFlyoutTests
         keyboard.Close();
 
         bool HasTag(string name) => session.GetPublishedPrivateTagSnapshot().Snapshot?.TagsOf(subject).Any(tag => tag.Name.Display == name) == true;
+
+        void AssertSuggestionMounted() =>
+            Assert.True(popup.IsOpen && ReferenceEquals(popup, QuickTagPopover.Current) && suggestion.IsAttachedToVisualTree(),
+                $"{prefix} before suggestion click, open={popup.IsOpen}, reason={popup.Reason}, anchor attached={star.IsAttachedToVisualTree()}, " +
+                $"anchor visible={star.IsEffectivelyVisible}, suggestion attached={suggestion.IsAttachedToVisualTree()}");
 
         static async Task<QuickTagPopover> ReadyAsync()
         {
