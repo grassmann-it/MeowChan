@@ -2760,6 +2760,7 @@ namespace MeowChan
             if (ProfileActivationTimeoutMilliseconds != ClampProfileActivationTimeout(ProfileActivationTimeoutMilliseconds))
                 throw new ArgumentOutOfRangeException(nameof(ProfileActivationTimeoutMilliseconds));
             UrlCommandLimits urlLimits = GetProfileUrlLimits();
+            ValidateBrowserLinks();
             if (ProfileUrlCount != urlLimits.Count) throw new ArgumentOutOfRangeException(nameof(ProfileUrlCount));
             if (ProfileUrlLengthKiB != urlLimits.LengthKiB) throw new ArgumentOutOfRangeException(nameof(ProfileUrlLengthKiB));
             if (ProfileUrlTimeoutMilliseconds != urlLimits.TimeoutMilliseconds) throw new ArgumentOutOfRangeException(nameof(ProfileUrlTimeoutMilliseconds));
@@ -3325,6 +3326,12 @@ namespace MeowChan
                 TrayHostProbeMinutes = TrayHostProbeMinutes,
                 ProfileActivationTimeoutMilliseconds = ProfileActivationTimeoutMilliseconds,
                 AcceptBrowserLinks = AcceptBrowserLinks,
+                EnableMeowChan = EnableMeowChan,
+                EnableMeowOpen = EnableMeowOpen,
+                EnableMeowAdd = EnableMeowAdd,
+                CustomSchemeCount = CustomSchemeCount,
+                CustomSchemeLength = CustomSchemeLength,
+                CustomBrowserSchemes = [.. CustomBrowserSchemes],
                 ProfileUrlCount = ProfileUrlCount,
                 ProfileUrlLengthKiB = ProfileUrlLengthKiB,
                 ProfileUrlTimeoutMilliseconds = ProfileUrlTimeoutMilliseconds,
@@ -3984,6 +3991,12 @@ namespace MeowChan
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             ProfileActivationTimeoutMilliseconds = source.ProfileActivationTimeoutMilliseconds;
             AcceptBrowserLinks = source.AcceptBrowserLinks;
+            EnableMeowChan = source.EnableMeowChan;
+            EnableMeowOpen = source.EnableMeowOpen;
+            EnableMeowAdd = source.EnableMeowAdd;
+            CustomSchemeCount = source.CustomSchemeCount;
+            CustomSchemeLength = source.CustomSchemeLength;
+            CustomBrowserSchemes = [.. source.CustomBrowserSchemes];
             ProfileUrlCount = source.ProfileUrlCount;
             ProfileUrlLengthKiB = source.ProfileUrlLengthKiB;
             ProfileUrlTimeoutMilliseconds = source.ProfileUrlTimeoutMilliseconds;
@@ -4513,6 +4526,12 @@ namespace MeowChan
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             ProfileActivationTimeoutMilliseconds = source.ProfileActivationTimeoutMilliseconds;
             AcceptBrowserLinks = source.AcceptBrowserLinks;
+            EnableMeowChan = source.EnableMeowChan;
+            EnableMeowOpen = source.EnableMeowOpen;
+            EnableMeowAdd = source.EnableMeowAdd;
+            CustomSchemeCount = source.CustomSchemeCount;
+            CustomSchemeLength = source.CustomSchemeLength;
+            CustomBrowserSchemes = [.. source.CustomBrowserSchemes];
             ProfileUrlCount = source.ProfileUrlCount;
             ProfileUrlLengthKiB = source.ProfileUrlLengthKiB;
             ProfileUrlTimeoutMilliseconds = source.ProfileUrlTimeoutMilliseconds;
@@ -5180,6 +5199,8 @@ namespace MeowChan
                 }
                 config.NormalizeLoadedSystemNotificationSettings();
                 config.NormalizeLoadedToastSettings();
+                // Portable import uses the same JSON context but must reject invalid or duplicate schemes.
+                config.NormalizeBrowserLinks();
                 config._relativePathBaseDirectory = relativePathBaseDirectory;
                 if (config.SchemaVersion != 1)
                 { error = $"Unsupported settings schema version: {config.SchemaVersion}."; config = null; return LoadStatus.Unsupported; }

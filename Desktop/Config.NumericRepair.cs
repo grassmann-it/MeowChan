@@ -293,6 +293,8 @@ public partial class Config
         [nameof(PrivateTagLimit)] = new(PrivateTagMinimumLimit, PrivateTagMaximumLimit),
         [nameof(PrivateTagParentLimit)] = new(PrivateTagParentMinimum, PrivateTagParentMaximum),
         [nameof(ProfileActivationTimeoutMilliseconds)] = new(ProfileActivationTimeoutMillisecondsMinimum, ProfileActivationTimeoutMillisecondsMaximum),
+        [nameof(CustomSchemeCount)] = new(CustomSchemeCountMinimum, CustomSchemeCountMaximum),
+        [nameof(CustomSchemeLength)] = new(CustomSchemeLengthMinimum, CustomSchemeLengthMaximum),
         [nameof(ProfileUrlCount)] = new(ProfileUrlCountMinimum, ProfileUrlCountMaximum),
         [nameof(ProfileUrlLengthKiB)] = new(ProfileUrlLengthKiBMinimum, ProfileUrlLengthKiBMaximum),
         [nameof(ProfileUrlTimeoutMilliseconds)] = new(ProfileUrlTimeoutMillisecondsMinimum, ProfileUrlTimeoutMillisecondsMaximum),

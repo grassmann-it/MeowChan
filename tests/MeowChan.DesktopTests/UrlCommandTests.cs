@@ -9,6 +9,37 @@ public sealed class UrlCommandTests
 {
     private static readonly UrlCommandLimits Limits = new(3, 1, 2000);
 
+    [Theory]
+    [InlineData("CHAN://example.org/a?x=+&y=%2F#p", "https://example.org/a?x=+&y=%2F#p", true)]
+    [InlineData("chan:https://example.org/b/", "https://example.org/b/", true)]
+    [InlineData("arch://https://example.org/ä", "https://example.org/ä", false)]
+    [InlineData("arch:http://example.org", "http://example.org", false)]
+    public void OwnerResolvesCustomActions(string link, string target, bool add)
+    {
+        Config config = new() { CustomBrowserSchemes = [new("chan", "add"), new("arch", "open")] };
+        Assert.True(UrlCommandParser.TryParseLaunchLink(link, Limits, out _, out _));
+        Assert.False(UrlCommandParser.TryParseLink(link, Limits, out _, out _));
+        bool parsed = UrlCommandParser.TryParseLink(link, Limits, out var commands, out _, config);
+        Assert.Equal(!OperatingSystem.IsMacOS(), parsed);
+        if (!parsed) return;
+        Assert.Equal(new UrlCommand(add ? UrlAction.Add : UrlAction.Open, target, true, add ? "chan" : "arch"), Assert.Single(commands));
+    }
+
+    [Theory]
+    [InlineData("meow-open://example.org")]
+    [InlineData("meow-add://example.org")]
+    [InlineData("meowchan://example.org")]
+    [InlineData("meowchan://add?url=https%3A%2F%2Fexample.org")]
+    [InlineData("unknown://example.org")]
+    public void OwnerRejectsDisabledAndUnknownNames(string link)
+    {
+        Config config = new() { EnableMeowChan = false, EnableMeowOpen = false, EnableMeowAdd = false };
+        Assert.False(UrlCommandParser.TryParseLink(link, Limits, out var commands, out var error, config));
+        Assert.Equal("browserLinksDisabled", error);
+        Assert.Empty(commands);
+        Assert.True(config.ResolveBrowserLink(new(UrlAction.Open, "https://example.org")));
+    }
+
     [Fact]
     public void LinkKeepsOrderAndDecodesExactlyOneQueryLayer()
     {
@@ -18,11 +49,11 @@ public sealed class UrlCommandTests
             $"MEOWCHAN://add?url={Uri.EscapeDataString(first)}&url={Uri.EscapeDataString(second)}",
             Limits, out UrlCommand[] commands, out string? error));
         Assert.Null(error);
-        Assert.Equal([new(UrlAction.Add, first, FromScheme: true), new(UrlAction.Add, second, FromScheme: true)], commands);
+        Assert.Equal([new(UrlAction.Add, first, FromScheme: true, Scheme: "meowchan"), new(UrlAction.Add, second, FromScheme: true, Scheme: "meowchan")], commands);
         Assert.All(commands, command => Assert.Null(UrlCommandParser.Validate(command.Url, Limits)));
         Assert.True(UrlCommandParser.TryParseLink("meowchan://open?url=https%3A%2F%2Fexample.org%2Fa+b",
             Limits, out commands, out _));
-        Assert.Equal(new UrlCommand(UrlAction.Open, "https://example.org/a+b", FromScheme: true), Assert.Single(commands));
+        Assert.Equal(new UrlCommand(UrlAction.Open, "https://example.org/a+b", FromScheme: true, Scheme: "meowchan"), Assert.Single(commands));
     }
 
     [Theory]
@@ -47,7 +78,7 @@ public sealed class UrlCommandTests
         Assert.True(UrlCommandParser.IsSchemeArgument(link));
         Assert.True(UrlCommandParser.TryParseLink(link, Limits, out UrlCommand[] commands, out string? error));
         Assert.Null(error);
-        Assert.Equal(new UrlCommand(add ? UrlAction.Add : UrlAction.Open, expected, FromScheme: true), Assert.Single(commands));
+        Assert.Equal(new UrlCommand(add ? UrlAction.Add : UrlAction.Open, expected, FromScheme: true, Scheme: link.Split(':')[0].ToLowerInvariant()), Assert.Single(commands));
     }
 
     [Theory]

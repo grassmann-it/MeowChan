@@ -27,7 +27,7 @@ internal sealed class UrlLaunch(UrlCommand[] commands, bool json, bool status, s
         if (link)
         {
             if (operands.Length != 1) return new([], json, false, "usage");
-            UrlCommandParser.TryParseLink(operands[0], UrlCommandLimits.Maximum, out UrlCommand[] parsed, out string? problem);
+            UrlCommandParser.TryParseLaunchLink(operands[0], UrlCommandLimits.Maximum, out UrlCommand[] parsed, out string? problem);
             return new(parsed, json, false, problem);
         }
         if (operands.Length < 2 || action == UrlAction.Open && operands.Length != 2 ||

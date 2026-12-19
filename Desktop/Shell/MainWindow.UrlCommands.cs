@@ -43,12 +43,12 @@ public partial class MainWindow
     };
 
     internal Task RunStartupUrlsAsync(StartupUrlRequest request) =>
-        request.RunAsync(WaitForUrlStartupAsync(request.FromScheme), commands => ProfileActivation.DispatchValidatedAsync(commands,
+        request.RunAsync(WaitForUrlStartupAsync(request.FirstCommand), commands => ProfileActivation.DispatchValidatedAsync(commands,
             _config.GetProfileUrlLimits(), CancellationToken.None, DispatchUrlCommandsAsync));
 
-    private async Task<UrlResult?> WaitForUrlStartupAsync(bool fromScheme)
+    private async Task<UrlResult?> WaitForUrlStartupAsync(UrlCommand? command)
     {
-        if (DeclineBrowserLinks(fromScheme)) return UrlResult.BrowserLinksDisabled;
+        if (DeclineBrowserLinks(command)) return UrlResult.BrowserLinksDisabled;
         await _restoreTask;
         await StartupProfileDecision;
         if (_firstRunSetupSettled != null) await _firstRunSetupSettled;
@@ -75,7 +75,7 @@ public partial class MainWindow
         token.ThrowIfCancellationRequested();
         UrlResult readiness = UrlReadiness();
         if (commands.Length == 0) return [readiness];
-        if (DeclineBrowserLinks(commands[0].FromScheme))
+        if (DeclineBrowserLinks(commands[0]))
             return ProfileActivation.Repeat(UrlResult.BrowserLinksDisabled, commands.Length);
         if (!_isClosing) RestoreFromReopen(activateVisible: true);
         if (readiness != UrlResult.Ready) return ProfileActivation.Repeat(readiness, commands.Length);
@@ -147,9 +147,9 @@ public partial class MainWindow
         }
     }
 
-    private bool DeclineBrowserLinks(bool fromScheme)
+    private bool DeclineBrowserLinks(UrlCommand? command)
     {
-        if (!fromScheme || _config.AcceptBrowserLinks) return false;
+        if (command == null || _config.ResolveBrowserLink(command)) return false;
         if (!_isClosing) RestoreFromReopen(activateVisible: true);
         ShowBrowserLinkError("urlLaunch.browserLinksDisabled");
         return true;

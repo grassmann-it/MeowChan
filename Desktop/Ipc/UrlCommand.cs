@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 
 namespace MeowChan.Desktop;
@@ -14,7 +15,11 @@ internal enum UrlResult : byte
     OutcomeUnknown, Ready, NotRunning, ArchiveOncePending, Superseded, BrowserLinksDisabled
 }
 
-internal readonly record struct UrlCommand(UrlAction Action, string Url, bool FromScheme = false);
+internal sealed record UrlCommand(UrlAction Action, string Url, bool FromScheme = false, string? Scheme = null)
+{
+    // Shared across validation and result reporting so the CLI sees the owner's choice.
+    public UrlAction Action { get; internal set; } = Action;
+}
 
 internal readonly record struct UrlCommandLimits(int Count, int LengthKiB, int TimeoutMilliseconds)
 {
@@ -27,9 +32,9 @@ internal static class UrlCommandParser
 {
     internal static readonly UTF8Encoding Utf8 = new(false, true);
 
-    private const string LegacyScheme = "meowchan";
-    private const string OpenScheme = "meow-open";
-    private const string AddScheme = "meow-add";
+    internal const string LegacyScheme = "meowchan";
+    internal const string OpenScheme = "meow-open";
+    internal const string AddScheme = "meow-add";
     internal static IReadOnlyList<string> Schemes { get; } = [LegacyScheme, OpenScheme, AddScheme];
 
     internal static bool IsSchemeArgument(string value) => SchemeOf(value) != null;
@@ -37,10 +42,11 @@ internal static class UrlCommandParser
     private static string? SchemeOf(string value)
     {
         int colon = value.IndexOf(':');
-        if (colon < 0) return null;
+        if (colon < 2 || colon > Config.CustomSchemeLengthMaximum) return null;
         foreach (string scheme in Schemes)
             if (value.AsSpan(0, colon).Equals(scheme, StringComparison.OrdinalIgnoreCase)) return scheme;
-        return null;
+        string name = value[..colon];
+        return BrowserLinkNames.Error(name, Config.CustomSchemeLengthMaximum) == null ? name.ToLowerInvariant() : null;
     }
 
     private static ReadOnlySpan<char> Authority(ReadOnlySpan<char> address)
@@ -73,7 +79,18 @@ internal static class UrlCommandParser
         catch (EncoderFallbackException) { return UrlResult.InvalidUrl; }
     }
 
-    internal static bool TryParseLink(string value, UrlCommandLimits limits, out UrlCommand[] commands, out string? error)
+    internal static bool TryParseLink(string value, UrlCommandLimits limits, out UrlCommand[] commands, out string? error,
+        Config? profile = null)
+    {
+        if (!TryParseLaunchLink(value, limits, out commands, out error)) return false;
+        if (profile == null ? Schemes.Contains(commands[0].Scheme!) : profile.ResolveBrowserLink(commands[0])) return true;
+        commands = [];
+        error = profile == null ? "invalidLink" : "browserLinksDisabled";
+        return false;
+    }
+
+    // Before the lease is resolved only validate the envelope. A custom action is provisional.
+    internal static bool TryParseLaunchLink(string value, UrlCommandLimits limits, out UrlCommand[] commands, out string? error)
     {
         commands = [];
         error = "invalidLink";
@@ -106,7 +123,7 @@ internal static class UrlCommandParser
             if (problem == UrlResult.UrlTooLong) error = "urlTooLong";
             return false;
         }
-        commands = [new(scheme == AddScheme ? UrlAction.Add : UrlAction.Open, address, FromScheme: true)];
+        commands = [new(scheme == AddScheme ? UrlAction.Add : UrlAction.Open, address, FromScheme: true, Scheme: scheme)];
         error = null;
         return true;
     }
@@ -138,7 +155,7 @@ internal static class UrlCommandParser
                 return false;
             }
             if (!TryDecode(encoded, out string url)) return false;
-            parsed.Add(new(action, url, FromScheme: true));
+            parsed.Add(new(action, url, FromScheme: true, Scheme: LegacyScheme));
         }
         if (parsed.Count == 0) return false;
         commands = parsed.ToArray();
