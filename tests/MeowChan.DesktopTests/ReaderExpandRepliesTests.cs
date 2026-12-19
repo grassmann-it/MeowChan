@@ -151,6 +151,47 @@ public sealed class ReaderExpandRepliesTests : IDisposable
     }
 
     [Fact]
+    public async Task EndingThePageWaitsForCancelledReplyReads()
+    {
+        using ReaderArchiveTestFixture fixture = new();
+        ArchivedThreadView view = await fixture.CaptureAsync(ThreadA, "Replies",
+        [
+            new("100", 0, PostFieldPresence.All, Html: "Opening"),
+            new("101", 1, PostFieldPresence.All, Html: "Second")
+        ]);
+        List<Task> loads = [];
+        int opened = 0, released = 0;
+        fixture.Run(page =>
+        {
+            ReaderArchiveTestFixture.Load(page, view);
+            BooruComponentDispatcher.Wait(page.MediaLoadTask);
+            ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
+            fixture.OpenReader = async token =>
+            {
+                await using ArchiveReader reader = await fixture.OpenAsync(token);
+                opened++;
+                try { await Task.Delay(Timeout.Infinite, token); }
+                finally
+                {
+                    await Task.Yield();
+                    released++;
+                }
+                throw new InvalidOperationException();
+            };
+            foreach (ArchivePostRow row in posts.Items.OfType<ArchivePostRow>())
+            {
+                row.SetBacklinkCount(1);
+                loads.Add(page.SetRepliesExpandedAsync(row, true));
+            }
+            BooruComponentDispatcher.WaitUntil(() => opened == 2, "both inline readers to hold the archive");
+            page.EndLifetime();
+            Assert.Equal(0, released);
+        });
+        Assert.Equal(2, released);
+        Assert.All(loads, task => Assert.True(task.IsCompletedSuccessfully));
+    }
+
+    [Fact]
     public async Task ReaderSelectionClosesAutomaticRepliesAndKeepsManualChoices()
     {
         using ReaderArchiveTestFixture fixture = new();

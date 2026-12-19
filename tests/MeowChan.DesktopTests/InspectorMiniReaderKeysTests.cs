@@ -3247,17 +3247,36 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await WaitForFlyoutAsync();
         Assert.Same(stageRate, QuickTagPopover.Current!.Anchor);
         Assert.Equal(PlacementMode.Custom, QuickTagPopover.Current.Flyout.Placement);
-        DockedMediaFlyoutTests.AssertDockPopup(QuickTagPopover.Current.Frame, stageRate, popupArea, null, 320);
+        DockedMediaFlyoutTests.AssertDockPopup(QuickTagPopover.Current.Frame, stageRate, popupArea, null,
+            window.SessionHost.Config.TagDock.FlyoutWidth, extendOutsideDock: true);
+        // The text box owns caret movement. The same key on a non-editing control steps the stage.
+        QuickTagPopover editor = QuickTagPopover.Current!;
+        await UntilAsync(downloads, () => editor.Surface?.Input.IsKeyboardFocusWithin == true, "the focused tag field");
         Press(window, Key.Right);
-        await UntilAsync(downloads, () => QuickTagPopover.Current == null && media.PreviewIndex == index + 1,
-            "the next medium and closed flyout");
+        Assert.Same(editor, QuickTagPopover.Current);
+        Assert.Equal(index, media.PreviewIndex);
+        Assert.True(editor.Surface!.CloseButton.Focus());
+        Press(window, Key.Right);
+        // MediaStageBar retires the old write target and resumes tagging when the next one is ready.
+        Assert.False(editor.IsOpen);
+        Assert.Equal(QuickTagPopoverCloseReason.Replaced, editor.Reason);
+        Assert.Equal(index + 1, media.PreviewIndex);
+        await WaitForFlyoutAsync();
+        QuickTagPopover resumed = QuickTagPopover.Current!;
+        Assert.NotSame(editor, resumed);
+        Assert.Same(stageRate, resumed.Anchor);
+        GalleryEntry next = Assert.IsType<GalleryEntry>(media.SelectedItem);
+        Assert.Equal(next.Asset.OriginalFileName ?? Path.GetFileName(next.Asset.Path), resumed.Surface!.TargetLabel);
+        Press(window, Key.Escape);
+        await UntilAsync(downloads, () => QuickTagPopover.Current == null, "the dismissed replacement flyout");
 
         Assert.True(stage.Focus());
         Press(window, Key.T, OperatingSystem.IsMacOS() ? KeyModifiers.Meta | KeyModifiers.Shift : KeyModifiers.Control | KeyModifiers.Shift);
         await WaitForFlyoutAsync();
         Assert.Same(stageRate, QuickTagPopover.Current!.Anchor);
         Assert.Equal(PlacementMode.Custom, QuickTagPopover.Current.Flyout.Placement);
-        DockedMediaFlyoutTests.AssertDockPopup(QuickTagPopover.Current.Frame, stageRate, popupArea, null, 320);
+        DockedMediaFlyoutTests.AssertDockPopup(QuickTagPopover.Current.Frame, stageRate, popupArea, null,
+            window.SessionHost.Config.TagDock.FlyoutWidth, extendOutsideDock: true);
         Press(window, Key.Escape);
         await UntilAsync(downloads, () => QuickTagPopover.Current == null, "the dismissed flyout");
         GalleryEntry mediaEntry = Assert.IsType<GalleryEntry>(media.SelectedItem);
@@ -3266,7 +3285,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await WaitForFlyoutAsync();
         Assert.Same(stageRate, QuickTagPopover.Current!.Anchor);
         Assert.Equal(PlacementMode.Custom, QuickTagPopover.Current.Flyout.Placement);
-        DockedMediaFlyoutTests.AssertDockPopup(QuickTagPopover.Current.Frame, stageRate, popupArea, null, 320);
+        DockedMediaFlyoutTests.AssertDockPopup(QuickTagPopover.Current.Frame, stageRate, popupArea, null,
+            window.SessionHost.Config.TagDock.FlyoutWidth, extendOutsideDock: true);
         QuickTagPopover open = QuickTagPopover.Current!;
         if (placement == ThreadPreviewPlacement.Auto)
         {
@@ -3282,7 +3302,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Same(open, QuickTagPopover.Current);
         Assert.True(open.IsOpen && open.Surface?.IsKeyboardFocusWithin == true);
         Assert.Same(stageRate, open.Anchor);
-        DockedMediaFlyoutTests.AssertDockPopup(open.Frame, stageRate, popupArea, null, 320);
+        DockedMediaFlyoutTests.AssertDockPopup(open.Frame, stageRate, popupArea, null,
+            window.SessionHost.Config.TagDock.FlyoutWidth, extendOutsideDock: true);
         Press(window, Key.Escape);
         AssertNoEditor(bar);
         cycles.AssertNoCycles("Downloads Media rating flyout");

@@ -178,9 +178,27 @@ public sealed class ThirdPartyThreadArchiveTests
     private static ContextMenu OpenListMenu(DownloadWindowFixture fixture, DataGrid grid)
     {
         Assert.True(grid.Focus());
-        Press(fixture, new KeyGesture(Key.F10, KeyModifiers.Shift));
+        int opened = 0, closed = 0;
+        void OnOpened(object? sender, EventArgs e) => opened++;
+        void OnClosed(object? sender, EventArgs e) => closed++;
+        ContextMenu? original = grid.ContextMenu;
+        if (original != null)
+        {
+            original.Opened += OnOpened;
+            original.Closed += OnClosed;
+        }
+        try { Press(fixture, new KeyGesture(Key.F10, KeyModifiers.Shift)); }
+        finally
+        {
+            if (original != null)
+            {
+                original.Opened -= OnOpened;
+                original.Closed -= OnClosed;
+            }
+        }
         ContextMenu menu = Assert.IsType<ContextMenu>(grid.ContextMenu);
-        Assert.True(menu.IsOpen);
+        Assert.True(menu.IsOpen, $"Shift+F10, original={original != null}, replaced={!ReferenceEquals(original, menu)}, " +
+            $"opened={opened}, closed={closed}, selection={grid.SelectedIndex}, focus={fixture.Window.FocusManager?.GetFocusedElement()?.GetType().Name}");
         return menu;
     }
 

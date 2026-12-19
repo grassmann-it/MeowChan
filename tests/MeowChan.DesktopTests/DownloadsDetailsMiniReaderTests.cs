@@ -279,9 +279,9 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
 
         Assert.True(grip.Focus());
         int before = config.InspectorSplitPostsPercent;
-        PressGripKey(Key.Left);
+        await PressGripKeyAsync(Key.Left);
         Assert.True(config.InspectorSplitPostsPercent < before);
-        PressGripKey(Key.Right);
+        await PressGripKeyAsync(Key.Right);
         Assert.Equal(before, config.InspectorSplitPostsPercent);
         foreach ((Key key, int expected) in new[]
                  {
@@ -289,10 +289,18 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
                      (Key.Enter, 100 - Config.InspectorStagePercentDefault(horizontal, stacked: false, posts: true))
                  })
         {
-            PressGripKey(key);
+            await PressGripKeyAsync(key);
             Assert.Equal(expected, config.InspectorSplitPostsPercent);
             Assert.Equal(100 - expected, config.InspectorStagePercent(horizontal, stacked: false, posts: true));
         }
+
+        // Also cover a reset while the preceding save can still publish its old value.
+        PressGripKey(Key.End);
+        PressGripKey(Key.Enter);
+        await window.SessionHost.FlushPreferencesAsync();
+        int reset = 100 - Config.InspectorStagePercentDefault(horizontal, stacked: false, posts: true);
+        Assert.Equal(reset, config.InspectorSplitPostsPercent);
+        Assert.Equal(reset, Config.LoadConfig(config.ProfileDirectory!).InspectorSplitPostsPercent);
 
         fixture.SelectInspectorTab("InspectorInfoTab");
         Assert.True(fixture.Find<Grid>("InspectorLayout").RowDefinitions[3].Height.IsStar);
@@ -343,6 +351,8 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
             }
         }
 
+        // Finish the tab save before directly changing the fixture's placement.
+        await window.SessionHost.FlushPreferencesAsync();
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
         BooruReviewTestPlatform.Resize(window, 800);
         fixture.CallWindow("OpenWorkspaceDetails");
@@ -361,6 +371,17 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
             window.KeyRelease(key, RawInputModifiers.None, PhysicalKey.None, null);
             fixture.Layout();
             Assert.Same(grip, window.FocusManager?.GetFocusedElement());
+        }
+
+        async Task PressGripKeyAsync(Key key)
+        {
+            PressGripKey(key);
+            int applied = config.InspectorSplitPostsPercent;
+            await window.SessionHost.FlushPreferencesAsync();
+            Config saved = Config.LoadConfig(config.ProfileDirectory!);
+            Assert.Equal(applied, saved.InspectorSplitPostsPercent);
+            Assert.Equal(100 - applied, saved.InspectorStagePercent(horizontal, stacked: false, posts: true));
+            Assert.Equal(applied, config.InspectorSplitPostsPercent);
         }
     });
 

@@ -406,10 +406,10 @@ public sealed class DownloadsDetailsDockTests
         });
 
     [Theory]
-    [InlineData(800, 600, DetailsDockSize.Compact, 80)]
-    [InlineData(1000, 730, DetailsDockSize.Half, 200)]
-    [InlineData(1120, 800, DetailsDockSize.Half, 220)]
-    public void BottomDockKeepsFourListRowsAndPutsCoreActionsInTheTitleRow(int width, int height, DetailsDockSize size, double minContent) =>
+    [InlineData(800, 600, DetailsDockSize.Compact)]
+    [InlineData(1000, 730, DetailsDockSize.Half)]
+    [InlineData(1120, 800, DetailsDockSize.Half)]
+    public void BottomDockKeepsFourListRowsAndPutsCoreActionsInTheTitleRow(int width, int height, DetailsDockSize size) =>
         RunWithGrid(fixture =>
         {
             MainWindow window = fixture.Window;
@@ -431,7 +431,13 @@ public sealed class DownloadsDetailsDockTests
             double contentTop = content.TranslatePoint(default, dock)!.Value.Y;
             Assert.InRange(contentTop - tabsBottom, 0, 1);
             Assert.InRange(dock.Bounds.Height - (contentTop + content.Bounds.Height), 0, 1);
-            Assert.True(content.Bounds.Height >= minContent, content.Bounds.ToString());
+            // The size includes the grip. Half uses the space below the intake.
+            Control intake = fixture.Find<Control>("DownloadsIntakeSection");
+            double available = body.Bounds.Height - intake.Bounds.Height - intake.Margin.Bottom;
+            double budget = size == DetailsDockSize.Compact ? DetailsDockRules.CompactHeight : Math.Floor(available / 2);
+            Assert.Equal(budget, grip.Bounds.Height + dock.Bounds.Height, 1);
+            const double header = 4 + 40, progressBar = 2, tabs = 40;
+            Assert.Equal(budget - DetailsDockRules.Grip - header - progressBar - tabs, content.Bounds.Height, 1);
             Assert.True(fixture.Threads.Bounds.Height >= fixture.Threads.ColumnHeaderHeight + 4 * fixture.Threads.RowHeight - 1);
             Assert.False(fixture.Find<TextBlock>("InspectorHeading").IsHitTestVisible);
             Assert.True(fixture.Find<TabItem>("InspectorInfoTab").Bounds.Width < dock.Bounds.Width / 4);
@@ -448,7 +454,7 @@ public sealed class DownloadsDetailsDockTests
             {
                 Control control = fixture.Find<Control>(name);
                 Assert.True(control.IsEffectivelyVisible, name);
-                Assert.InRange(CenterY(control, dock), CenterY(title, dock) - 4, CenterY(title, dock) + 24);
+                Assert.InRange(Math.Abs(CenterY(control, dock) - CenterY(title, dock)), 0, 2);
             }
             var headerButtons = fixture.Find<StackPanel>("InspectorHeaderButtons");
             Button read = fixture.Find<Button>("InspectorReadPosts");
@@ -458,7 +464,8 @@ public sealed class DownloadsDetailsDockTests
             {
                 Assert.True(button.IsEffectivelyVisible, button.Name);
                 Assert.Equal(DockStageMetrics.CompactControl, button.Bounds.Height, 0);
-                Assert.True(Assert.IsAssignableFrom<IconLabel>(button.Content).ShowLabel);
+                Assert.Equal(dock.Bounds.Width >= config.DownloadsInfoLayout.HeaderLabelsWidth,
+                    Assert.IsAssignableFrom<IconLabel>(button.Content).ShowLabel);
             });
             Assert.True(inMedia.Bounds.Right <= read.Bounds.Left + 0.5);
             Assert.True(read.Bounds.Right <= fixture.Find<Button>("DownloadsDockLayoutButton").Bounds.Left + 0.5);
@@ -468,7 +475,18 @@ public sealed class DownloadsDetailsDockTests
             Assert.InRange(Math.Abs(CenterY(status.MenuButton, dock) - CenterY(title, dock)), 0, 2);
             if (width == 800)
             {
-                MenuFlyout menu = fixture.OpenInspectorMenu();
+                // At the normal width each action must be available in exactly one place.
+                MenuFlyout menu = Assert.IsType<MenuFlyout>(fixture.Find<Button>("InspectorMoreActions").Flyout);
+                foreach (string action in new[] { "Folder", "Browser" })
+                    Assert.NotEqual(fixture.Find<Button>($"Inspector{action}Action").IsEffectivelyVisible,
+                        Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == $"InspectorOpen{action}Button").IsVisible);
+
+                // Leave just enough room for the permanent icons to exercise overflow.
+                ActionLabelRow actions = fixture.Find<ActionLabelRow>("InspectorActionRow");
+                int standing = actions.Children.Count(child => child.IsVisible && !ActionLabelRow.GetOptional(child));
+                actions.MaxWidth = standing * WorkspaceMetrics.InputHeight + ActionLabelRow.ItemGap * (standing - 1);
+                fixture.Layout();
+                Assert.Same(menu, fixture.OpenInspectorMenu());
                 Assert.False(fixture.Find<Button>("InspectorFolderAction").IsEffectivelyVisible);
                 Assert.False(fixture.Find<Button>("InspectorBrowserAction").IsEffectivelyVisible);
                 Assert.All(new[] { "InspectorOpenFolderButton", "InspectorOpenBrowserButton" },

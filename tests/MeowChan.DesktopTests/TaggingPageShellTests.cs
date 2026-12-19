@@ -340,8 +340,18 @@ public sealed class TaggingPageShellTests
             Assert.True(page.StartButton.Focus());
             Press(window, PhysicalKey.Space);
             ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
-            await WaitAsync(window, () => host.Content is GalleryViewer { IsTaggingMode: true, IsFocused: true,
-                TagSurface.Session.Ready: true }, "the picture with its tag editor available");
+            try
+            {
+                await WaitAsync(window, () => host.Content is GalleryViewer { IsTaggingMode: true, IsFocused: true,
+                    TagSurface.Session.Ready: true }, "the picture with its tag editor available");
+            }
+            catch (TimeoutException error)
+            {
+                var current = host.Content as GalleryViewer;
+                throw new TimeoutException($"{error.Message}, viewer={current != null}, tagging={current?.IsTaggingMode}, " +
+                    $"focused={current?.IsFocused}, focus={window.FocusManager?.GetFocusedElement()?.GetType().Name}, " +
+                    $"surface={current?.TagSurface != null}, ready={current?.TagSurface?.Session.Ready}", error);
+            }
             GalleryViewer viewer = Assert.IsType<GalleryViewer>(host.Content);
             QuickTagSurface panel = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
             var entry = Assert.IsType<GalleryEntry>(viewer.CurrentEntry);

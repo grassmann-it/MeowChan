@@ -16,6 +16,8 @@ public partial class ArchivePage
 {
     // InlineReplyPageSize, ReplyCardMaxLines and ReplyCardMaxCharacters are clamped instance properties (ArchivePage.ReaderLimits.cs).
     private CancellationTokenSource? _inlineRepliesCancellation;
+    private readonly HashSet<Task> _inlineReplyReads = new();
+    private bool _inlineRepliesStopped;
     private bool _loadingReplyCounts;
     private ReaderPreviewReservation.PostWindow _inlineReplyWindow;
     private ReaderPreviewReservation.PostWindow _visibleInlineReplyWindow;
@@ -33,8 +35,23 @@ public partial class ArchivePage
 
     private void BeginInlineReplies(ReaderPostRows? rows)
     {
-        if (rows is { Count: > 0 } && _openReader != null && CanRead && !_ended)
+        if (rows is { Count: > 0 } && _openReader != null && CanRead && !_ended && !_inlineRepliesStopped)
             _inlineRepliesCancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+    }
+
+    // A previous row generation can still be releasing its reader after cancellation.
+    internal Task StopInlineRepliesAsync()
+    {
+        _inlineRepliesStopped = true;
+        CancelInlineReplies();
+        return Task.WhenAll(_inlineReplyReads);
+    }
+
+    private async Task TrackInlineReplyReadAsync(Task read)
+    {
+        _inlineReplyReads.Add(read);
+        try { await read; }
+        finally { _inlineReplyReads.Remove(read); }
     }
 
     private void CancelInlineReplies()
@@ -65,7 +82,8 @@ public partial class ArchivePage
         }
         if (pending.Count == 0) return;
         _loadingReplyCounts = true;
-        InlineReplyCountsTask = LoadInlineReplyCountsAsync(source, pending, snapshot.Summary.Id, loading.Token);
+        InlineReplyCountsTask = TrackInlineReplyReadAsync(
+            LoadInlineReplyCountsAsync(source, pending, snapshot.Summary.Id, loading.Token));
     }
 
     private async Task LoadInlineReplyCountsAsync(ReaderPostRows source, List<ArchivePostRow> pending, ResourceId thread,
@@ -148,13 +166,17 @@ public partial class ArchivePage
             OpenActions.Start(() => LoadInlineRepliesAsync(row), "archive.reader.replies");
     }
 
-    private async Task LoadInlineRepliesAsync(ArchivePostRow row)
+    private Task LoadInlineRepliesAsync(ArchivePostRow row) =>
+        TrackInlineReplyReadAsync(ReadInlineRepliesAsync(row));
+
+    private async Task ReadInlineRepliesAsync(ArchivePostRow row)
     {
         // The current rows can still read replies while a write is pending.
-        if (_ended || !CanRead || _openReader == null || _thread == null || row.RepliesLoading ||
+        if (_ended || _inlineRepliesStopped || !CanRead || _openReader == null || _thread == null || row.RepliesLoading ||
             ArchivePosts.ItemsSource is not ReaderPostRows rows || rows.IndexOf(row) < 0) return;
         ResourceId thread = _thread.Summary.Id;
-        CancellationToken token = _inlineRepliesCancellation?.Token ?? _lifetime.Token;
+        _inlineRepliesCancellation ??= CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        CancellationToken token = _inlineRepliesCancellation.Token;
         bool Current() => InlineReplyRowsCurrent(rows, token) && rows.IndexOf(row) >= 0;
         int loadedBefore = row.Replies.Count;
         row.SetRepliesLoading(true);

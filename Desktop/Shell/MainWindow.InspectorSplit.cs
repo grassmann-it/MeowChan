@@ -192,8 +192,7 @@ public partial class MainWindow
             }
             else nextPostsPercent = InspectorDividerPercent(_inspectorSplitDragStartPercent, -delta, span);
             if (nextPostsPercent is not int percent) return;
-            SetInspectorSplitPercent(percent);
-            _inspectorSplitDragPercent = _config.InspectorSplitPostsPercent;
+            _inspectorSplitDragPercent = SetInspectorSplitPercent(percent);
             _inspectorSplitDragChanged = _inspectorSplitDragPercent != _inspectorSplitDragStartPercent;
         };
         InspectorSplitGrip.ResizeCompleted = () =>
@@ -205,7 +204,7 @@ public partial class MainWindow
             _inspectorSplitDragChanged = false;
             if (!active || !changed) return;
             SetInspectorSplitPercent(_inspectorSplitDragPercent);
-            SaveInspectorSplitPercent();
+            SaveInspectorSplitPercent(_inspectorSplitDragPercent);
         };
         InspectorSplitGrip.ResizeKey = ResizeInspectorSplitWithKey;
         InspectorSplitGrip.ResetRequested = () => ResizeInspectorSplitWithKey(Key.Enter);
@@ -356,28 +355,28 @@ public partial class MainWindow
         : (InspectorPreviewSlot.Bounds.Width > 0 ? InspectorPreviewSlot.Bounds.Width : InspectorRecentPosts.Bounds.Width))
         - DetailsDockRules.Grip;
 
-    private void SetInspectorSplitPercent(int percent)
+    private int SetInspectorSplitPercent(int percent)
     {
         percent = Math.Clamp(percent, Config.InspectorSplitPostsPercentMinimum, Config.InspectorSplitPostsPercentMaximum);
         _config.InspectorSplitPostsPercent = percent;
         _config.SetInspectorStagePercent(_downloadsDetailsAtBottom, 100 - percent, InspectorSplitStacked, posts: true);
         ApplyInspectorSplit();
+        return percent;
     }
 
     // A fitted stage can be smaller than its cap. Resize from the saved percentage.
     private static int InspectorDividerPercent(int startPercent, double delta, double available) =>
         (int)Math.Round(startPercent + 100 * delta / available);
 
-    private void SaveInspectorSplitPercent()
+    // An earlier preference write may republish Config during layout. Save the input we just applied.
+    private void SaveInspectorSplitPercent(int percent)
     {
-        int percent = _config.InspectorSplitPostsPercent;
         bool bottom = _downloadsDetailsAtBottom;
         bool stacked = InspectorSplitStacked;
-        int stage = _config.InspectorStagePercent(bottom, stacked, posts: true);
         OpenActions.Start(() => _session.SaveViewPreferencesAsync(config =>
         {
             config.InspectorSplitPostsPercent = percent;
-            config.SetInspectorStagePercent(bottom, stage, stacked, posts: true);
+            config.SetInspectorStagePercent(bottom, 100 - percent, stacked, posts: true);
         }), stacked ? "inspector.split-height" : "inspector.split-width");
     }
 
@@ -435,9 +434,9 @@ public partial class MainWindow
         }
         if (percent is int next)
         {
-            SetInspectorSplitPercent(next);
-            if (InspectorPostsPercent() != currentPosts)
-                SaveInspectorSplitPercent();
+            int applied = SetInspectorSplitPercent(next);
+            if (applied != currentPosts)
+                SaveInspectorSplitPercent(applied);
         }
         return true;
     }

@@ -12,6 +12,9 @@ internal sealed class ReaderArchiveTestFixture : IDisposable
 {
     private readonly TempDirectory _profile = new();
 
+    internal Func<CancellationToken, Task<ArchiveReader>>? OpenReader { get; set; }
+    internal Task<ArchiveReader> OpenAsync(CancellationToken token) => ArchiveReader.OpenAsync(_profile.Path, token);
+
     internal async Task<ArchivedThreadView> CaptureAsync(ResourceId id, string title, CapturedPost[] posts)
     {
         using (ProfileLease lease = ProfileLease.Acquire(_profile.Path))
@@ -30,7 +33,7 @@ internal sealed class ReaderArchiveTestFixture : IDisposable
         using IDisposable? platform = hosted ? BooruReviewTestPlatform.Enter() : null;
         AvaloniaLocator.CurrentMutable.Bind<ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
         if (!hosted) TokenApplication.Bind();
-        ArchivePage page = new(token => ArchiveReader.OpenAsync(_profile.Path, token), setCapture ?? ((_, _) => Task.CompletedTask), _ => { });
+        ArchivePage page = new(token => (OpenReader ?? OpenAsync)(token), setCapture ?? ((_, _) => Task.CompletedTask), _ => { });
         try
         {
             page.IsReadable = true;
@@ -39,7 +42,7 @@ internal sealed class ReaderArchiveTestFixture : IDisposable
         finally
         {
             page.EndLifetime();
-            BooruComponentDispatcher.Wait(page.MediaLoadTask);
+            BooruComponentDispatcher.Wait(Task.WhenAll(page.MediaLoadTask, page.StopInlineRepliesAsync()));
         }
     });
 

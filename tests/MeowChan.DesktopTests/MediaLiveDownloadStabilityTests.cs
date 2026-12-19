@@ -277,6 +277,9 @@ public sealed class MediaLiveDownloadStabilityTests
                 Dictionary<MediaInfoSectionKind, Rect> initialBounds = stage.Sections.Sections
                     .Where(section => section.IsEffectivelyVisible && section.Bounds.Height > 0)
                     .ToDictionary(section => section.Kind, section => BoundsInPage(section));
+                // The first published frame must already fit the loaded row, with no space left for the skeleton.
+                double gap = BoundsInPage(postDock.Disclosure).Top - BoundsInPage(postDock.Replies).Bottom;
+                Assert.InRange(Math.Abs(gap - WorkspaceMetrics.Space8), 0, 1);
                 int sectionFlips = 0;
                 int readDisabledFrames = 0;
                 int sectionMoves = 0;
@@ -307,9 +310,11 @@ public sealed class MediaLiveDownloadStabilityTests
                 try
                 {
                     MediaLibraryTileKey selected = MediaLibraryTileKey.Of(page.PanelRow!.Tile);
+                    // Model arrivals every two seconds without adding the preceding capture and layout time to each interval.
+                    using PeriodicTimer arrivals = new(TimeSpan.FromSeconds(2));
                     for (int arrival = 1; arrival <= 5; arrival++)
                     {
-                        await Task.Delay(TimeSpan.FromSeconds(2));
+                        Assert.True(await arrivals.WaitForNextTickAsync(lifetime.Token));
                         threadFiles.Add(($"cat-arrival-{arrival}.bmp", (byte)(30 + arrival)));
                         await CaptureThreadAsync(profile, downloads, activeThread, threadFiles, postHtml: "Opening cat general post text");
                         index.MarkDirty([activeThread]);

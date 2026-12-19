@@ -4,6 +4,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Automation;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using MeowChan.Desktop;
@@ -129,6 +130,8 @@ public partial class MainWindow
         bool singleLine = _downloadsDetailsBar || (_downloadsDetailsAtBottom && width >= _config.DownloadsInfoLayout.HeaderWidth);
         _inspectorSingleLineHead = singleLine;
         InspectorHeader.Height = singleLine ? 40 : double.NaN;
+        // The 32 DIP buttons share the 48 DIP title axis inside the 40 DIP single-line header.
+        InspectorHeaderButtons.VerticalAlignment = singleLine ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         // Keep the title single-line across Info, Posts and Media so the tab strip stays vertically aligned.
         InspectorTitle.TextWrapping = InspectorThreadTitleLink.TextWrapping = TextWrapping.NoWrap;
         InspectorTitle.TextTrimming = InspectorThreadTitleLink.TextTrimming = TextTrimming.CharacterEllipsis;

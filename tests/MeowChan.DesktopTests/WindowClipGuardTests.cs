@@ -940,7 +940,9 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         audit(window, "Downloads", "Details zu");
         Click(details);
         Layout(window, $"clip audit ({width} DIP, {language}): Downloads · Details offen");
-        Assert.True(DetailsOpen());
+        Assert.True(DetailsOpen(), $"Downloads at {width} DIP, rows={window.UrlList.Count}, applying={window.SessionRowsApplying}, " +
+            $"selected=[{string.Join(",", window.SelectedThreadsForTests().Select(row => row.WatchId))}], " +
+            $"toggle enabled={details.IsEffectivelyEnabled}, checked={details.IsChecked}");
         audit(window, "Downloads", "Details offen");
         Click(details);
         downloads.ShowThreads([]);
