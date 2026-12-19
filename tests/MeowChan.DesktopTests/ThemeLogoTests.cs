@@ -17,7 +17,7 @@ using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
 
-// No window, platform or profile: the theme-to-logo mapping, the embedded assets and the live follow.
+// Theme mapping, embedded assets and live changes on an isolated headless platform.
 [CollectionDefinition("Theme logo", DisableParallelization = true)]
 public sealed class ThemeLogoCollection;
 
@@ -292,6 +292,58 @@ public sealed class ThemeLogoTests : IDisposable
             Assert.Same(picture, header.Source);
             Assert.True(header.IsEffectivelyVisible);
             Assert.Equal(1d, header.Opacity);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void OpenWindowAndTrayFollowThemeAndMascotChangesTogether() => OnOwnedDispatcher(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory directory = new();
+        StoreMascot(directory.Path, (MascotSlot.Light, "light.png"), (MascotSlot.Dark, "dark.png"),
+            (MascotSlot.TrayDark, "tray-dark.png"));
+        MascotStore.Bind(directory.Path, Config.MascotModeBuiltin);
+        Application app = Application.Current!;
+        app.RequestedThemeVariant = ThemeVariant.Light;
+        var window = new Window();
+        using var tray = new TrayIcon();
+        using IDisposable subscription = ThemeLogo.Follow(tray);
+        try
+        {
+            ThemeLogo.Follow(window);
+            window.Show();
+            WindowIcon simba = ThemeLogo.BuiltInIconFor(ThemeVariant.Light);
+            WindowIcon mila = ThemeLogo.BuiltInIconFor(ThemeVariant.Dark);
+            Assert.NotSame(simba, mila);
+            Assert.Same(simba, window.Icon);
+            Assert.Same(simba, tray.Icon);
+
+            app.RequestedThemeVariant = ThemeVariant.Dark;
+            Assert.Same(mila, window.Icon);
+            Assert.Same(mila, tray.Icon);
+
+            MascotStore.SetMode(Config.MascotModeCustom);
+            Assert.Equal("dark.png", Path.GetFileName(ThemeLogo.CustomFileFor(app.ActualThemeVariant)));
+            Assert.NotNull(window.Icon);
+            Assert.Same(MascotStore.TryIcon(MascotSlot.Dark), window.Icon);
+            Assert.NotNull(tray.Icon);
+            Assert.Same(MascotStore.TryIcon(MascotSlot.TrayDark), tray.Icon);
+            Assert.NotSame(window.Icon, tray.Icon);
+
+            app.RequestedThemeVariant = ThemeVariant.Light;
+            Assert.Equal("light.png", Path.GetFileName(ThemeLogo.CustomFileFor(app.ActualThemeVariant)));
+            Assert.NotNull(window.Icon);
+            Assert.Same(MascotStore.TryIcon(MascotSlot.Light), window.Icon);
+            Assert.Same(window.Icon, tray.Icon);
+
+            MascotStore.SetMode(Config.MascotModeBuiltin);
+            Assert.Same(simba, window.Icon);
+            Assert.Same(simba, tray.Icon);
+            subscription.Dispose();
+            app.RequestedThemeVariant = ThemeVariant.Dark;
+            Assert.Same(mila, window.Icon);
+            Assert.Same(simba, tray.Icon);
         }
         finally { window.Close(); }
     });
