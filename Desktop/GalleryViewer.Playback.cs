@@ -37,6 +37,13 @@ internal sealed partial class GalleryViewer
     private SlideshowStatus _shownSlideshowStatus;
     private readonly TextBlock _slideshowStatus = new() { Name = "GallerySlideshowStatus", TextWrapping = TextWrapping.Wrap,
         Margin = new Thickness(8, 0, 8, 0), IsVisible = false };
+    private readonly TextBlock _menuPauseText = new() { Name = "GallerySlideshowMenuNotice", TextWrapping = TextWrapping.Wrap };
+    private readonly Border _menuPausePlate = new()
+    {
+        Classes = { "workspace-media-caption" }, IsHitTestVisible = false, IsVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
+        Margin = new Thickness(WorkspaceMetrics.GalleryFloatingInset, TopRowClearance, WorkspaceMetrics.GalleryFloatingInset, 0)
+    };
     private long _slideshowGeneration;
     private Action? _videoEndedHandler, _videoSeekHandler, _videoFailedHandler;
     private Action<string>? _videoNoticeHandler;
@@ -275,6 +282,18 @@ internal sealed partial class GalleryViewer
     private void RefreshSlideshowStatus()
     {
         _shownSlideshowStatus = CurrentSlideshowStatus;
+        // A menu must not add a row under its own anchor or change the wrapping of an existing
+        // caption. Keep the previous caption's footprint while the overlay gives the pause reason.
+        bool menu = _playbackPreferences.Mode == GalleryPlaybackMode.Slideshow && _shownSlideshowStatus == SlideshowStatus.Menu;
+        _menuPausePlate.IsVisible = menu && !IsPictureOnlySlideshow;
+        _slideshowStatus.Opacity = menu ? 0 : 1;
+        _slideshowStatus.IsHitTestVisible = !menu;
+        AutomationProperties.SetAccessibilityView(_slideshowStatus, menu ? AccessibilityView.Raw : AccessibilityView.Content);
+        if (menu)
+        {
+            _menuPauseText.Text = SlideshowStatusText(_shownSlideshowStatus);
+            return;
+        }
         // GL0: what the slideshow does is a hint (the layout's Hints, off with hidden tools); why it waits and a failure always show.
         bool shown = _playbackPreferences.Mode == GalleryPlaybackMode.Slideshow
             && (!GalleryChromePlan.IsHint(_shownSlideshowStatus) || _modeTools == null || BuildChromePlan().Hints);

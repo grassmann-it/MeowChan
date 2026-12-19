@@ -2363,7 +2363,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (_focusWalk && _tagPanelOpen && !_terminalRetirement && !_helpOpen && !IsFavoriteConfirmOpen
             && !ShortcutService.IsCapturing && !e.Handled && e is { Key: Key.Tab, KeyModifiers: KeyModifiers.Shift }
             && _decisionRow?.FavoriteButton is { IsFocused: true } favorite && ReferenceEquals(e.Source, favorite)
-            && !HasAnchoredGalleryPopup(includeToolTips: false) && !HasGalleryDialog)
+            && !HasAnchoredGalleryPopup(includePassive: false) && !HasGalleryDialog)
         {
             // This focus transfer belongs to the walk even while the covered queue is replacing controls.
             _keyboardInteraction = true;

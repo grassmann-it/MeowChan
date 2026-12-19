@@ -132,23 +132,24 @@ internal sealed partial class GalleryViewer
                 && !ReferenceEquals(overlayTop, mainTop)
                 && Commands.CommandRouter.HasOpenPopup(overlayTop))
                 return true;
-            return HasAnchoredGalleryPopup(includeToolTips: false);
+            return HasAnchoredGalleryPopup(includePassive: false);
         }
     }
 
-    private bool HasAnchoredGalleryPopup(bool includeToolTips) => HasAnchoredPopup(this, includeToolTips)
+    private bool HasAnchoredGalleryPopup(bool includePassive) => HasAnchoredPopup(this, includePassive)
         || _nativeOverlayActive && _nativeVideoOverlay != null && _nativeVideoOverlay.IsAttachedToVisualTree()
-            && HasAnchoredPopup(_nativeVideoOverlay, includeToolTips);
+            && HasAnchoredPopup(_nativeVideoOverlay, includePassive);
 
-    private static bool HasAnchoredPopup(Control root, bool includeToolTips)
+    private bool HasAnchoredPopup(Control root, bool includePassive)
     {
         if (TopLevel.GetTopLevel(root) is not { } top) return false;
         var opened = top.OpenedPopups;
         if (opened.Count == 0) return false;
         foreach (Popup popup in opened)
         {
-            if ((includeToolTips || popup.Child is not ToolTip)
-                && popup.PlacementTarget is Control anchor
+            // Passive previews keep the footer awake like tooltips, without holding slideshow advance.
+            if (!includePassive && (popup.Child is ToolTip || _video?.IsScrubPreview(popup) == true)) continue;
+            if (popup.PlacementTarget is Control anchor
                 && (ReferenceEquals(root, anchor) || root.IsVisualAncestorOf(anchor)))
                 return true;
         }
@@ -453,6 +454,8 @@ internal sealed partial class GalleryViewer
         TransientPopupPolicy.GuardFooterToolTips(_overlayFooter);
         TransientPopupPolicy.GuardFooterToolTips(_dockStack);
         _overlayFooterSlot.Children.Add(_overlayFooter);
+        _menuPausePlate.Child = _menuPauseText;
+        _overlayFooterSlot.Children.Add(_menuPausePlate);
         _contextPanel.ZIndex = 20;
         _helpPanel.ZIndex = 30;
         _nativeVideoOverlay.Focusable = true;
@@ -498,9 +501,10 @@ internal sealed partial class GalleryViewer
             if (!PostOverlayEffective && _hoverContextOpen) SetContextOpen(false, notify: false, hover: true);
             // Move the same controls, preserving their executors, values and subscriptions.
             // Empty Auto rows collapse, so this actually reclaims the media area.
+            // The menu notice uses the non-measuring layer even when the controls are docked.
+            MoveOverlayControl(_overlayFooterSlot, FooterOverlayHost);
             if (overlay)
             {
-                MoveOverlayControl(_overlayFooterSlot, FooterOverlayHost);
                 MoveOverlayControl(_chrome, _overlayFooter);
                 MoveOverlayControl(_infoOverlay, _overlayFooter);
                 _video?.SetExternalTransportHost(_overlayTransportHost);
@@ -993,7 +997,7 @@ internal sealed partial class GalleryViewer
         if (!HasCurrentGalleryPointer)
         {
             _pressedPointers.RemoveWhere(pointer => pointer.Captured == null);
-            if (!HasGalleryPopup && !HasAnchoredGalleryPopup(includeToolTips: true))
+            if (!HasGalleryPopup && !HasAnchoredGalleryPopup(includePassive: true))
                 ReleaseTransientOverlays(keepInteraction: IsGalleryWindowActive);
             UpdateViewerInteractionTimer();
             return;
@@ -1088,7 +1092,7 @@ internal sealed partial class GalleryViewer
         if (active) _pressedPointers.RemoveWhere(pointer => pointer.Captured == null);
         else _pressedPointers.Clear();
         bool popup = HasGalleryPopup || HasGalleryDialog || _helpOpen;
-        bool footerPopup = popup || HasAnchoredGalleryPopup(includeToolTips: true) || _video?.IsVolumePopupOpen == true;
+        bool footerPopup = popup || HasAnchoredGalleryPopup(includePassive: true) || _video?.IsVolumePopupOpen == true;
         if (!footerPopup && (!active || !HasCurrentGalleryPointer && !_keyboardInteraction))
             ReleaseTransientOverlays(keepInteraction: active);
         bool captured = HasGalleryCapture;
