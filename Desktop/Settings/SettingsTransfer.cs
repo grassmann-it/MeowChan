@@ -992,7 +992,7 @@ public static class SettingsTransfer
 
     private static HashSet<string> BuildKnownPortableSettingKeys()
     {
-        JsonObject template = Export(new Config(), "1.2.0");
+        JsonObject template = Export(new Config());
         HashSet<string> keys = new(StringComparer.Ordinal);
         foreach (KeyValuePair<string, JsonNode?> pair in template)
             keys.Add(pair.Key);
