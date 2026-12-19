@@ -1,4 +1,4 @@
-"""Offline contract tests for scripts/release/check-1.2.0.sh."""
+"""Offline contract tests for the original 1.2.0 script and the patch release checks."""
 from __future__ import annotations
 
 import hashlib
@@ -12,6 +12,7 @@ import zipfile
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHECK_SCRIPT = REPO_ROOT / 'scripts' / 'release' / 'check-1.2.0.sh'
+PATCH_CHECK_SCRIPT = CHECK_SCRIPT.with_name('check-1.2.1.sh')
 VERSION = '1.2.0'
 PACKAGE_IDS = ('libmeowchan', 'MeowChan.PluginSdk', 'MeowChan.PluginHost')
 ASSET_SUFFIXES = (
@@ -290,8 +291,8 @@ def build_valid_repo(root: Path, version: str = VERSION) -> None:
     )
 
 
-def run_check(root: Path, *extra_args: str, json_output: bool = True) -> tuple[subprocess.CompletedProcess[str], dict | None]:
-    cmd = ['bash', str(CHECK_SCRIPT), '--root', str(root), *extra_args]
+def run_check(root: Path, *extra_args: str, json_output: bool = True, script: Path = CHECK_SCRIPT) -> tuple[subprocess.CompletedProcess[str], dict | None]:
+    cmd = ['bash', str(script), '--root', str(root), *extra_args]
     if json_output:
         cmd.append('--json')
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
@@ -984,14 +985,56 @@ class ReleaseCheckTests(unittest.TestCase):
             proc = subprocess.run(['bash', str(CHECK_SCRIPT), *argv], capture_output=True, text=True, check=False)
             self.assertEqual(2, proc.returncode, f'argv={argv} stderr={proc.stderr}')
 
+    def test_patch_check_keeps_sdk_and_profile_generation_but_binds_appstream(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_valid_repo(root)
+            for name in ('Directory.Build.props', 'docs/releases/public-plugin-inventory.md'):
+                path = root / name
+                write_text(path, path.read_text().replace('1.2.0', '1.2.2'))
+            write_text(root / 'CHANGELOG.md', '# Changelog\n\n## 1.2.2 – 2026-12-20\n\n- Patch.\n')
+            meta = write_text(root / 'packaging/linux/org.meowchan.desktop.metainfo.xml',
+                              '<component><releases><release version="1.2.2" date="2026-12-20">'
+                              '<url>https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.2</url>'
+                              '</release></releases></component>')
+            args = ('--version', '1.2.2', '--check', 'versions')
+            proc, data = run_check(root, *args, script=PATCH_CHECK_SCRIPT)
+            self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+            self.assertEqual('1.2.0', data['sdk_version'])
+            write_text(root / 'packages.release.lock.json', json.dumps({'dependencies': {'net10.0': {
+                'meowchan.pluginhost': {'type': 'Project', 'dependencies': {'MeowChan.PluginSdk': '[1.2.0, )'}}
+            }}}))
+            write_text(meta, meta.read_text().replace('12-20', '12-19'))
+            profile = root / 'libmeowchan/Persistence/ProfileManifest.cs'
+            write_text(profile, profile.read_text().replace('1.2.0', '1.2.2'))
+            proc, data = run_check(root, *args, script=PATCH_CHECK_SCRIPT)
+            self.assertEqual(1, proc.returncode)
+            errors = '\n'.join(check_by_name(data, 'versions')['errors'])
+            self.assertIn('MeowChan.PluginSdk requires [1.2.0, ), expected [1.2.2, )', errors)
+            self.assertIn('release date', errors)
+            self.assertIn('expected Current = "1.2.0"', errors)
+
+    def test_public_downloads_require_the_correct_number_and_unprefixed_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            notes = Path(tmp) / 'v1.2.1.md'
+            original = (REPO_ROOT / 'docs/releases/v1.2.1.md').read_text(encoding='utf-8')
+            for before, after in [('01-MeowChan-', '02-MeowChan-'), ('05-MeowChan-', 'MeowChan-'),
+                                  ('MeowChan-1.2.1-current', '10-MeowChan-1.2.1-current')]:
+                write_text(notes, original.replace(before, after))
+                proc, data = run_check(REPO_ROOT, '--check', 'asset-names', '--release-notes', str(notes),
+                                       script=PATCH_CHECK_SCRIPT)
+                self.assertEqual(1, proc.returncode)
+                self.assertIn('unexpected public asset', '\n'.join(check_by_name(data, 'asset-names')['errors']))
+
     def test_live_repo_versions_changelog_and_binary_units_pass(self) -> None:
-        proc, data = run_check(REPO_ROOT, '--check', 'versions', '--check', 'changelog', '--check', 'binary-units')
+        proc, data = run_check(REPO_ROOT, '--check', 'versions', '--check', 'changelog', '--check', 'binary-units',
+                               script=PATCH_CHECK_SCRIPT)
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         self.assertTrue(data['passed'])
         self.assertEqual(['versions', 'changelog', 'binary-units'], [c['name'] for c in data['checks']])
 
     def test_live_repo_all_six_checks_pass(self) -> None:
-        proc, data = run_check(REPO_ROOT)
+        proc, data = run_check(REPO_ROOT, script=PATCH_CHECK_SCRIPT)
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         self.assertTrue(data['passed'])
         self.assertEqual(
