@@ -5,8 +5,10 @@ using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
+using Microsoft.Extensions.Time.Testing;
 
 namespace MeowChan.DesktopTests;
 
@@ -71,6 +73,13 @@ public sealed class SettingsUiH5Tests
 
             var pages = editor.FindControl<StackPanel>("SettingsContent")!;
             var categoryLinks = editor.FindControl<StackPanel>("SettingsCategoryLinks")!;
+            // The headless app has no OS registration service. Check the hidden actions first,
+            // then arrange them so the same column and alignment checks cover the registration row.
+            WrapPanel browserActions = Assert.Single(editor.SettingsFormControls().OfType<WrapPanel>(),
+                panel => panel.Children.OfType<Button>().Any(button => Equals(button.Content, editor.RegisterBrowserLinkLabel)));
+            Assert.False(editor.ShowBrowserLinkActions);
+            Assert.False(browserActions.IsVisible);
+            browserActions.IsVisible = true;
             var checkedRows = new HashSet<Grid>();
             foreach (string category in categoryLinks.Children.OfType<ToggleButton>().Select(button => (string)button.Tag!))
             {
@@ -84,6 +93,8 @@ public sealed class SettingsUiH5Tests
                 foreach (Grid row in controls.OfType<Grid>().Where(row => row.Classes.Contains("settings-row")))
                 {
                     double formWidth = editor.FindControl<Grid>("SettingsContentLayout")!.Bounds.Width;
+                    if (ReferenceEquals(row.Children[1], browserActions))
+                        Assert.True(browserActions.IsEffectivelyVisible && browserActions.Bounds.Width > 0);
                     AssertCompactRow(row, formWidth >= 560);
                     checkedRows.Add(row);
                 }
@@ -149,6 +160,25 @@ public sealed class SettingsUiH5Tests
         layout.Apply(width);
         AssertCompactRow(row, inline);
     }
+
+    [Fact]
+    public void DisposingTheEditorCancelsItsPendingSearch() => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
+    {
+        FakeTimeProvider clock = new();
+        SearchBox search;
+        int posted = 0;
+        using (SettingsEditor editor = new(new Config()))
+        {
+            search = Assert.IsType<SearchBox>(editor.FindControl<ContentControl>("SettingsSearchHost")!.Content);
+            search.Clock = clock;
+            search.Post = _ => posted++;
+            search.Text = "downloads";
+            Assert.True(search.IsQueryPending);
+        }
+        Assert.False(search.IsQueryPending);
+        clock.Advance(search.Debounce);
+        Assert.Equal(0, posted);
+    });
 
     [Fact]
     public void FirstFooterUpButtonIsDisabledForPinnedDownloads() => BooruComponentDispatcher.Run(() =>

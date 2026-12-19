@@ -1312,6 +1312,7 @@ namespace MeowChan
             EndThemeEditorLifetime();
             CloseWindowMaterialDemo();
             EndBooruAccounts();
+            _searchBox?.CancelPendingQuery();
             EndSearchVisit();
             _conditionalReveal.Release(keepEdited: false);
             _rowTarget?.Detach();
