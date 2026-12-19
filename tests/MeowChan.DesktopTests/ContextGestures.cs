@@ -34,6 +34,22 @@ internal static class ContextGestures
 
     internal static void ShiftF10(Control target) => KeyStroke(target, Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
 
+    internal static string TracePointer(TopLevel root, Action gesture)
+    {
+        string pressed = "none", released = "none";
+        void OnPressed(object? sender, PointerPressedEventArgs e) => pressed = VisualPath(e.Source as Visual);
+        void OnReleased(object? sender, PointerReleasedEventArgs e) => released = VisualPath(e.Source as Visual);
+        root.AddHandler(InputElement.PointerPressedEvent, OnPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        root.AddHandler(InputElement.PointerReleasedEvent, OnReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        try { gesture(); }
+        finally
+        {
+            root.RemoveHandler(InputElement.PointerPressedEvent, OnPressed);
+            root.RemoveHandler(InputElement.PointerReleasedEvent, OnReleased);
+        }
+        return $"pressed={pressed}, released={released}";
+    }
+
     internal static void Click(Control target, MouseButton button = MouseButton.Left, Point? point = null,
         RawInputModifiers modifiers = RawInputModifiers.None)
     {

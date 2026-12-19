@@ -69,8 +69,13 @@ public sealed class SidebarContextGestureTests
         try
         {
             ContextGestures.CommitRender(window);
-            if (mac) ContextGestures.ControlClick(picture);
-            else ContextGestures.RightClick(picture);
+            string route = ContextGestures.TracePointer(window, () =>
+            {
+                if (mac) ContextGestures.ControlClick(picture);
+                else ContextGestures.RightClick(picture);
+            });
+            Assert.True(frame.ContextMenu?.IsOpen == true,
+                $"mac={mac}, menu={frame.ContextMenu != null}, exposed={sidebar.IsLocalPictureExposed}, stale={sidebar.IsShowingStalePicture}, {route}");
             ContextMenu menu = Assert.IsType<ContextMenu>(frame.ContextMenu);
             Assert.True(menu.IsOpen);
             MenuItem fileName = FindFileCommand(menu, "media.copy-file-name");

@@ -1034,7 +1034,9 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Button load = WaitFor(BooruWorkbenchView.LoadPrefix);
         double initial = Neighbor();
         Button menuButton = ById<Button>(sidebar, "BooruPanelPostActions:101");
-        ContextGestures.Click(menuButton);
+        string route = ContextGestures.TracePointer(window, () => ContextGestures.Click(menuButton));
+        Assert.True(menuButton.ContextMenu != null,
+            $"Post actions at {width} DIP, attached={menuButton.IsAttachedToVisualTree()}, enabled={menuButton.IsEffectivelyEnabled}, {route}");
         ContextMenu menu = Assert.IsType<ContextMenu>(menuButton.ContextMenu);
         Assert.False(Assert.Single(MediaMenuBuilder.MenuItems(menu), item => AutomationProperties.GetAutomationId(item)
             == BooruWorkbenchView.MenuFindSimilar).IsEnabled);
