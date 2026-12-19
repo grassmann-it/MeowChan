@@ -291,6 +291,7 @@ public partial class MainWindow
                 budget.RunAsync("gallery-cleanup", _galleryCleanupTask),
                 budget.RunAsync("inline-videos", inlineVideos),
                 budget.RunAsync("archive-index-drain", _archiveIndexDrain),
+                budget.RunAsync("inline-replies", () => _archivePage?.StopInlineRepliesAsync() ?? Task.CompletedTask),
                 budget.RunAsync("session-restore", _restoreTask));
             // A faulted drain is NOT proof that its resources were released.
             nativeOwnershipReleased = galleryClosed && _galleryNativeCleanupTask.IsCompletedSuccessfully && inlineVideos.IsCompletedSuccessfully;
