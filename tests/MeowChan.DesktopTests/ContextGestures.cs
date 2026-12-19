@@ -34,6 +34,29 @@ internal static class ContextGestures
 
     internal static void ShiftF10(Control target) => KeyStroke(target, Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
 
+    internal static async Task<string> TraceCenterClickAsync(TopLevel root, Control target, MouseButton button,
+        RawInputModifiers modifiers = RawInputModifiers.None)
+    {
+        Point position = default;
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            Settle(root);
+            CommitRender(root);
+            if (!target.IsEffectivelyVisible || target.Bounds.Width <= 0 || target.Bounds.Height <= 0
+                || target.TranslatePoint(new Rect(target.Bounds.Size).Center, root) is not { } center
+                || !new Rect(root.ClientSize).Contains(center)
+                || root.InputHitTest(center) is not Visual hit || !hit.GetSelfAndVisualAncestors().Contains(target))
+                return false;
+            position = center;
+            return true;
+        }, $"the rendered center of {DescribeVisual(target)} to receive input");
+
+        // Locate would drain layout jobs again between the hit test and the press.
+        string route = TracePointer(root, () => ClickAt(root, position, button, modifiers));
+        Settle(root);
+        return $"point={position}, {route}";
+    }
+
     internal static string TracePointer(TopLevel root, Action gesture)
     {
         string pressed = "none", released = "none";

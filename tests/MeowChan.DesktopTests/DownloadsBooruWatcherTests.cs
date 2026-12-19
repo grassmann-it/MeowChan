@@ -380,6 +380,7 @@ public sealed class DownloadsBooruWatcherTests
         object threads = tabs.SelectedItem!;
         ListBox watchers = window.FindControl<ListBox>("DownloadsWatcherList")!;
         var reading = typeof(MainWindow).GetField("_readingDownloadsWatcherDetails", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var details = typeof(MainWindow).GetField("_downloadsWatcherDetails", BindingFlags.Instance | BindingFlags.NonPublic)!;
         bool IsReading() => (bool)reading.GetValue(window)!;
         int scans = 0;
         window.BeforeDownloadsWatcherScanForTests = () => Interlocked.Increment(ref scans);
@@ -408,9 +409,16 @@ public sealed class DownloadsBooruWatcherTests
             release.Set();
             await BooruTestSupport.WaitAsync(() => !IsReading(), "the completed reentry scan");
             Assert.Equal(1, Volatile.Read(ref scans));
+            // The new selection reads this change before the coalesced list update runs.
+            harness.Queue.RaiseLocalStatesChanged();
             watchers.SelectedIndex = 1;
-            await BooruTestSupport.WaitAsync(() => Volatile.Read(ref scans) > 1 && !IsReading(), "the new selection scan");
+            await BooruTestSupport.WaitAsync(() => Volatile.Read(ref scans) > 1 && !IsReading()
+                && details.GetValue(window) != null, "the published details of the new selection");
             Assert.Equal(2, Volatile.Read(ref scans));
+
+            harness.Queue.RaiseLocalStatesChanged();
+            await BooruTestSupport.WaitAsync(() => Volatile.Read(ref scans) > 2 && !IsReading(), "a subsequent local change");
+            Assert.Equal(3, Volatile.Read(ref scans));
         }
         finally
         {

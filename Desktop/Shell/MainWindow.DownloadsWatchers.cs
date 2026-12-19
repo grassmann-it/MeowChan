@@ -732,6 +732,9 @@ public partial class MainWindow
             while (_downloadsWatcherVisit is { } visit && DownloadsWatcherTabShowing && SelectedDownloadsWatcher is { } selected
                 && IsDownloadsWatcherCurrent(selected))
             {
+                // This scan reads the latest state, including changes queued before selection or reentry.
+                // Keep the scheduled list render, and let changes after this point request another scan.
+                Interlocked.Exchange(ref _downloadsWatcherReadRequested, 0);
                 long revision = _downloadsWatcherDetailsRevision;
                 CancellationToken token = visit.Token;
                 DesktopSessionHost session = _session;

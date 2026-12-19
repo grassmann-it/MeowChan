@@ -222,15 +222,25 @@ public sealed class StartInTrayTests : IDisposable
     [Fact]
     public void ProgramExtractsMinimizedBeforePositionalFolderAndResetsStartupStateInFinally()
     {
-        string program = File.ReadAllText(Path.Combine(RepositoryRoot(), "Program.cs"));
-        int extractIndex = program.IndexOf("MinimizedStartupCommandLine.Extract(args, out bool startMinimized)", StringComparison.Ordinal);
-        int positionalIndex = program.IndexOf("StartupFolderSession.ReadPositionalPath(args)", StringComparison.Ordinal);
-        int setIndex = program.IndexOf("ProfileStartup.StartMinimized = startMinimized;", StringComparison.Ordinal);
-        int resetIndex = program.IndexOf("ProfileStartup.StartMinimized = false;", StringComparison.Ordinal);
-        int finallyIndex = program.IndexOf("finally", StringComparison.Ordinal);
+        string program = File.ReadAllText(Path.Combine(RepositoryRoot(), "Program.cs")).ReplaceLineEndings("\n");
+        int extractIndex = program.IndexOf("args = MinimizedStartupCommandLine.Extract(args, out bool startMinimized);", StringComparison.Ordinal);
+        int operandsIndex = program.IndexOf("string[] folderOperands = args;", StringComparison.Ordinal);
+        int profileIndex = program.IndexOf("args = ProfileCommandLine.Extract(args, out string? profile);", StringComparison.Ordinal);
+        int positionalIndex = program.IndexOf("startupFolder = urlLaunch == null ? StartupFolderSession.ReadPositionalPath(folderOperands) : null;", StringComparison.Ordinal);
+        int setIndex = program.IndexOf("ProfileStartup.StartMinimized = urlLaunch == null && startMinimized;", StringComparison.Ordinal);
+        int lifetimeIndex = program.IndexOf(".StartWithClassicDesktopLifetime(args);", StringComparison.Ordinal);
 
-        Assert.InRange(extractIndex, 1, positionalIndex);
+        Assert.True(extractIndex > 0);
+        Assert.True(operandsIndex > extractIndex);
+        Assert.True(profileIndex > operandsIndex);
+        Assert.True(positionalIndex > profileIndex);
         Assert.True(setIndex > positionalIndex);
-        Assert.True(resetIndex > finallyIndex && finallyIndex > setIndex);
+        Assert.True(lifetimeIndex > setIndex);
+
+        int finallyIndex = program.IndexOf("\n        finally\n        {", lifetimeIndex, StringComparison.Ordinal);
+        Assert.True(finallyIndex > lifetimeIndex);
+        int endIndex = program.IndexOf("\n        }", finallyIndex, StringComparison.Ordinal);
+        Assert.True(endIndex > finallyIndex);
+        Assert.Contains("\n            ProfileStartup.StartMinimized = false;\n", program[finallyIndex..endIndex], StringComparison.Ordinal);
     }
 }

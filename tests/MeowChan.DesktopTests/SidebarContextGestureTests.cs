@@ -68,12 +68,8 @@ public sealed class SidebarContextGestureTests
         ContextClick.MacOSForTests = mac;
         try
         {
-            ContextGestures.CommitRender(window);
-            string route = ContextGestures.TracePointer(window, () =>
-            {
-                if (mac) ContextGestures.ControlClick(picture);
-                else ContextGestures.RightClick(picture);
-            });
+            string route = await ContextGestures.TraceCenterClickAsync(window, picture,
+                mac ? MouseButton.Left : MouseButton.Right, mac ? RawInputModifiers.Control : RawInputModifiers.None);
             Assert.True(frame.ContextMenu?.IsOpen == true,
                 $"mac={mac}, menu={frame.ContextMenu != null}, exposed={sidebar.IsLocalPictureExposed}, stale={sidebar.IsShowingStalePicture}, {route}");
             ContextMenu menu = Assert.IsType<ContextMenu>(frame.ContextMenu);

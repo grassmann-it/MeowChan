@@ -1151,8 +1151,8 @@ public sealed class TaggingPageShellTests
         BooruReviewTestPlatform.Resize(window, 1440);
         await WaitAsync(window, () => sidebar.InfoToggle.IsEffectivelyVisible, "the side dock after widening");
         Assert.False(sidebar.FactsFlyout.IsOpen);
-        ContextGestures.Click(sidebar.InfoToggle);
-        Assert.True(sidebar.FactsFlyout.IsOpen);
+        string route = await ContextGestures.TraceCenterClickAsync(window, sidebar.InfoToggle, MouseButton.Left);
+        Assert.True(sidebar.FactsFlyout.IsOpen, $"Tagging facts after widening, {route}");
     }, minimumPageWidth: minimumPageWidth);
 
     [Fact]

@@ -87,7 +87,7 @@ public sealed class MediaRevalidationTests
         await File.WriteAllBytesAsync(scenario.CanonicalPath, changed);
         scenario.Handler.FailMedia = true;
 
-        await scenario.NextCheckAsync();
+        await scenario.NextCheckAsync(expectedMediaRequests: 2);
 
         Assert.Equal(2, scenario.Handler.MediaRequests);
         Assert.False(scenario.Thread.IsMediaDownloaded(scenario.Handler.MediaId));
