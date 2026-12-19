@@ -215,7 +215,7 @@ public sealed class ToolbarVisualIconAuditTests
         window.Height = 900;
         TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         window.Closed += (_, _) => closed.TrySetResult();
-        try
+        BooruComponentDispatcher.RunWithCleanup(() =>
         {
             window.Show();
             Settle(window);
@@ -225,12 +225,19 @@ public sealed class ToolbarVisualIconAuditTests
             Settle(window);
             Audit(Bar(window, "WorkspaceListActions"), "DownloadSearchButton", "DetailsToggleButton");
             Audit(Bar(window, "AddUrlButton"), "AddUrlButton");
-        }
-        finally
+        }, () =>
         {
             window.Close();
-            BooruComponentDispatcher.Wait(closed.Task.WaitAsync(TimeSpan.FromSeconds(10)));
-        }
+            try { BooruComponentDispatcher.Wait(closed.Task.WaitAsync(TimeSpan.FromSeconds(10))); }
+            catch (TimeoutException error)
+            {
+                var budget = window.ShutdownBudgetForTests;
+                throw new TimeoutException($"Downloads window did not close. Visible={window.IsVisible}, "
+                    + $"restore={window.StartupTimingRestoreTask.Status}, profile released={window.SessionHost.IsProfileReleased}, "
+                    + $"running={budget?.DescribeRunning() ?? "shutdown not started"}, timed out={budget?.TimedOutStep}, "
+                    + $"failed={budget?.FailedStep} {budget?.Failure}", error);
+            }
+        });
     });
 
     [Fact]
