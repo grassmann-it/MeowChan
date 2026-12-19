@@ -955,9 +955,14 @@ public sealed class MediaFirstSidebarTests
             Assert.True(panel.Frame.Focus());
             window.MouseMove(Center(panel.Frame, window));
             Settle();
-            long idle = System.Diagnostics.Stopwatch.GetTimestamp() + 60 * System.Diagnostics.Stopwatch.Frequency;
+            // The first observation off the header releases a possible hover hold and starts the full idle delay.
+            long idle = System.Diagnostics.Stopwatch.GetTimestamp();
             panel.ObserveIdle(idle);
-            panel.ObserveIdle(idle + System.Diagnostics.Stopwatch.Frequency);
+            Assert.True(panel.HeaderRow.IsEffectivelyVisible);
+            long fadeStart = idle + System.Diagnostics.Stopwatch.Frequency * Config.ControlsIdleHideMsDefault / 1000;
+            panel.ObserveIdle(fadeStart);
+            TimeSpan fade = MotionRuntime.NormalDuration(panel.HeaderRow, MotionCategory.Surfaces);
+            panel.ObserveIdle(fadeStart + (long)Math.Ceiling(fade.TotalSeconds * System.Diagnostics.Stopwatch.Frequency));
             Assert.False(panel.HeaderRow.IsEffectivelyVisible);
             Assert.Contains(panel.Badges.Plan.Badges, mark => mark.Badge.Id == MediaBadgeId.Rating && mark.Badge.Label == "4");
             Assert.True(panel.DecisionRow.RequestRating(null));
