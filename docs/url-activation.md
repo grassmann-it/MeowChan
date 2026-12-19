@@ -3,6 +3,30 @@
 MeowChan selects the profile using its usual default, environment variables, or
 `--profile <directory>`. Each open profile has its own local activation channel.
 
+## Short links
+
+Replace `https://` in a board or thread address with `meow-open://` to open it
+or `meow-add://` to add it. Each short link carries one target.
+
+```sh
+MeowChan 'meow-open://boards.4chan.org/g/thread/123/title?view=full#p456'
+MeowChan 'meow-add://boards.4chan.org/g/thread/123/title'
+MeowChan 'meow-open://boards.4chan.org/g/'
+MeowChan 'meowchan://boards.4chan.org/g/thread/123/title'
+```
+
+With a dotted host, `meowchan://` also opens the address. The action names
+`open` and `add` remain reserved in this scheme.
+
+Bookmarklets can prepend `meow-add:` or `meow-open:` directly to a full HTTP
+or HTTPS address. For example, `meow-add:https://example.org/b/` and
+`meow-add://https://example.org/b/` both add `https://example.org/b/`.
+An explicit `http://` stays HTTP. Keep the target's existing percent escapes.
+Unicode, plus signs, query parameters (even `&url=`) and fragments pass
+through as part of the target. Quote links in the shell.
+
+## Encoded links and CLI commands
+
 ```sh
 MeowChan --profile /path/to/profile 'meowchan://add?url=https%3A%2F%2Fboards.4chan.org%2Fg%2Fthread%2F123'
 MeowChan 'meowchan://open?url=https%3A%2F%2Fexample.org%2F'
@@ -11,11 +35,12 @@ MeowChan open 'https://example.org/'
 MeowChan --profile /path/to/profile status --json
 ```
 
-A scheme link has exactly one action (`add` or `open`) and one or more
+An encoded `meowchan://` link has exactly one action (`add` or `open`) and one or more
 `url` parameters. Percent-encode each target as a single UTF-8 query value.
 Repeat `&url=…` for more targets. A literal plus remains a plus. Unknown
 parameters, malformed escapes and outer fragments invalidate the link.
-Targets must be absolute HTTP or HTTPS addresses. Credentials, control
+
+All forms require an HTTP or HTTPS target with a host. Credentials, control
 characters (including escaped controls), raw whitespace and backslashes are
 rejected. CLI `add` takes one or more addresses as separate arguments.
 CLI `open` takes one.
@@ -44,24 +69,51 @@ start a profile.
 
 ## Browser links
 
-Open Settings → Behavior → Links from the browser. **Accept meowchan:// links**
-is on by default for each profile. Save with the switch off to decline scheme
-links. The receiving profile displays a message and returns
+Open Settings → Session and window → Links from the browser. **Accept links
+from the browser** is on by default for each profile and covers all three
+schemes. Save with the switch off to decline scheme links. The receiving
+profile displays a message and returns
 `browserLinksDisabled` to a command-line launcher. The explicit CLI commands
 `add`, `open` and `status` remain available.
 
 On Linux and Windows, **Register** makes the current executable the handler for
-your OS account. On Linux this creates a desktop entry in
+your OS account. **Registered** means that all three schemes point to this
+installation. If you previously registered only `meowchan`, the status may
+show a different path. Click **Register** once to update all three.
+
+On Linux this creates a desktop entry in
 `$XDG_DATA_HOME/applications` (normally `~/.local/share/applications`) and selects
-it with `xdg-mime`. For an AppImage the entry points to the AppImage file. On
-Windows the association is stored in `HKCU\Software\Classes\meowchan`.
+it with `xdg-mime` for each scheme. For an AppImage the entry points to the
+AppImage file. Windows stores a separate protocol key for `meowchan`,
+`meow-open` and `meow-add` under `HKCU\Software\Classes`.
 **Remove** removes the registration made by MeowChan. If you move an AppImage,
 an extracted tarball or an extracted Windows ZIP, open its new copy and
 register again when the status shows a different path.
 
-On macOS Launch Services registers the `.app` bundle. Settings show the handler
-status and the profile switch. macOS sends browser links to the application as
-URL open events, including when it starts the application to open a link.
+On macOS Launch Services registers all three schemes from the `.app` bundle.
+Settings show the handler status and the profile switch. macOS sends browser
+links to the application as URL open events, including when it starts the
+application to open a link.
+
+### Linux registration check
+
+1. Register the copy you intend to use. Check that the three queries below
+   return `org.meowchan.desktop.url-handler.desktop`.
+2. Run the open command and check the reader or preview. To test adding,
+   replace the example with a thread you want to monitor. Check Downloads
+   for the new entry or the feedback that the thread is already present.
+3. Save with browser links disabled and repeat. The receiving profile should
+   decline both links. Re-enable the switch to resume accepting links.
+4. To check **Remove**, repeat the queries after removal. None should name
+   the managed desktop entry. Other handlers may still be available.
+
+```sh
+for scheme in meowchan meow-open meow-add; do
+    xdg-mime query default "x-scheme-handler/$scheme"
+done
+xdg-open 'meow-open://boards.4chan.org/g/thread/123'
+xdg-open 'meow-add://boards.4chan.org/g/thread/123'
+```
 
 ## JSON output, schema version 1
 
