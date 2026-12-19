@@ -9,8 +9,8 @@
         MeowChan
       </h1>
       <p>Desktop app for watching imageboard threads, boards, and Booru searches. Read saved threads, browse photos, and play videos offline.</p>
-      <p><code>v1.2.0</code> · Windows · macOS · Linux</p>
-      <p><a href="https://github.com/grassmann-it/MeowChan/releases/latest"><strong>⬇ Download latest →</strong></a> · <a href="#downloads">Packages</a> · <a href="docs/releases/v1.2.0.md">What’s new</a></p>
+      <p><code>v1.2.1</code> · Windows · macOS · Linux</p>
+      <p><a href="https://github.com/grassmann-it/MeowChan/releases/latest"><strong>⬇ Download latest →</strong></a> · <a href="#downloads">Packages</a> · <a href="docs/releases/v1.2.1.md">What’s new</a></p>
     </td>
     <td width="58%" align="center" valign="middle">
       <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-walkthrough.mp4">
@@ -39,20 +39,20 @@
 
 ## Downloads
 
-[**Latest release →**](https://github.com/grassmann-it/MeowChan/releases/latest) · [v1.2.0 packages & Linux archives](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) · [SHA256SUMS](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/SHA256SUMS) · [Release notes](docs/releases/v1.2.0.md) · [User guide](docs/Help.md) · [Quick start](#quick-start)
+[**Latest release →**](https://github.com/grassmann-it/MeowChan/releases/latest) · [v1.2.1 packages & Linux archives](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.1) · [SHA256SUMS](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/SHA256SUMS) · [Release notes](docs/releases/v1.2.1.md) · [User guide](docs/Help.md) · [Quick start](#quick-start)
 
-| Platform | Download (1.2.0) |
+| Platform | Download (1.2.1) |
 | --- | --- |
-| **Windows** | [x64 ZIP](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/01-MeowChan-1.2.0-win-x64.zip) |
-| **macOS** | [Apple Silicon DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/02-MeowChan-1.2.0-osx-arm64.dmg) · [Intel DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/03-MeowChan-1.2.0-osx-x64.dmg) |
-| **Linux** | [x64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/04-MeowChan-1.2.0-linux-x64.AppImage) · [ARM64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/05-MeowChan-1.2.0-linux-arm64.AppImage) · [All archives (tar.gz)](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) |
+| **Windows** | [x64 ZIP](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/01-MeowChan-1.2.1-win-x64.zip) |
+| **macOS** | [Apple Silicon DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/02-MeowChan-1.2.1-osx-arm64.dmg) · [Intel DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/03-MeowChan-1.2.1-osx-x64.dmg) |
+| **Linux** | [x64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/04-MeowChan-1.2.1-linux-x64.AppImage) · [ARM64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/05-MeowChan-1.2.1-linux-arm64.AppImage) · [All archives (tar.gz)](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.1) |
 
 <details>
 <summary>Platform requirements and upgrading from 1.1.x</summary>
 
 All desktop packages include .NET. Linux requires glibc, an X11 or XWayland session and native graphics and font libraries. AppImages and bundled-VLC archives include VLC. For a system-VLC archive, install LibVLC 3 (3.0.20 or newer) and its media and output plugins. The macOS app is ad-hoc signed and may need approval in Privacy & Security on first launch. [Platform requirements](docs/platform-support.md#upstream-requirements-checked-on-2026-10-10) · [Linux startup](docs/Help.md#linux-packages-and-startup) · [macOS first launch](docs/macos-signing.md)
 
-Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. Back up the complete profile and all media folders, including external folders. On first launch, 1.2.0 creates a working copy and a verified pre-upgrade snapshot beside the old profile. Downloaded media stays in place. Returning to 1.1.3 requires a pre-upgrade copy because 1.1.3 cannot open a profile used by 1.2.0. [1.2.0 upgrade notes](docs/releases/v1.2.0.md#upgrading-from-11x) · [Backup guide](docs/Help.md#upgrading-and-backups)
+Before opening a 1.1.x profile in 1.2.1, close MeowChan and any other writers. Back up the complete profile and all media folders, including external folders. On first launch, 1.2.1 creates a working copy and a verified pre-upgrade snapshot beside the old profile. Downloaded media stays in place. Returning to 1.1.3 requires a pre-upgrade copy because 1.1.3 cannot open a profile used by 1.2.1. [1.2.0 upgrade notes](docs/releases/v1.2.0.md#upgrading-from-11x) · [Backup guide](docs/Help.md#upgrading-and-backups)
 
 </details>
 
@@ -116,7 +116,7 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
   <sub><a href="Assets/screenshots/1.2.0/README.md"><strong>More 1.2.0 screenshots →</strong></a> · <a href="Assets/screenshots/1.2.0/README.md#promo-screenshots">24 full-res promo captures</a> · <a href="Assets/screenshots/1.2.0/README.md#release-screenshots">Release capture notes</a></sub>
 </p>
 
-MeowChan 1.2.0 is the biggest update so far for UX, UI, and quality of life. Honestly, I’m running out of ideas for what else to build—if you’re missing something or have wishes, ideas, or bugs to report, please [open a GitHub issue](https://github.com/grassmann-it/MeowChan/issues/new). 1.2.1 is already planned and on the way, focused on performance and polish.
+Have a suggestion or a bug to report? [Open a GitHub issue](https://github.com/grassmann-it/MeowChan/issues/new).
 
 ## Quick start
 
@@ -126,13 +126,13 @@ MeowChan 1.2.0 is the biggest update so far for UX, UI, and quality of life. Hon
 
 Moving from GChan? [Import your watches and saved files](docs/Help.md#moving-from-gchan) · [Deutsche Anleitung](docs/user-guide/gchan-umstieg.md)
 
-## New in 1.2.0
+## New in 1.2.1
 
-- 🖼️ **Overlay media sidebar with auto-hide.** Full-height photo and video stage with translucent controls that fade out when idle—right beside your downloads, media, archive and reader.
-- 🐱 **More Booru sources.** Danbooru is joined by AIBooru, e621, e926, Safebooru.org, Konachan, yande.re, Derpibooru and Gelbooru.com.
-- ⚡ **Open the main pages while your profile loads.** Actions that write to the profile become available after verification.
+- **Open links from your browser.** Use `meow-open://` to open a thread or board and `meow-add://` to send it to Downloads. On Linux and Windows, [register your links](docs/url-activation.md) once after updating.
+- **AppImage repairs bundled plugins on first launch** if a changed mount path caused repeated repair prompts.
+- **Mila is the new app icon.** Video previews stay steady, Booru tiles resize without reloading and the mini reader remembers its divider position.
 
-[Full 1.2.0 changes](CHANGELOG.md#120) · [Release notes](docs/releases/v1.2.0.md) · [Upgrading and backups](docs/Help.md#upgrading-and-backups)
+[Full 1.2.1 changes](CHANGELOG.md#121--2026-12-19) · [Release notes](docs/releases/v1.2.1.md) · [Upgrading and backups](docs/Help.md#upgrading-and-backups)
 
 <details>
 <summary>All 1.2.0 highlights</summary>

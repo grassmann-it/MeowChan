@@ -59,7 +59,7 @@ same provider pacing and cooldown as metadata. Safe Only accepts `g/general`.
 `s/sensitive` is Sensitive. The DAPI omits file size, so originals lack the
 integrity information required for queue admission.
 
-Gelbooru.com watchers are withheld in 1.2.0: the account declaration has no
+Gelbooru.com watchers are withheld in 1.2.1: the account declaration has no
 Watcher operation, so neither credentials nor account approval can enable
 saved-search checks for that source. Manual search, previews, downloads and
 local findings remain available.

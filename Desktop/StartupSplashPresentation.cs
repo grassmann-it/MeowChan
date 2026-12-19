@@ -20,10 +20,10 @@ internal sealed record StartupAppearance(
         new(null, null, ThemeColorOverrides.Empty, false, Config.MascotModeBuiltin);
 }
 
-/// <summary>Selection and formatting rules for the 1.2.0 startup splash dialog.</summary>
+/// <summary>Selection and formatting rules for the startup splash dialog.</summary>
 internal static class StartupSplashPresentation
 {
-    internal const string HighlightVersion = "1.2.0";
+    internal const string HighlightVersion = "1.2.1";
 
     internal static string AppVersion(Assembly? assembly = null)
     {
@@ -34,7 +34,7 @@ internal static class StartupSplashPresentation
             string trimmed = informational.Split('+', 2)[0].Trim();
             if (trimmed.Length > 0) return trimmed;
         }
-        return target.GetName().Version?.ToString(3) ?? "1.2.0";
+        return target.GetName().Version?.ToString(3) ?? HighlightVersion;
     }
 
     internal static TaglineEntry? PickTagline(IReadOnlyList<TaglineEntry> pool, DateOnly today, Random random, string? preferredId = null)

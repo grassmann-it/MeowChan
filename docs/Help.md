@@ -2,7 +2,7 @@
 
 MeowChan watches imageboard boards or threads, saves selected original media,
 and optionally captures posts for local reading and search. This guide covers
-**MeowChan 1.2.0**. See the [1.2.0 release page](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0)
+**MeowChan 1.2.1**. See the [1.2.1 release page](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.1)
 for published builds and release information. For 1.1.3, see the
 [1.1.3 guide](https://github.com/grassmann-it/MeowChan/blob/v1.1.3/docs/Help.md)
 and [release notes](releases/v1.1.3.md).
@@ -14,12 +14,12 @@ is not the same as [importing your own files](#importing-your-own-files).
 
 [Moving from GChan](#moving-from-gchan) · [Deutsche Anleitung](user-guide/gchan-umstieg.md)
 
-Moving from MeowChan 1.1.3? See [First steps in 1.2.0](#first-steps-in-120) for
-upgrading your profile and setting up Booru. · [Erste Schritte auf Deutsch](#erste-schritte-mit-120)
+Moving from MeowChan 1.1.3? See [First steps in 1.2.1](#first-steps-in-121) for
+upgrading your profile and setting up Booru. · [Erste Schritte auf Deutsch](#erste-schritte-mit-121)
 
-**There is no downgrade from 1.2.0 to 1.1.3:** back up your profile and media
-folders before you first start 1.2.0. · **Kein Downgrade von 1.2.0 auf 1.1.3:**
-Sichere Profil und Medienordner, bevor du 1.2.0 zum ersten Mal startest.
+**There is no downgrade from 1.2.1 to 1.1.3:** back up your profile and media
+folders before you first start 1.2.1. · **Kein Downgrade von 1.2.1 auf 1.1.3:**
+Sichere Profil und Medienordner, bevor du 1.2.1 zum ersten Mal startest.
 
 For local images and downloaded originals, see
 [Managed images and the trash](#managed-images-and-the-trash).
@@ -44,15 +44,15 @@ supplied examples and how to add a trusted source file.
 
 ## Downloads
 
-| Platform · Plattform | Download 1.2.0 |
+| Platform · Plattform | Download 1.2.1 |
 | --- | --- |
-| Windows x64 | [01-MeowChan-1.2.0-win-x64.zip](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/01-MeowChan-1.2.0-win-x64.zip) |
-| macOS — Apple Silicon | [02-MeowChan-1.2.0-osx-arm64.dmg](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/02-MeowChan-1.2.0-osx-arm64.dmg) |
-| macOS — Intel | [03-MeowChan-1.2.0-osx-x64.dmg](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/03-MeowChan-1.2.0-osx-x64.dmg) |
-| Linux x64 | [04-MeowChan-1.2.0-linux-x64.AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/04-MeowChan-1.2.0-linux-x64.AppImage) |
-| Linux ARM64 | [05-MeowChan-1.2.0-linux-arm64.AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/05-MeowChan-1.2.0-linux-arm64.AppImage) |
+| Windows x64 | [01-MeowChan-1.2.1-win-x64.zip](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/01-MeowChan-1.2.1-win-x64.zip) |
+| macOS — Apple Silicon | [02-MeowChan-1.2.1-osx-arm64.dmg](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/02-MeowChan-1.2.1-osx-arm64.dmg) |
+| macOS — Intel | [03-MeowChan-1.2.1-osx-x64.dmg](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/03-MeowChan-1.2.1-osx-x64.dmg) |
+| Linux x64 | [04-MeowChan-1.2.1-linux-x64.AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/04-MeowChan-1.2.1-linux-x64.AppImage) |
+| Linux ARM64 | [05-MeowChan-1.2.1-linux-arm64.AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/05-MeowChan-1.2.1-linux-arm64.AppImage) |
 
-[All 1.2.0 packages & Linux tarballs](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) · [SHA256SUMS](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/SHA256SUMS) · [1.2.0 release notes (EN/DE)](releases/v1.2.0.md)
+[All 1.2.1 packages & Linux tarballs](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.1) · [SHA256SUMS](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/SHA256SUMS) · [1.2.1 release notes (EN/DE)](releases/v1.2.1.md)
 
 ## Repository location and update checks
 
@@ -88,16 +88,16 @@ every check answer as if that version were the latest release: nothing is reques
 and nothing is written to `update-state.json`; the next start without the variable
 behaves as if it never happened. `MEOWCHAN_DISABLE_UPDATE_CHECK=1` still wins.
 
-## First steps in 1.2.0
+## First steps in 1.2.1
 
 ### Upgrade a 1.1.3 profile
 
 1. Close 1.1.3 and any other application writing to the profile. Keep a separate
    backup of the profile and its media folders, especially media stored outside
-   the profile. 1.2.0 has no downgrade path: 1.1.3 cannot continue with a profile
-   that 1.2.0 has used, so keep this backup for as long as you might need 1.1.3.
-   Start 1.2.0 with the existing profile.
-2. The **Migrating to MeowChan 1.2.0…** window stays open while MeowChan copies
+   the profile. 1.2.1 has no downgrade path: 1.1.3 cannot continue with a profile
+   that 1.2.1 has used, so keep this backup for as long as you might need 1.1.3.
+   Start 1.2.1 with the existing profile.
+2. The **Migrating to MeowChan 1.2.1…** window stays open while MeowChan copies
    profile files such as settings, databases, catalogs and tags. For an old
    folder named `MyProfile`, the verified snapshot is in
    `MyProfile.1.2.0/before-upgrade` and the working copy is in
@@ -117,13 +117,13 @@ or choose **Skip sources** to keep the defaults.
 Bundled sources may contain explicit content. You can change which sources are
 active later under **Plugins → Sources**.
 
-**Source maturity tiers (1.2.0):** **Danbooru**, **AIBooru**, **e621** and
+**Source maturity tiers (1.2.1):** **Danbooru**, **AIBooru**, **e621** and
 **e926** are classified as **Stable** (while **4chan**, **8kun** and **Lainchan**
 continue without a maturity badge). **Konachan**, **yande.re**, **Safebooru.org**,
 **Gelbooru.com** and **Derpibooru** carry a **Beta** badge with a short boundary
 note: Safebooru.org and Gelbooru.com DAPI omit verifiable original file sizes,
 Gelbooru.com also requires an API key and numeric user ID and withholds
-watchers in 1.2.0, and Derpibooru originals additionally require an MD5
+watchers in 1.2.1, and Derpibooru originals additionally require an MD5
 checksum. The separate **Szurubooru** template stays **Experimental**. Display
 tier updates never rewrite existing profiles, keep your saved switches active,
 and leave all size/MD5 checks strict.
@@ -193,10 +193,10 @@ to the current content rules.
 
 ### Return to 1.1.3
 
-**No downgrade.** MeowChan 1.2.0 cannot convert its profile back for 1.1.3, and
-1.1.3 cannot open a profile that 1.2.0 has used. The only way back is the state
+**No downgrade.** MeowChan 1.2.1 cannot convert its profile back for 1.1.3, and
+1.1.3 cannot open a profile that 1.2.1 has used. The only way back is the state
 before the upgrade: your own backup, or the snapshot restored as described below.
-Everything you changed in 1.2.0 stays behind.
+Everything you changed in 1.2.1 stays behind.
 
 1. In **Settings → Profile backups**, find **Before upgrade** and choose
    **Return to 1.1.3…**. You can also use **Profile → Return to MeowChan 1.1.3…**
@@ -209,16 +209,16 @@ Everything you changed in 1.2.0 stays behind.
    media inventory allows MeowChan to update paths to the restored copies. Very early
    snapshots with media only in `data/` and neither of these records restore those
    files but keep the stored paths, which can still point to the old profile.
-2. Close 1.2.0. Launch your 1.1.3 executable with `--profile "<restored-folder>"`,
-   replacing the placeholder with the displayed path. Your later 1.2.0 changes
+2. Close 1.2.1. Launch your 1.1.3 executable with `--profile "<restored-folder>"`,
+   replacing the placeholder with the displayed path. Your later 1.2.1 changes
    stay in the separate `MyProfile.1.2.0/profile` working copy.
 
 Restored Booru tabs use the 1.2.0 tab format so pasted search-field text stays
 out of backups. To reopen your original Booru tabs in 1.1.3, use the original
 profile or a separate backup made with 1.1.3.
 
-A manual 1.2.0 backup can contain posts from several Booru sources. Its
-schema-2 catalog requires 1.2.0. Open that restored copy with 1.2.0 and use
+A manual 1.2.1 backup can contain posts from several Booru sources. Its
+schema-2 catalog requires 1.2.0. Open that restored copy with 1.2.1 and use
 the **Before upgrade** backup when returning to 1.1.3.
 
 **Command line.** Start MeowChan with `--accept-bundled-plugins` to accept
@@ -243,7 +243,7 @@ To use the added site, open **Booru**, select **AIBooru · Disabled** or
 **Gelbooru (gelbooru.com) · Disabled**, and click **Enable** in the tab.
 Account permissions stay with the original source. After its code changes,
 review account access for the new build under **Settings → Sources / Accounts**.
-In 1.2.0, account approval cannot enable Gelbooru.com watchers.
+In 1.2.1, account approval cannot enable Gelbooru.com watchers.
 
 If a startup warning offers **Review bundled repairs**, open it on the affected
 source or plugin card. Compare the endpoints, parameters and account declarations,
@@ -264,7 +264,7 @@ files in the active profile. Changes to the model limits take effect at the
 next profile start. Generating tag suggestions for real images requires a
 separately approved model and CPU inference adapter.
 
-## Erste Schritte mit 1.2.0
+## Erste Schritte mit 1.2.1
 
 Zum Importieren, Verschieben und Sichern von Dateien siehe
 [Verwaltete Bilder und Papierkörbe](#verwaltete-bilder-und-papierkörbe).
@@ -273,12 +273,12 @@ Zum Importieren, Verschieben und Sichern von Dateien siehe
 
 1. Beende 1.1.3 und alle anderen Programme, die in das Profil schreiben.
    Sichere Profil und Medienordner separat, besonders extern gespeicherte
-   Medien. Einen Downgrade-Pfad gibt es nicht: 1.1.3 kann ein Profil, das 1.2.0
+   Medien. Einen Downgrade-Pfad gibt es nicht: 1.1.3 kann ein Profil, das 1.2.1
    verwendet hat, nicht weiterverwenden. Bewahre die Sicherung deshalb auf,
-   solange du 1.1.3 eventuell noch brauchst. Starte dann 1.2.0 mit dem
+   solange du 1.1.3 eventuell noch brauchst. Starte dann 1.2.1 mit dem
    bestehenden Profil.
 2. Während MeowChan Profildateien wie Einstellungen, Datenbanken, Kataloge und
-   Tags kopiert, siehst du das Fenster **Migration auf MeowChan 1.2.0…**. Heißt der bisherige Ordner
+   Tags kopiert, siehst du das Fenster **Migration auf MeowChan 1.2.1…**. Heißt der bisherige Ordner
    `MyProfile`, liegt die geprüfte Sicherung daneben unter
    `MyProfile.1.2.0/before-upgrade` und die Arbeitskopie unter
    `MyProfile.1.2.0/profile`. Heruntergeladene Medien bleiben am ursprünglichen
@@ -298,13 +298,13 @@ die Inhaltseinstellungen öffnen oder mit **Quellen überspringen** die Vorgaben
 übernehmen. Die Quellen können explizite Inhalte enthalten. Später kannst du
 aktive Quellen unter **Plugins → Quellen** ändern.
 
-**Reifegrade der Quellen (1.2.0):** **Danbooru**, **AIBooru**, **e621** und
+**Reifegrade der Quellen (1.2.1):** **Danbooru**, **AIBooru**, **e621** und
 **e926** gelten als **Stabil** (**4chan**, **8kun** und **Lainchan** laufen
 weiter ohne Stufen-Label). **Konachan**, **yande.re**, **Safebooru.org**,
 **Gelbooru.com** und **Derpibooru** tragen **Beta** samt Kurzhinweis zur
 jeweiligen Grenze: Safebooru.org und Gelbooru.com liefern über DAPI keine
 prüfbare Originalgröße, Gelbooru.com braucht zudem API-Schlüssel und numerische
-Nutzer-ID und sperrt Suchbeobachtungen in 1.2.0, und Derpibooru-Originale
+Nutzer-ID und sperrt Suchbeobachtungen in 1.2.1, und Derpibooru-Originale
 erfordern zusätzlich eine MD5. Die separate **Szurubooru**-Vorlage bleibt
 **Experimentell**. Eine Anzeige-Hochstufung schreibt bestehende Profile nicht
 um, lässt deine gespeicherten Schalter unverändert und lockert keine
@@ -392,11 +392,11 @@ aktuellen Inhaltsregeln.
 
 ### Zu 1.1.3 zurückkehren
 
-**Kein Downgrade.** MeowChan 1.2.0 kann sein Profil nicht für 1.1.3
-zurückwandeln, und 1.1.3 kann ein Profil, das 1.2.0 verwendet hat, nicht öffnen.
+**Kein Downgrade.** MeowChan 1.2.1 kann sein Profil nicht für 1.1.3
+zurückwandeln, und 1.1.3 kann ein Profil, das 1.2.1 verwendet hat, nicht öffnen.
 Zurück geht es nur zum Stand vor dem Upgrade: mit deiner eigenen Sicherung oder
 mit der unten beschriebenen Wiederherstellung der Upgrade-Sicherung. Alles, was du
-in 1.2.0 geändert hast, bleibt dabei zurück.
+in 1.2.1 geändert hast, bleibt dabei zurück.
 
 1. Öffne **Einstellungen → Profilsicherungen** und wähle beim Eintrag
    **Vor dem Upgrade** die Aktion **Zu 1.1.3 zurückkehren…**. Dieselbe Funktion
@@ -412,9 +412,9 @@ in 1.2.0 geändert hast, bleibt dabei zurück.
    Sicherungen mit Medien nur unter `data/` und ohne diese Angaben stellen die
    Dateien wieder her, behalten aber die gespeicherten Pfade bei. Diese können
    weiterhin auf das alte Profil zeigen.
-2. Beende 1.2.0 und starte das Programm der Version 1.1.3 mit
+2. Beende 1.2.1 und starte das Programm der Version 1.1.3 mit
    `--profile "<wiederhergestellter Ordner>"`. Spätere Profiländerungen bleiben
-   in der 1.2.0-Arbeitskopie.
+   in der 1.2.1-Arbeitskopie.
 
 Wiederhergestellte Booru-Tabs verwenden das Tabformat von 1.2.0. Es hält
 eingefügten Rohtext aus dem Suchfeld aus Sicherungen heraus. Für die
@@ -443,7 +443,7 @@ Um sie einzuschalten, öffne **Booru**, wähle **AIBooru · Deaktiviert** oder
 **Gelbooru (gelbooru.com) · Deaktiviert** und klicke im Tab auf **Aktivieren**.
 Kontofreigaben gehören weiterhin zur bisherigen Quelle. Ändert sich ihr Code,
 prüfe den Kontozugriff für den neuen Build unter **Einstellungen → Quellen / Konten**.
-In 1.2.0 kann keine Kontofreigabe Watcher für Gelbooru.com aktivieren.
+In 1.2.1 kann keine Kontofreigabe Watcher für Gelbooru.com aktivieren.
 
 Bietet die Startwarnung **Gebündelte Reparaturen prüfen** an, öffne die Prüfung
 auf der betroffenen Quellen- oder Pluginkarte. Vergleiche Endpunkte, Parameter
@@ -466,7 +466,7 @@ echten Bildern braucht es ein separat freigegebenes Modell und einen CPU-Inferen
 
 ## From a package to an offline picture
 
-1. For 1.2.0, choose the package for your OS and CPU on the [1.2.0 release page](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0). Extract the **whole** archive, including native libraries and notices. Start `MeowChan.exe` on Windows, `MeowChan` from a Linux archive, or the executable Linux AppImage. On macOS, open the DMG, drag `MeowChan.app` to Applications, and launch it there. Desktop packages include .NET; source builds require the pinned .NET 10 SDK. Linux requires glibc and X11/XWayland with native graphics/font dependencies. The macOS apps are ad-hoc signed and not notarized; see [macOS first-launch guidance](macos-signing.md) for manual approval in Privacy & Security. See [platform requirements](platform-support.md).
+1. For 1.2.1, choose the package for your OS and CPU on the [1.2.1 release page](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.1). Extract the **whole** archive, including native libraries and notices. Start `MeowChan.exe` on Windows, `MeowChan` from a Linux archive, or the executable Linux AppImage. On macOS, open the DMG, drag `MeowChan.app` to Applications, and launch it there. Desktop packages include .NET; source builds require the pinned .NET 10 SDK. Linux requires glibc and X11/XWayland with native graphics/font dependencies. The macOS apps are ad-hoc signed and not notarized; see [macOS first-launch guidance](macos-signing.md) for manual approval in Privacy & Security. See [platform requirements](platform-support.md).
 2. Open Settings, choose your download folder and media rules, and Save. New downloads from running thread and board watches use the saved folder. Accepted downloads and retries keep their destination across restarts.
 3. Paste a thread or board URL into Downloads and choose Add. Commas and newlines separate multiple URLs. Enter imports; Shift+Enter inserts a newline. Each URL receives its own result. Plugins lists the registered adapters and their capabilities; registration does not prove the site is currently reachable.
 4. Let media download. Progress means **saved / selected media**, with rule exclusions separate. A living thread remains watched even at 100%. New watches capture posts by default; older restored watches can be media-only until capture is explicitly enabled. **Pause all downloads and checks** in the title bar pauses source checks and active transfers across the session. The Pausing state remains until cancellation has quiesced; Resume retries unfinished work.
@@ -785,7 +785,7 @@ of the snapshot and its media. A thread you already watch keeps its regular
 schedule. You can start a regular watch after the one-time archive completes
 or you stop the request.
 
-A profile used by 1.2.0, including its one-time archive requests, cannot be
+A profile used by 1.2.1, including its one-time archive requests, cannot be
 downgraded to 1.1.3. To run 1.1.3 again, use a backup made before the upgrade.
 [Upgrading and backups](#upgrading-and-backups)
 
@@ -797,7 +797,7 @@ Erfassung und der Medien. Ein bereits beobachteter Thread behält seinen
 regulären Prüftakt. Nach Abschluss oder Abbruch des einmaligen Auftrags kannst
 du den Thread zur Beobachtung hinzufügen.
 
-Ein von 1.2.0 verwendetes Profil, samt Einmalaufträgen, lässt sich nicht auf
+Ein von 1.2.1 verwendetes Profil, samt Einmalaufträgen, lässt sich nicht auf
 1.1.3 zurückstufen. Um 1.1.3 wieder zu nutzen, verwende eine Sicherung von vor
 dem Upgrade. [Upgrade und Sicherungen](#upgrading-and-backups)
 
@@ -989,7 +989,7 @@ persist independently of Save URLs on exit.
 ### Danbooru search and watchers
 
 This section covers the Danbooru workflow. See [Set up Booru](#set-up-booru)
-for 1.2.0 content rules and the other packaged sources.
+for 1.2.1 content rules and the other packaged sources.
 
 Danbooru is a public, read-only post-search source, not a board source. Open
 the **Booru** main page from the footer or **More**, with Ctrl+Shift+B (Command+Shift+B on macOS) or its digit, or use **Booru
@@ -1134,7 +1134,7 @@ key at provider** opens the provider page for managing or revoking the key.
   **Gelbooru (gelbooru.com) · Disabled** in the source picker and click **Enable** in the tab.
   Then save an API key and numeric **User ID**. MeowChan
   sends DAPI requests for searches and single posts only after their approval.
-  Gelbooru.com watchers are unavailable in 1.2.0 even with account approval.
+  Gelbooru.com watchers are unavailable in 1.2.1 even with account approval.
   Safebooru.org is a separate, anonymous source that supports tag searches and
   single posts without watchers.
 - **Derpibooru** supports **Tag search** and **Post link or ID**. It uses
@@ -1168,7 +1168,7 @@ verwalten** öffnet die Anbieterseite zur Verwaltung oder zum Widerruf des Schl�
   von **Booru** **Gelbooru (gelbooru.com) · Deaktiviert** und klicke im Tab auf **Aktivieren**.
   Speichere dann einen **API-Schlüssel** und die numerische **Benutzer-ID**.
   MeowChan sendet DAPI-Anfragen für Suchen und Einzelposts erst nach deren
-  Freigabe. Watcher für Gelbooru.com sind in 1.2.0 auch mit Kontofreigabe
+  Freigabe. Watcher für Gelbooru.com sind in 1.2.1 auch mit Kontofreigabe
   nicht verfügbar.
   Safebooru.org ist eine eigene anonyme Quelle für Tag-Suchen und Einzelposts ohne Watcher.
 - **Derpibooru** bietet **Tag-Suche** und **Post-Link oder ID**. Die Ergebnisse
@@ -1187,7 +1187,7 @@ For Danbooru, choose **Tag search**, enter up to two tags and one optional `rati
 press **Search**. Positive and negative (`-tag`) occurrences both count toward the
 two-tag limit. MeowChan normalizes separators to spaces but adds no hidden terms
 or automatic `g,s` filter. A new search defaults to 5 pages of 20 posts. The Booru search page limit in Settings accepts 1 to 1000.
-In 1.2.0 the profile's content rules still govern which posts are shown and can
+In 1.2.1 the profile's content rules still govern which posts are shown and can
 be downloaded.
 In the list or grid, use the arrows below the results or enter a page number and
 press **Enter**. **Escape** restores the current page number. While the last
@@ -1391,7 +1391,7 @@ checks (default: 60 minutes; range: 60–10,080 minutes). Saving updates **Next
 check** immediately. For example, 360 minutes means about six hours after the
 last check. Manual checks, pauses and provider cooldowns still apply as before.
 
-MeowChan 1.2.0 does not run or create Gelbooru.com watchers. Existing watchers
+MeowChan 1.2.1 does not run or create Gelbooru.com watchers. Existing watchers
 remain listed, but **Check now** is disabled and **Account…** is not offered
 for them. The API key and numeric user ID are still required for search and
 individual post lookups; no account action unlocks watchers. While the global
@@ -1477,7 +1477,7 @@ Speichern aktualisiert **Nächste Prüfung** sofort. Bei 360 Minuten liegt sie
 etwa sechs Stunden nach der letzten Prüfung. Manuelle Prüfungen, Pausen und
 Anbieter-Wartezeiten gelten unverändert.
 
-MeowChan 1.2.0 legt keine Watcher für Gelbooru.com an und führt keine aus.
+MeowChan 1.2.1 legt keine Watcher für Gelbooru.com an und führt keine aus.
 Gespeicherte Watcher bleiben sichtbar, aber **Jetzt prüfen** ist deaktiviert und
 **Konto…** wird für sie nicht angeboten. API-Schlüssel und numerische Nutzer-ID
 sind weiterhin für Suche und Einzelpostabrufe nötig; keine Kontoaktion schaltet
@@ -1695,7 +1695,7 @@ adding a file is not permission to activate it or bypass a required review or
 restart. Image-filter access is still granted per rule scope, not by opening
 this page.
 
-The plugin marketplace is not part of 1.2.0 and arrives with 1.4.0. Installing a
+The plugin marketplace is not part of 1.2.1 and arrives with 1.4.0. Installing a
 local `.cs` plugin and your existing plugins work as before.
 
 Bundled source plugins can share one worker process: up to the configured
@@ -1772,7 +1772,7 @@ eine vertrauenswürdige `.cs`-Quelldatei aus. Das Hinzufügen aktiviert nichts u
 ersetzt weder Prüfung noch nötigen Neustart. Bildfilterzugriff erteilst du nach
 wie vor je Regelbereich, nicht durch Öffnen der Seite.
 
-Der Plugin-Marktplatz ist nicht Teil von 1.2.0 und kommt mit 1.4.0. Das
+Der Plugin-Marktplatz ist nicht Teil von 1.2.1 und kommt mit 1.4.0. Das
 Installieren lokaler `.cs`-Plugins und deine vorhandenen Plugins funktionieren
 wie bisher.
 
@@ -3865,18 +3865,18 @@ this property, followed by runtime detection. Internal acceptance archives use
 use `local`.
 
 Official channels require an official build stamp. The marker is used for
-routing. In 1.2.0 the app opens update links in your browser, and you install
+routing. In 1.2.1 the app opens update links in your browser, and you install
 updates yourself.
 
 ## Linux packages and startup
 
-For either `linux-x64` or `linux-arm64`, choose a package from the [1.2.0 release](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0):
+For either `linux-x64` or `linux-arm64`, choose a package from the [1.2.1 release](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.1):
 
 The archive suffixes below apply to either CPU.
 
-- `MeowChan-1.2.0-<RID>-bundled-vlc.tar.gz` suffix: VLC and .NET included; extract everything and run `./MeowChan`.
-- `MeowChan-1.2.0-<RID>-system-vlc.tar.gz` suffix: .NET included; install **LibVLC 3, at least 3.0.20**, with Matroska/WebM, VP8/VP9, Vorbis/Opus and audio/video output plugins through your distribution first.
-- `.AppImage`: VLC and .NET included. On x64, run `chmod +x 04-MeowChan-1.2.0-linux-x64.AppImage`, then `./04-MeowChan-1.2.0-linux-x64.AppImage`. If FUSE is unavailable, use `./04-MeowChan-1.2.0-linux-x64.AppImage --appimage-extract-and-run`. On ARM64, use `05-MeowChan-1.2.0-linux-arm64.AppImage` instead.
+- `MeowChan-1.2.1-<RID>-bundled-vlc.tar.gz` suffix: VLC and .NET included; extract everything and run `./MeowChan`.
+- `MeowChan-1.2.1-<RID>-system-vlc.tar.gz` suffix: .NET included; install **LibVLC 3, at least 3.0.20**, with Matroska/WebM, VP8/VP9, Vorbis/Opus and audio/video output plugins through your distribution first.
+- `.AppImage`: VLC and .NET included. On x64, run `chmod +x 04-MeowChan-1.2.1-linux-x64.AppImage`, then `./04-MeowChan-1.2.1-linux-x64.AppImage`. If FUSE is unavailable, use `./04-MeowChan-1.2.1-linux-x64.AppImage --appimage-extract-and-run`. On ARM64, use `05-MeowChan-1.2.1-linux-arm64.AppImage` instead.
 
 Bundled archives and AppImages avoid a separate VLC installation. Linux still needs a compatible glibc desktop with X11/XWayland and native graphics/font dependencies. Before any session starts, the application checks the selected VLC backend. Missing, unsupported or unusable system VLC opens a dismissible installation hint; closing it exits with code **2**. Install a supported VLC 3 runtime and plugins, then start again. On Debian-derived distributions, relevant package families include `libvlc5`, `libvlccore9`, `vlc-plugin-base` and `vlc-plugin-video-output`; distribution versions must meet the minimum. Development-package symlinks are not required.
 
@@ -6389,13 +6389,13 @@ still apply only to the current results page.
 
 ## Upgrading and backups
 
-For a 1.1.3 profile, [follow the 1.2.0 upgrade steps](#upgrade-a-113-profile).
-Before the first start of 1.2.0, close every writer and back up the profile and
+For a 1.1.3 profile, [follow the 1.2.1 upgrade steps](#upgrade-a-113-profile).
+Before the first start of 1.2.1, close every writer and back up the profile and
 all media folders separately, including external media folders. There is no
-supported downgrade of a profile used by 1.2.0 to 1.1.3. To run 1.1.3 again,
+supported downgrade of a profile used by 1.2.1 to 1.1.3. To run 1.1.3 again,
 use your own pre-upgrade backup or restore the verified pre-upgrade snapshot into
 a separate folder as described under [Return to 1.1.3](#return-to-113); changes
-made in 1.2.0 are not carried back.
+made in 1.2.1 are not carried back.
 
 Close every older application and library writer before upgrading. Back up the
 complete profile and media directories, including manifests and any network-share

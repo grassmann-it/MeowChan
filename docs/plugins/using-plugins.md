@@ -16,7 +16,7 @@ are required for the corresponding plugin operations. See
    and [official authoring steps](../../plugins/Official/README.md#authoring-and-local-builds).
    **Danbooru**, **AIBooru**, **e621**, **e926**, **Safebooru.org**,
    **Gelbooru.com**, **Konachan**, **yande.re** and **Derpibooru** provide Booru post search.
-   In 1.2.0, **Danbooru**, **AIBooru**, **e621** and **e926** are classified as
+   In 1.2.1, **Danbooru**, **AIBooru**, **e621** and **e926** are classified as
    **Stable** (alongside **4chan**, **8kun** and **Lainchan**, which remain
    without a Beta/Experimental badge). **Konachan**, **yande.re**, **Safebooru.org**,
    **Gelbooru.com** and **Derpibooru** are classified as **Beta** with a short
@@ -24,7 +24,7 @@ are required for the corresponding plugin operations. See
    (preventing strict original verification), Derpibooru originals additionally
    require an MD5 checksum, and Gelbooru.com requires an API key and numeric
    user ID for searches and individual post lookups while watchers are withheld
-   in 1.2.0 (no account action unlocks them). The separate **Szurubooru**
+   in 1.2.1 (no account action unlocks them). The separate **Szurubooru**
    instance template stays **Experimental** (requires your own HTTPS instance
    with an anonymous API). Filters include **Image dimensions (example)**
    and the four [local media filters](local-media-filters.md).

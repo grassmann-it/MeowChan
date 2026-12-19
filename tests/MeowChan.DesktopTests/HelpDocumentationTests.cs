@@ -47,18 +47,18 @@ public sealed class HelpDocumentationTests
     [Fact]
     public void InAppGuideTargetsTheReleaseAndHasTheGermanUpgradeAnchor()
     {
-        const string address = "https://github.com/grassmann-it/MeowChan/blob/v1.2.0/docs/Help.md";
+        const string address = "https://github.com/grassmann-it/MeowChan/blob/v1.2.1/docs/Help.md";
         string help = Read(Help);
         try
         {
             Texts.SetLanguage("en");
             Assert.Equal(address, HelpGuide.Address);
             Texts.SetLanguage("de");
-            Assert.Equal(address + "#erste-schritte-mit-120", HelpGuide.Address);
-            Assert.Contains("erste-schritte-mit-120", HeadingAnchors(help));
+            Assert.Equal(address + "#erste-schritte-mit-121", HelpGuide.Address);
+            Assert.Contains("erste-schritte-mit-121", HeadingAnchors(help));
             Assert.Contains("--profile", Section(help, "Zu 1.1.3 zurückkehren"));
             Assert.Contains("MeowChan \"<Ordner>\"", Section(help, "Ordnerstart und lokaler Bildtagger"));
-            Assert.Contains("releases/tag/v1.2.0", help);
+            Assert.Contains("releases/tag/v1.2.1", help);
             Assert.DoesNotContain("releases/tag/v1.1.0", help);
         }
         finally { Texts.SetLanguage("en"); }
@@ -209,7 +209,7 @@ public sealed class HelpDocumentationTests
         Assert.Contains("**Plugins → Review bundled repairs**", text);
         Assert.Contains("Restarting alone does not approve a build waiting for review", Plain(text));
         Assert.DoesNotContain("Review bundled updates", text);
-        Assert.Contains("[1.2.0 release page](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0)\nfor published builds and release information", text);
+        Assert.Contains("[1.2.1 release page](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.1)\nfor published builds and release information", text);
         Assert.DoesNotContain("not a claim of release acceptance", text);
     }
 

@@ -14,9 +14,9 @@ nothing moves into the app process.
 
 ## 1. Maturity tiers and what the code switches control
 
-### Display maturity tiers (1.2.0)
+### Display maturity tiers (1.2.1)
 
-| Tier | Meaning for the user | Requirements and promotion / demotion boundary | 1.2.0 sources |
+| Tier | Meaning for the user | Requirements and promotion / demotion boundary | 1.2.1 sources |
 | --- | --- | --- | --- |
 | **Stable** | Checked against the declared API and error contract for its offered scope. No Beta/Experimental warning badge. | **Boorus:** provider-specific fixtures plus verified worker, original-queue and restart paths with exact size and MD5 verification. **Chans:** existing unlabelled defaults (`4chan`, `8kun`, `Lainchan`) continue without a label; promoting any previously marked Chan requires the full S1–S6 packaged two-run protocol below. | **Boorus (4):** Danbooru, AIBooru, e621, e926. **Unlabelled Chans (3):** 4chan, 8kun, Lainchan. |
 | **Beta** | Intermediate tier: structured API/JSON parsing works for documented parts of the workflow, with a concise localized hint naming the concrete limit. | Uses a structured protocol/API contract (not HTML-only scraping and not blocked by mandatory challenge/login gates), has **no** observed provider size/MD5 contradiction requiring an integrity exception, and displays a source-specific scope/limit hint in all twelve UI languages. Remains **Beta** while either functional/verification limits remain (missing DAPI original file size, SHA-512 instead of MD5, withheld watchers, reconstructed fixture media hosts) or the full S1–S6 packaged two-run / real-process-restart Chan series is still open. | **Boorus (5):** Konachan, yande.re, Safebooru.org, Gelbooru.com, Derpibooru. **Chans (6):** SushiChan, Uboachan, Dobrochan Refuge, ZZZchan, BBW-Chan, CapybaraChan. |
