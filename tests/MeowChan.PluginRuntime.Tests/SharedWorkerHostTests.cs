@@ -260,6 +260,7 @@ public sealed class SharedWorkerHostTests
         Assert.True(await writer.WaitAsync(Deadline));
         Task disposal;
         int slotsWhileBlocked;
+        long releasedAt;
         try
         {
             disposal = first.DisposeAsync().AsTask();
@@ -267,9 +268,21 @@ public sealed class SharedWorkerHostTests
             await Task.WhenAny(disposal, Task.Delay(grace * 2));
             slotsWhileBlocked = manager.SampleDetailedResources().ActiveSlots;
         }
-        finally { writer.Release(); }
+        finally
+        {
+            releasedAt = Stopwatch.GetTimestamp();
+            writer.Release();
+        }
         await disposal.WaitAsync(Deadline);
-        Assert.Equal(1, manager.SampleDetailedResources().ActiveSlots);
+        PluginWorkerResourceSample sample = manager.SampleDetailedResources();
+        if (sample.ActiveSlots != 1)
+        {
+            PluginWorkerSnapshot worker = connection.GetSlotSnapshot(sibling.Identity);
+            Assert.Fail($"Expected 1 active slot after unload, got {sample.ActiveSlots} ({slotsWhileBlocked} while blocked). "
+                + $"Writer released {Stopwatch.GetElapsedTime(releasedAt)} ago, reply grace {grace}, live processes {sample.LiveProcesses}, "
+                + $"original PID {pid}, connection slots {connection.ActiveSlotCount}, sibling {worker.State}, "
+                + $"failure {worker.FailureCode}: {worker.FailureMessage}.");
+        }
 
         // A fresh describe with the old ID must succeed in this exact worker. Seeing one
         // slot in the host alone would also pass if the worker had leaked the original slot.
