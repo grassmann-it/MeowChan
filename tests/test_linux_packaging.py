@@ -11,6 +11,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +41,16 @@ class LinuxPackagingTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="linux package fixture ")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+
+    def test_appstream_release_matches_the_product_and_changelog(self):
+        component = ET.parse(pack.METAINFO)
+        version = ET.parse(ROOT / "Directory.Build.props").findtext(".//Version")
+        self.assertEqual("MeowChan.desktop", component.findtext("launchable"))
+        release = component.find("releases/release")
+        self.assertEqual(version, release.get("version"))
+        self.assertEqual(f"https://github.com/grassmann-it/MeowChan/releases/tag/v{version}", release.findtext("url"))
+        heading = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[2]
+        self.assertEqual(f"## {version} – {release.get('date')}", heading)
 
     def test_desktop_entry_passes_one_scheme_url_to_the_launcher(self):
         entry = configparser.ConfigParser(interpolation=None)
@@ -201,6 +212,7 @@ class LinuxPackagingTests(unittest.TestCase):
         def appimage(appdir, destination, rid, tools):
             appdir_files.update(pack.file_hashes(appdir))
             self.assertEqual(pack.desktop_entry(), (appdir / "MeowChan.desktop").read_text())
+            self.assertEqual(pack.METAINFO.read_bytes(), (appdir / "usr/share/metainfo" / pack.METAINFO.name).read_bytes())
             for path in (".DirIcon", "MeowChan.png", "usr/share/icons/hicolor/512x512/apps/MeowChan.png"):
                 self.assertFalse((appdir / path).is_symlink())
                 self.assertEqual(b"Mila PNG", (appdir / path).read_bytes())
@@ -223,6 +235,7 @@ class LinuxPackagingTests(unittest.TestCase):
             self.assertEqual(artifact["payload_files"], pack.file_hashes(extracted))
             self.assertTrue((extracted / "MeowChan").stat().st_mode & 0o111)
             self.assertEqual(pack.desktop_entry(), (extracted / "MeowChan.desktop").read_text())
+            self.assertEqual(pack.METAINFO.read_bytes(), (extracted / pack.METAINFO.name).read_bytes())
             self.assertEqual(b"Mila PNG", (extracted / "MeowChan.png").read_bytes())
             marker = json.loads((extracted / "linux-video-runtime.json").read_text())
             self.assertEqual(marker["Mode"], "bundled" if artifact["bundled"] else "system")

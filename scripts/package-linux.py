@@ -22,6 +22,7 @@ import tarfile
 import tempfile
 import urllib.request
 
+METAINFO = Path(__file__).resolve().parents[1] / "packaging/linux/org.meowchan.desktop.metainfo.xml"
 RIDS = {"linux-x64": (62, "x86_64", "amd64"), "linux-arm64": (183, "aarch64", "arm64")}
 TOOL_VERSION = "1.9.1"
 RUNTIME_VERSION = "20251108"
@@ -534,6 +535,7 @@ def package(publish: Path, rid: str, version: str, commit: str, runtime_dir: Pat
             raise ValueError("Published application icon is missing or empty.")
         shutil.copyfile(icon, base / "MeowChan.png")
         (base / "MeowChan.desktop").write_text(desktop_entry(), encoding="utf-8")
+        shutil.copyfile(METAINFO, base / METAINFO.name)
         write_json(base / "linux-video-runtime.json", {"SchemaVersion": 1, "Mode": "system", "RuntimeIdentifier": rid})
         system_file = output / names[0]
         archive_payload(base, system_file)
@@ -562,6 +564,9 @@ def package(publish: Path, rid: str, version: str, commit: str, runtime_dir: Pat
         (appdir / "AppRun").write_text('#!/bin/sh\nset -eu\nHERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)\nexec "$HERE/usr/lib/meowchan/MeowChan" "$@"\n')
         (appdir / "AppRun").chmod(0o755)
         shutil.copyfile(target / "MeowChan.desktop", appdir / "MeowChan.desktop")
+        metainfo = appdir / "usr/share/metainfo"
+        metainfo.mkdir(parents=True)
+        (target / METAINFO.name).rename(metainfo / METAINFO.name)
         icon = target / "MeowChan.png"
         shutil.copyfile(icon, appdir / icon.name)
         hicolor = appdir / "usr/share/icons/hicolor/512x512/apps"
