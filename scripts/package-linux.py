@@ -491,7 +491,7 @@ def build_appimage(appdir: Path, output: Path, rid: str, tools: Path) -> None:
 
 def desktop_entry() -> str:
     return ("[Desktop Entry]\nType=Application\nName=MeowChan\nExec=MeowChan %u\n"
-            "Icon=MeowChan\nCategories=Network;\nTerminal=false\n"
+            "Icon=MeowChan\nStartupWMClass=MeowChan\nCategories=Network;\nTerminal=false\n"
             "MimeType=x-scheme-handler/meowchan;\n")
 
 
@@ -528,6 +528,11 @@ def package(publish: Path, rid: str, version: str, commit: str, runtime_dir: Pat
         base = staging / "system"
         copy_payload(publish, base)
         (base / "MeowChan").chmod(0o755)
+        # Keep the named icon beside the launcher in both tarballs, too.
+        icon = base / "Assets/meowchan-dark.png"
+        if not icon.is_file() or not icon.stat().st_size:
+            raise ValueError("Published application icon is missing or empty.")
+        shutil.copyfile(icon, base / "MeowChan.png")
         (base / "MeowChan.desktop").write_text(desktop_entry(), encoding="utf-8")
         write_json(base / "linux-video-runtime.json", {"SchemaVersion": 1, "Mode": "system", "RuntimeIdentifier": rid})
         system_file = output / names[0]
@@ -556,11 +561,12 @@ def package(publish: Path, rid: str, version: str, commit: str, runtime_dir: Pat
         bundled.rename(target)
         (appdir / "AppRun").write_text('#!/bin/sh\nset -eu\nHERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)\nexec "$HERE/usr/lib/meowchan/MeowChan" "$@"\n')
         (appdir / "AppRun").chmod(0o755)
-        (appdir / "MeowChan.desktop").write_text(desktop_entry(), encoding="utf-8")
-        icon = target / "Assets/meowchan.png"
-        if not icon.is_file():
-            raise ValueError("Published application icon is missing.")
-        shutil.copyfile(icon, appdir / "MeowChan.png")
+        shutil.copyfile(target / "MeowChan.desktop", appdir / "MeowChan.desktop")
+        icon = target / "MeowChan.png"
+        shutil.copyfile(icon, appdir / icon.name)
+        hicolor = appdir / "usr/share/icons/hicolor/512x512/apps"
+        hicolor.mkdir(parents=True)
+        shutil.copyfile(icon, hicolor / icon.name)
         # appimagetool otherwise creates a symlink, which our strict delivery
         # inventory deliberately forbids. Supply the regular icon explicitly.
         shutil.copyfile(icon, appdir / ".DirIcon")

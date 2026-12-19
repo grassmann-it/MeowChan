@@ -433,7 +433,7 @@ class RepositoryContractTests(unittest.TestCase):
                 for corner in (0, width - 1, (height - 1) * width, width * height - 1):
                     self.assertEqual(0, alpha[corner])
 
-    def test_window_tray_and_executable_keep_existing_branding_resources(self):
+    def test_window_and_tray_follow_theme_and_static_windows_icons_use_mila(self):
         # The light theme and unresolved themes keep the adopted orange PNG; Desktop/ThemeLogo.cs is the one
         # mapping, the dark theme's grey PNG its only alternative. Consumers keep no literal of their own.
         uri = "avares://MeowChan/Assets/meowchan.png"
@@ -475,10 +475,14 @@ class RepositoryContractTests(unittest.TestCase):
         tray = shell.split("private void ConfigureTrayIcon(TrayIcon trayIcon)", 1)[1].split("private void RestoreWindow()", 1)[0]
         self.assertIn("_trayLogo = ThemeLogo.Follow(trayIcon);", tray)
         project = ET.parse(ROOT / "MeowChan.csproj").getroot()
-        self.assertEqual(branding.ICO, project.findtext("PropertyGroup/ApplicationIcon"))
+        self.assertEqual(DARK_ICO, project.findtext("PropertyGroup/ApplicationIcon"))
+        bootstrap = (ROOT / "Desktop/Feedback/AvaloniaLabsNotificationBackend.cs").read_text(encoding="utf-8")
+        self.assertIn("AppIcon = ResolveWindowsAppIcon()", bootstrap)
+        self.assertIn('Path.Combine(ProcessEntry.PayloadDirectory(), "Assets", SystemNotificationIcon.MilaFileName)', bootstrap)
         self.assertTrue(any(item.get("Include") == "Assets/**" for item in project.iter("AvaloniaResource")))
-        self.assertTrue(any(item.get("Update") == branding.PNG and item.get("CopyToPublishDirectory") == "PreserveNewest"
-                            for item in project.iter("None")))
+        for logo in (branding.PNG, DARK_PNG):
+            self.assertTrue(any(item.get("Update") == logo and item.get("CopyToPublishDirectory") == "PreserveNewest"
+                                for item in project.iter("None")))
 
     def test_current_product_sizes_and_package_consumer_inventory(self):
         self.assertEqual((512, 512), branding.png_size((ROOT / branding.PNG).read_bytes()))

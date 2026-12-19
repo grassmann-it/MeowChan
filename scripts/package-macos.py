@@ -28,7 +28,7 @@ import zlib
 BUNDLE_NAME = "MeowChan.app"
 VLC_PLUGIN_CACHE = "lib/vlc/plugins/plugins.dat"
 MINIMUM_MACOS_VERSION = "15.0"
-DEFAULT_ICON = Path(__file__).resolve().parents[1] / "Assets" / "meowchan.ico"
+DEFAULT_ICON = Path(__file__).resolve().parents[1] / "Assets" / "meowchan-dark.ico"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 THIN_LIBRARIES = ("libAvaloniaNative.dylib", "libHarfBuzzSharp.dylib", "libSkiaSharp.dylib")
 UNIVERSAL_MACHO_MAGICS = {bytes.fromhex(magic) for magic in ("cafebabe", "bebafeca", "cafebabf", "bfbafeca")}

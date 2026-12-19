@@ -209,7 +209,8 @@ def validate_payload(root: Path) -> dict:
     if actual != set(LEGAL_DOCS):
         raise ValueError('Desktop docs must contain only the approved legal files; unexpected entries: '
                          + ', '.join(sorted(actual - set(LEGAL_DOCS))))
-    icon_bytes = require_file(root, 'Assets/meowchan.png')
+    require_file(root, 'Assets/meowchan.png')
+    icon_bytes = require_file(root, 'Assets/meowchan-dark.png')
     return {'root': str(root), 'legal_files': len(LEGAL_FILES), 'legal_bytes': legal_bytes,
             'documentation_files': len(LEGAL_DOCS), 'icon_bytes': icon_bytes}
 

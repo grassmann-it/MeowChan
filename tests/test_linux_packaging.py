@@ -45,6 +45,8 @@ class LinuxPackagingTests(unittest.TestCase):
         entry = configparser.ConfigParser(interpolation=None)
         entry.read_string(pack.desktop_entry())
         self.assertEqual("MeowChan %u", entry["Desktop Entry"]["Exec"])
+        self.assertEqual("MeowChan", entry["Desktop Entry"]["StartupWMClass"])
+        self.assertEqual("MeowChan", entry["Desktop Entry"]["Icon"])
         self.assertEqual("x-scheme-handler/meowchan;", entry["Desktop Entry"]["MimeType"])
 
     def test_ubuntu_maintained_vlc_3020_supported_without_allowing_older_or_other_abi(self):
@@ -175,7 +177,8 @@ class LinuxPackagingTests(unittest.TestCase):
         (publish / "Assets").mkdir(parents=True)
         (publish / "MeowChan").write_bytes(elf())
         (publish / "MeowChan.dll").write_bytes(b"managed fixture")
-        (publish / "Assets/meowchan.png").write_bytes(b"fixture PNG")
+        (publish / "Assets/meowchan.png").write_bytes(b"Simba PNG")
+        (publish / "Assets/meowchan-dark.png").write_bytes(b"Mila PNG")
         directory = self.root / "native"
         runtime = directory / "runtime"
         (runtime / "lib/vlc/plugins/video_output").mkdir(parents=True)
@@ -197,7 +200,10 @@ class LinuxPackagingTests(unittest.TestCase):
         appdir_files = {}
         def appimage(appdir, destination, rid, tools):
             appdir_files.update(pack.file_hashes(appdir))
-            self.assertFalse((appdir / ".DirIcon").is_symlink())
+            self.assertEqual(pack.desktop_entry(), (appdir / "MeowChan.desktop").read_text())
+            for path in (".DirIcon", "MeowChan.png", "usr/share/icons/hicolor/512x512/apps/MeowChan.png"):
+                self.assertFalse((appdir / path).is_symlink())
+                self.assertEqual(b"Mila PNG", (appdir / path).read_bytes())
             self.assertIn('exec "$HERE/usr/lib/meowchan/MeowChan" "$@"', (appdir / "AppRun").read_text())
             destination.write_bytes(elf() + b"fixture image")
         with mock.patch.object(pack, "build_appimage", side_effect=appimage), mock.patch.object(pack, "symbols", return_value={}), mock.patch.object(pack, "reserve"):
@@ -216,6 +222,8 @@ class LinuxPackagingTests(unittest.TestCase):
                 archive.extractall(extracted, filter="data")
             self.assertEqual(artifact["payload_files"], pack.file_hashes(extracted))
             self.assertTrue((extracted / "MeowChan").stat().st_mode & 0o111)
+            self.assertEqual(pack.desktop_entry(), (extracted / "MeowChan.desktop").read_text())
+            self.assertEqual(b"Mila PNG", (extracted / "MeowChan.png").read_bytes())
             marker = json.loads((extracted / "linux-video-runtime.json").read_text())
             self.assertEqual(marker["Mode"], "bundled" if artifact["bundled"] else "system")
             checked = checker.validate(extracted, "linux-x64")
@@ -227,6 +235,15 @@ class LinuxPackagingTests(unittest.TestCase):
                 (extracted / "libvlc/linux-x64/lib/libvlc.so.5").write_bytes(b"corruption")
                 with self.assertRaises(ValueError):
                     checker.validate(extracted, "linux-x64")
+
+    def test_missing_mila_fails_before_emitting_any_linux_package(self):
+        publish, runtime, manifest = self.fixture()
+        (publish / "Assets/meowchan-dark.png").unlink()
+        output = self.root / "output"
+        with mock.patch.object(pack, "build_appimage"), mock.patch.object(pack, "symbols", return_value={}), mock.patch.object(pack, "reserve"):
+            with self.assertRaisesRegex(ValueError, "application icon"):
+                pack.package(publish, "linux-x64", "1.2.1", "a" * 40, runtime, manifest, self.root, output)
+        self.assertFalse(output.exists() and any(output.iterdir()))
 
     def test_changed_private_runtime_rejected_before_emitting_artifacts(self):
         publish, runtime, manifest = self.fixture()

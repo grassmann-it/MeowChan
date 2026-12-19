@@ -28,7 +28,7 @@ PLUGINS = load('alias_plugin_package', 'package-plugins.py')
 
 def desktop_payload(root):
     root.mkdir(parents=True)
-    for relative in (*DESKTOP.LEGAL_FILES, 'Assets/meowchan.png', 'MeowChan'):
+    for relative in (*DESKTOP.LEGAL_FILES, 'Assets/meowchan.png', 'Assets/meowchan-dark.png', 'MeowChan'):
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b'retained ' + relative.encode('utf-8'))

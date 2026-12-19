@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>Assets/meowchan.ico</ApplicationIcon>
+    <ApplicationIcon>Assets/meowchan-dark.ico</ApplicationIcon>
     <Product>MeowChan</Product>
     <RepositoryUrl>https://github.com/grassmann-it/MeowChan</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
