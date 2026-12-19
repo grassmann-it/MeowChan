@@ -1149,10 +1149,22 @@ public sealed class TaggingPageShellTests
         Assert.False(Find<Control>(window, "TaggingPanel").IsEffectivelyVisible);
 
         BooruReviewTestPlatform.Resize(window, 1440);
-        await WaitAsync(window, () => sidebar.InfoToggle.IsEffectivelyVisible, "the side dock after widening");
+        // The side dock reads the archived post after showing the picture. Its
+        // section changes the picture height and moves the button during a press.
+        MediaInfoSections sections = Assert.IsType<MediaInfoSections>(sidebar.SectionFocusScope);
+        MediaInfoSection post = Assert.Single(sections.Sections, section => section.Kind == MediaInfoSectionKind.Post);
+        await WaitAsync(window, () => sidebar.InfoToggle.IsEffectivelyVisible && post.HasContent,
+            "the side dock with its post and info button after widening");
         Assert.False(sidebar.FactsFlyout.IsOpen);
+        int clicks = 0, opened = 0, closed = 0;
+        sidebar.InfoToggle.Click += (_, _) => clicks++;
+        sidebar.FactsFlyout.Opened += (_, _) => opened++;
+        sidebar.FactsFlyout.Closed += (_, _) => closed++;
         string route = await ContextGestures.TraceCenterClickAsync(window, sidebar.InfoToggle, MouseButton.Left);
-        Assert.True(sidebar.FactsFlyout.IsOpen, $"Tagging facts after widening, {route}");
+        Assert.True(clicks == 1 && sidebar.FactsFlyout.IsOpen,
+            $"Tagging facts after widening, clicks={clicks}, opened={opened}, closed={closed}, "
+            + $"protected={sidebar.IsStageSectionProtected}, covered={sidebar.IsStageSectionCovered}, "
+            + $"center={sidebar.InfoToggle.TranslatePoint(new Rect(sidebar.InfoToggle.Bounds.Size).Center, window)}, {route}");
     }, minimumPageWidth: minimumPageWidth);
 
     [Fact]
