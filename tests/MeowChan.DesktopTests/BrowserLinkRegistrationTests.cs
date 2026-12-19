@@ -224,10 +224,64 @@ public sealed class BrowserLinkRegistrationTests
         Assert.Equal(2, registry.Notifications);
     }
 
+    [Fact]
+    public void LinuxReconcilesOldAndMissingEntriesAndRollsBackCustomChanges()
+    {
+        FakeXdg xdg = new();
+        var registration = xdg.Registration("/opt/MeowChan");
+        string[] initial = ["meowchan", "meow-add", "chan"];
+        string[] next = ["meowchan", "arch", "c4"];
+        registration.Register(initial);
+        Assert.Equal($"MimeType={Mime};{AddMime};x-scheme-handler/chan;",
+            xdg.Files.Read(Entry)!.Split('\n').Single(line => line.StartsWith("MimeType=")));
+        Assert.Equal(new(BrowserLinkRegistrationState.Registered, true), registration.Read(initial));
+        Assert.Equal(new(BrowserLinkRegistrationState.OtherPath, true), registration.Read(["meowchan"]));
+        string? before = xdg.Files.Read(Associations);
+        xdg.FailChange = "x-scheme-handler/c4";
+        Assert.Throws<IOException>(() => registration.Register(next));
+        Assert.Equal(before, xdg.Files.Read(Associations));
+        Assert.Equal(new(BrowserLinkRegistrationState.Registered, true), registration.Read(initial));
+
+        xdg.FailChange = null;
+        registration.Register(next);
+        Assert.Equal(new(BrowserLinkRegistrationState.Registered, true), registration.Read(next));
+        Assert.DoesNotContain("x-scheme-handler/chan", xdg.Files.Read(Associations));
+        Assert.DoesNotContain(AddMime, xdg.Files.Read(Associations));
+        xdg.Files.Write(Associations, xdg.Files.Read(Associations) +
+            $"[Added Associations]\nx-scheme-handler/forgotten=other.desktop;{Id};\n");
+        Assert.Equal(new(BrowserLinkRegistrationState.OtherPath, true), registration.Read(next));
+        xdg.Files.Remove(Entry);
+        Assert.True(registration.Read(next).CanRemove);
+        registration.Remove();
+        Assert.Equal("[Default Applications]\n[Added Associations]\nx-scheme-handler/forgotten=other.desktop;\n",
+            xdg.Files.Read(Associations));
+    }
+
+    [Fact]
+    public void WindowsReconcilesRemovedSchemesAcrossInstancesAndProtectsUnmarkedKeys()
+    {
+        FakeRegistry registry = new();
+        const string path = @"D:\MeowChan.exe";
+        new WindowsBrowserLinkRegistration(path, registry).Register(["meow-open", "chan"]);
+        WindowsBrowserLinkRegistration registration = new(path, registry);
+        Assert.Equal(new(BrowserLinkRegistrationState.OtherPath, true), registration.Read(["meow-open"]));
+        registration.Register(["meow-open", "arch"]);
+        Assert.Null(registry.Read("chan"));
+        Assert.Equal(new(BrowserLinkRegistrationState.Registered, true), registration.Read(["meow-open", "arch"]));
+        registry.Write("another", "", "Foreign");
+        Assert.Throws<InvalidOperationException>(() => registration.Register(["another"]));
+        Assert.Equal(new(BrowserLinkRegistrationState.OtherPath, true), registration.Read([]));
+        registration.Remove();
+        Assert.Equal("Foreign", registry.Read("another"));
+        Assert.Single(registry.Values);
+        Assert.Equal(new(BrowserLinkRegistrationState.NotRegistered), registration.Read([]));
+    }
+
     private sealed class FakeRegistry : ISchemeRegistry
     {
         internal Dictionary<(string Subkey, string Name), string> Values { get; } = new();
         internal int Notifications { get; private set; }
+        public string[] Keys() => Values.Keys.Select(pair => pair.Subkey.Split('\\')[0]).Distinct().ToArray();
         public string? Read(string subkey, string name = "") => Values.GetValueOrDefault((subkey, name));
         public void Write(string subkey, string name, string value) => Values[(subkey, name)] = value;
         public void RemoveScheme(string scheme)

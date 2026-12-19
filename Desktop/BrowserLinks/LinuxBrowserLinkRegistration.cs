@@ -21,8 +21,8 @@ internal sealed class LinuxBrowserLinkRegistration(
     IBrowserLinkFiles files, Func<string[], string> xdgMime) : IBrowserLinkRegistration
 {
     internal const string DesktopId = "org.meowchan.desktop.url-handler.desktop";
-    private static readonly string[] MimeTypes = UrlCommandParser.Schemes.Select(MimeType).ToArray();
-    private static string MimeType(string scheme) => "x-scheme-handler/" + scheme;
+    private const string MimePrefix = "x-scheme-handler/";
+    private static string MimeType(string scheme) => MimePrefix + scheme;
     private const string ManagedEntry = "X-MeowChan-Managed=true";
     private const string DefaultHeader = "[Default Applications]";
 
@@ -40,10 +40,32 @@ internal sealed class LinuxBrowserLinkRegistration(
 
     public bool CanRegister => executable != null;
 
-    public BrowserLinkRegistrationStatus Read()
+    public BrowserLinkRegistrationStatus Read(IReadOnlyList<string> schemes)
     {
-        bool owned = IsManaged(files.Read(EntryPath));
-        try { return BrowserLinkRegistration.ReadAll(ReadScheme, owned); }
+        string? entry = files.Read(EntryPath);
+        bool owned = IsManaged(entry);
+        try
+        {
+            var active = schemes.Select(MimeType).ToHashSet(StringComparer.Ordinal);
+            if (owned)
+            {
+                // The marked entry's MimeType line doubles as the inventory, including r323.
+                var advertised = EntryLines(entry).Where(line => line.StartsWith("MimeType=", StringComparison.Ordinal))
+                    .SelectMany(line => line[9..].Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+                if (active.Count == 0 || !active.SetEquals(advertised)) return new(BrowserLinkRegistrationState.OtherPath, true);
+            }
+            if (owned || entry == null)
+            {
+                foreach (string path in associationFiles)
+                {
+                    if (files.Read(path) is not { } contents) continue;
+                    if (SchemeAssociations(contents.Split('\n')).Any(item =>
+                        (!owned || !active.Contains(item.Mime)) && item.Entries.Contains(DesktopId, StringComparer.Ordinal)))
+                        return new(BrowserLinkRegistrationState.OtherPath, true);
+                }
+            }
+            return BrowserLinkRegistration.ReadAll(schemes, ReadScheme, owned);
+        }
         catch (Exception error) when (error is IOException or Win32Exception)
         {
             return new(BrowserLinkRegistrationState.Unavailable, owned);
@@ -64,24 +86,31 @@ internal sealed class LinuxBrowserLinkRegistration(
         return match ? BrowserLinkRegistrationState.Registered : BrowserLinkRegistrationState.OtherPath;
     }
 
-    public void Register()
+    internal void Register() => Register(UrlCommandParser.Schemes);
+    internal BrowserLinkRegistrationStatus Read() => Read(UrlCommandParser.Schemes);
+
+    public void Register(IReadOnlyList<string> schemes)
     {
         if (executable == null) throw new InvalidOperationException("No Linux launcher path.");
         string? previousEntry = files.Read(EntryPath);
         if (previousEntry != null && !IsManaged(previousEntry)) throw new IOException("The desktop entry is already in use.");
+        if (schemes.Count == 0) { Remove(); return; }
+        string[] mimeTypes = schemes.Select(MimeType).ToArray();
         string entry = $"[Desktop Entry]\nType=Application\nName=MeowChan\nExec={DesktopLauncher(executable)} %u\n" +
-            $"Icon=MeowChan\nTerminal=false\nNoDisplay=true\nMimeType={string.Join(';', MimeTypes)};\n{ManagedEntry}\n";
+            $"Icon=MeowChan\nTerminal=false\nNoDisplay=true\nMimeType={string.Join(';', mimeTypes)};\n{ManagedEntry}\n";
 
         // Each xdg-mime call can change a different key before a later call fails.
         var previousFiles = associationFiles.ToDictionary(path => path, files.Read, StringComparer.Ordinal);
+        var cleanup = new List<(string Path, string Before, string After)>();
         files.Write(EntryPath, entry);
         try
         {
-            foreach (string mime in MimeTypes)
+            foreach (string mime in mimeTypes)
                 xdgMime(["default", DesktopId, mime]);
-            foreach (string mime in MimeTypes)
+            foreach (string mime in mimeTypes)
                 if (xdgMime(["query", "default", mime]).Trim() != DesktopId)
                     throw new IOException($"The desktop did not select the MeowChan URL handler for {mime}.");
+            ClearDefaults(mime => !mimeTypes.Contains(mime, StringComparer.Ordinal), cleanup: cleanup);
         }
         catch
         {
@@ -89,7 +118,9 @@ internal sealed class LinuxBrowserLinkRegistration(
             {
                 if (previousEntry == null) files.Remove(EntryPath);
                 else files.Write(EntryPath, previousEntry);
-                ClearDefaults(previousFiles);
+                foreach (var change in cleanup)
+                    if (files.Read(change.Path) == change.After) files.Write(change.Path, change.Before);
+                ClearDefaults(mime => mimeTypes.Contains(mime, StringComparer.Ordinal), previousFiles);
             }
             throw;
         }
@@ -97,12 +128,14 @@ internal sealed class LinuxBrowserLinkRegistration(
 
     public void Remove()
     {
-        if (!IsManaged(files.Read(EntryPath))) return;
-        ClearDefaults();
-        files.Remove(EntryPath);
+        string? entry = files.Read(EntryPath);
+        if (entry != null && !IsManaged(entry)) return;
+        ClearDefaults(_ => true);
+        if (entry != null) files.Remove(EntryPath);
     }
 
-    private void ClearDefaults(IReadOnlyDictionary<string, string?>? previousFiles = null)
+    private void ClearDefaults(Func<string, bool> include, IReadOnlyDictionary<string, string?>? previousFiles = null,
+        List<(string Path, string Before, string After)>? cleanup = null)
     {
         foreach (string path in associationFiles)
         {
@@ -113,7 +146,7 @@ internal sealed class LinuxBrowserLinkRegistration(
             bool changed = false;
             foreach (var item in SchemeAssociations(lines))
             {
-                if (!item.Entries.Contains(DesktopId, StringComparer.Ordinal)) continue;
+                if (!include(item.Mime) || !item.Entries.Contains(DesktopId, StringComparer.Ordinal)) continue;
 
                 // Roll back only our own changes, without replacing unrelated sections or MIME types.
                 string? original = originals[(item.Section, item.Mime)].FirstOrDefault();
@@ -123,7 +156,10 @@ internal sealed class LinuxBrowserLinkRegistration(
                 lines[item.Index] = replacement;
                 changed = true;
             }
-            if (changed) files.Write(path, string.Join('\n', lines.Where(line => line != null)));
+            if (!changed) continue;
+            string updated = string.Join('\n', lines.Where(line => line != null));
+            cleanup?.Add((path, contents, updated));
+            files.Write(path, updated);
         }
     }
 
@@ -138,7 +174,7 @@ internal sealed class LinuxBrowserLinkRegistration(
             int separator = line.IndexOf('=');
             if (separator < 0) continue;
             string mime = line[..separator].TrimEnd();
-            if (!MimeTypes.Contains(mime, StringComparer.Ordinal)) continue;
+            if (!mime.StartsWith(MimePrefix, StringComparison.Ordinal)) continue;
             yield return (index, section, mime, line[(separator + 1)..].Split(';',
                 StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         }

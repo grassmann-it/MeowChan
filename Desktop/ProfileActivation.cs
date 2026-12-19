@@ -164,13 +164,27 @@ internal sealed class ProfileActivation : IDisposable
             using NamedPipeClientStream pipe = new(".", PipeName(workingProfile), PipeDirection.InOut, Options);
             await pipe.ConnectAsync(token).ConfigureAwait(false);
             if (commands.Length != 0) AllowForegroundActivation(pipe);
-            byte marker = commands.Length > 0 && commands[0].FromScheme ? UrlCommandProtocol.SchemeRequest : UrlCommandProtocol.Request;
+            string? scheme = commands.Length == 0 ? null : commands[0].Scheme;
+            byte marker = scheme != null ? UrlCommandProtocol.NamedSchemeRequest :
+                commands.Length > 0 && commands[0].FromScheme ? UrlCommandProtocol.SchemeRequest : UrlCommandProtocol.Request;
             await pipe.WriteAsync(new byte[] { marker }, token).ConfigureAwait(false);
             byte[] handshake = new byte[1];
             if (await pipe.ReadAsync(handshake, token).ConfigureAwait(false) != 1 || handshake[0] != UrlCommandProtocol.Supported)
                 return Repeat(UrlResult.Unavailable, count);
+            if (scheme != null)
+            {
+                byte[] name = Encoding.ASCII.GetBytes(scheme);
+                await pipe.WriteAsync(new byte[] { checked((byte)name.Length) }, token).ConfigureAwait(false);
+                await pipe.WriteAsync(name, token).ConfigureAwait(false);
+            }
             sending = true;
             await UrlCommandProtocol.WriteRequestAsync(pipe, commands, token).ConfigureAwait(false);
+            if (scheme != null)
+            {
+                await pipe.ReadExactlyAsync(handshake, token).ConfigureAwait(false);
+                if ((UrlAction)handshake[0] is not (UrlAction.Open or UrlAction.Add)) return Repeat(UrlResult.OutcomeUnknown, count);
+                commands[0].Action = (UrlAction)handshake[0];
+            }
             return await UrlCommandProtocol.ReadReplyAsync(pipe, count, token).ConfigureAwait(false)
                 ?? Repeat(commands.Length == 0 ? UrlResult.Unavailable : UrlResult.OutcomeUnknown, count);
         }
@@ -204,17 +218,26 @@ internal sealed class ProfileActivation : IDisposable
                     if (await _pipe.ReadAsync(request, token).ConfigureAwait(false) != 1 || _disposed) continue;
                     if (request[0] == Activate && await activate(token).ConfigureAwait(false))
                         await _pipe.WriteAsync(reply, token).ConfigureAwait(false);
-                    else if (request[0] is UrlCommandProtocol.Request or UrlCommandProtocol.SchemeRequest && limits != null && dispatch != null)
+                    else if (request[0] is UrlCommandProtocol.Request or UrlCommandProtocol.SchemeRequest or UrlCommandProtocol.NamedSchemeRequest && limits != null && dispatch != null)
                     {
                         UrlCommandLimits current = limits();
                         TimeSpan remaining = TimeSpan.FromMilliseconds(current.TimeoutMilliseconds) - Stopwatch.GetElapsedTime(connected);
                         if (remaining <= TimeSpan.Zero) continue;
                         deadline.CancelAfter(remaining);
                         await _pipe.WriteAsync(new byte[] { UrlCommandProtocol.Supported }, token).ConfigureAwait(false);
-                        if (await UrlCommandProtocol.ReadRequestAsync(_pipe, token, request[0] == UrlCommandProtocol.SchemeRequest).ConfigureAwait(false) is { } commands)
+                        string? scheme = null;
+                        if (request[0] == UrlCommandProtocol.NamedSchemeRequest)
+                        {
+                            scheme = await UrlCommandProtocol.ReadSchemeAsync(_pipe, token).ConfigureAwait(false);
+                            if (scheme == null) continue;
+                        }
+                        if (await UrlCommandProtocol.ReadRequestAsync(_pipe, token, request[0] != UrlCommandProtocol.Request, scheme)
+                            .ConfigureAwait(false) is { } commands)
                         {
                             UrlResult[] result = await DispatchValidatedAsync(commands, current, token, dispatch)
                                 .WaitAsync(token).ConfigureAwait(false);
+                            if (scheme != null)
+                                await _pipe.WriteAsync(new byte[] { (byte)commands[0].Action }, token).ConfigureAwait(false);
                             await UrlCommandProtocol.WriteReplyAsync(_pipe, result, token).ConfigureAwait(false);
                         }
                     }

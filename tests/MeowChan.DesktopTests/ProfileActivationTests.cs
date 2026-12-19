@@ -243,9 +243,19 @@ public sealed class ProfileActivationTests
                 Assert.Empty(main.OwnedWindows.Where(window => window.IsVisible));
 
                 host.Config.AcceptBrowserLinks = true;
+                host.Config.EnableMeowOpen = false;
+                await CheckAsync("meow-open://" + address, "open", "browserLinksDisabled", 1);
+                await CheckAsync("unknown://" + address, "open", "browserLinksDisabled", 1);
+                host.Config.EnableMeowOpen = true;
                 await CheckAsync("meow-open://" + address, "open", "preview", 0);
                 Assert.Empty(host.Projection.View.Threads);
                 await CheckAsync("meow-add://" + address, "add", "added", 0);
+                Assert.Single(host.Projection.View.Threads);
+                // Only the running owner knows this name, and its action changes without a disk write.
+                host.Config.CustomBrowserSchemes = [new("chan", "add")];
+                await CheckAsync("CHAN://" + address, "add", "alreadyPresent", 0);
+                host.Config.CustomBrowserSchemes = [new("chan", "open")];
+                await CheckAsync("chan:https://" + address, "open", "preview", 0);
                 Assert.Single(host.Projection.View.Threads);
             }
             finally { lifetime.MainWindow = null; }

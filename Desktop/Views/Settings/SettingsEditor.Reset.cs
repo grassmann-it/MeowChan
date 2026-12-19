@@ -856,6 +856,9 @@ public partial class SettingsEditor
         MonitorClipboardUrls = defaults.MonitorClipboardUrls;
         SubmitUrlsOnPaste = defaults.SubmitUrlsOnPaste;
         AcceptBrowserLinks = defaults.AcceptBrowserLinks;
+        LoadBrowserSchemes(defaults);
+        ClearResetNumberError(CustomSchemeCountInput);
+        ClearResetNumberError(CustomSchemeLengthInput);
         MinimizeToTray = defaults.MinimizeToTray;
         CloseToTray = defaults.CloseToTray;
         StartInTray = defaults.StartInTray;

@@ -4554,6 +4554,77 @@
                         <Border Classes="settings-divider">
                             <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                 <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                                    <TextBlock x:Name="MeowChanFieldLabel" Text="meowchan" Classes="workspace-field-label" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="MeowChanInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                              OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.Name="meowchan" AutomationProperties.HelpText="{Binding AcceptBrowserLinksHint}"
+                                              AutomationProperties.LabeledBy="{Binding ElementName=MeowChanFieldLabel}" IsCheckedChanged="OnBrowserSchemeChanged" />
+                            </Grid>
+                        </Border>
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                                    <TextBlock x:Name="MeowOpenFieldLabel" Text="meow-open" Classes="workspace-field-label" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="MeowOpenInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                              OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.Name="meow-open" AutomationProperties.HelpText="{Binding AcceptBrowserLinksHint}"
+                                              AutomationProperties.LabeledBy="{Binding ElementName=MeowOpenFieldLabel}" IsCheckedChanged="OnBrowserSchemeChanged" />
+                            </Grid>
+                        </Border>
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                                    <TextBlock x:Name="MeowAddFieldLabel" Text="meow-add" Classes="workspace-field-label" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="MeowAddInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                              OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.Name="meow-add" AutomationProperties.HelpText="{Binding AcceptBrowserLinksHint}"
+                                              AutomationProperties.LabeledBy="{Binding ElementName=MeowAddFieldLabel}" IsCheckedChanged="OnBrowserSchemeChanged" />
+                            </Grid>
+                        </Border>
+                        <TextBlock x:Name="BrowserSchemeMacHint" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False" />
+                        <StackPanel x:Name="BrowserSchemeEditor" Spacing="4">
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                                        <TextBlock x:Name="CustomSchemeCountFieldLabel" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="CustomSchemeCountHint" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1">
+                                        <desktop:SettingsNumberInput x:Name="CustomSchemeCountInput" Increment="1" ValueChanged="OnBrowserSchemeChanged"
+                                            AutomationProperties.Name="{Binding Text, ElementName=CustomSchemeCountFieldLabel}" AutomationProperties.HelpText="{Binding Text, ElementName=CustomSchemeCountHint}"
+                                            AutomationProperties.LabeledBy="{Binding ElementName=CustomSchemeCountFieldLabel}" />
+                                        <TextBlock x:Name="CustomSchemeCountInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                                        <TextBlock x:Name="CustomSchemeLengthFieldLabel" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="CustomSchemeLengthHint" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1">
+                                        <desktop:SettingsNumberInput x:Name="CustomSchemeLengthInput" Increment="1" ValueChanged="OnBrowserSchemeChanged"
+                                            AutomationProperties.Name="{Binding Text, ElementName=CustomSchemeLengthFieldLabel}" AutomationProperties.HelpText="{Binding Text, ElementName=CustomSchemeLengthHint}"
+                                            AutomationProperties.LabeledBy="{Binding ElementName=CustomSchemeLengthFieldLabel}" />
+                                        <TextBlock x:Name="CustomSchemeLengthInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <StackPanel x:Name="BrowserSchemeRows" Spacing="4" />
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                                        <TextBlock x:Name="BrowserSchemeLimit" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <Button x:Name="AddBrowserScheme" Grid.Column="1" HorizontalAlignment="Right" Click="OnAddBrowserScheme" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                        <SelectableTextBlock x:Name="BrowserSchemeExample" Classes="workspace-help" TextTrimming="CharacterEllipsis" Margin="0,4" />
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding BrowserLinkStatusText}" Classes="workspace-field-label" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                 </StackPanel>
                                 <WrapPanel Grid.Column="1" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" IsVisible="{Binding ShowBrowserLinkActions}">

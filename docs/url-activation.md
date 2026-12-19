@@ -69,31 +69,64 @@ start a profile.
 
 ## Browser links
 
-Open Settings → Session and window → Links from the browser. **Accept links
-from the browser** is on by default for each profile and covers all three
-schemes. Save with the switch off to decline scheme links. The receiving
-profile displays a message and returns
-`browserLinksDisabled` to a command-line launcher. The explicit CLI commands
-`add`, `open` and `status` remain available.
+Open **Settings → Session and window → Links from the browser**. Each profile
+accepts browser links by default. The three standard switches start on.
+Disabling `meowchan` also disables its encoded `open` and `add` forms.
+Disabling `meow-add` disables that scheme alone. The switches control schemes,
+not the underlying actions. **Accept links from the browser** gates all schemes
+together. The explicit CLI commands `add`, `open` and `status` remain available.
 
-On Linux and Windows, **Register** makes the current executable the handler for
-your OS account. **Registered** means that all three schemes point to this
-installation. If you previously registered only `meowchan`, the status may
-show a different path. Click **Register** once to update all three.
+On Linux and Windows, choose **Add scheme**, enter a name such as `chan` and
+select **Open** or **Add**. Each custom link carries one target and follows
+the same rules as `meow-open` and `meow-add`. These examples all target the same URL.
 
-On Linux this creates a desktop entry in
-`$XDG_DATA_HOME/applications` (normally `~/.local/share/applications`) and selects
-it with `xdg-mime` for each scheme. For an AppImage the entry points to the
-AppImage file. Windows stores a separate protocol key for `meowchan`,
-`meow-open` and `meow-add` under `HKCU\Software\Classes`.
-**Remove** removes the registration made by MeowChan. If you move an AppImage,
-an extracted tarball or an extracted Windows ZIP, open its new copy and
-register again when the status shows a different path.
+```sh
+MeowChan 'chan://example.org/b/'
+MeowChan 'chan:https://example.org/b/'
+MeowChan 'chan://https://example.org/b/'
+```
 
-On macOS Launch Services registers all three schemes from the `.app` bundle.
-Settings show the handler status and the profile switch. macOS sends browser
-links to the application as URL open events, including when it starts the
-application to open a link.
+Names are case insensitive. Start with an ASCII letter, then use ASCII letters,
+digits, plus, hyphen or dot. Use at least two characters to avoid drive letters.
+Use `c4` instead of `4c`. Standard names, duplicates, known system, browser and
+application schemes and the prefixes `ms-`, `x-`, `chrome-` and `edge-` are reserved.
+Choose an unused name. The blocklist cannot cover every installed application.
+
+**Save** stores the switches, limits and list in this profile. Settings export
+and import include them. The profile owner chooses the action, even when the
+launcher has an older copy of the settings. An unknown or disabled scheme
+that reaches the owner produces a warning and `browserLinksDisabled`.
+
+**Register** applies the saved active set to the current **OS account**.
+Registering from a different profile replaces this shared set. An OS link
+uses the usual startup profile selection. Registration does not pin a profile.
+**Registered** requires all active schemes to point to this installation with
+no obsolete managed entries. Existing three-scheme registrations still qualify.
+Click **Register** once to upgrade a single-scheme registration, apply changes
+or update a moved executable. With no active schemes, use **Remove**.
+
+Linux writes `org.meowchan.desktop.url-handler.desktop` in
+`$XDG_DATA_HOME/applications` (normally `~/.local/share/applications`), selects
+each scheme with `xdg-mime` and verifies the defaults. AppImages use the outer
+file path. Windows uses a marked key per scheme under `HKCU\Software\Classes`.
+An existing unmarked key there blocks registration. **Remove** also clears
+obsolete managed entries for deleted and disabled names. Other handlers
+may still be available, including those declared by an installed package.
+
+On macOS Launch Services registers the three schemes declared in the app bundle.
+The profile switches control admission and Settings checks the active standard
+handlers. Custom schemes are unavailable. Imported custom entries are preserved
+for export. Apple documents that [handler capability depends on CFBundleURLTypes](https://developer.apple.com/documentation/coreservices/1447760-lssetdefaulthandlerforurlscheme).
+MeowChan leaves the signed bundle and Launch Services preferences unchanged.
+
+### 1.2.1 browser link checklist
+
+- [ ] Check the untouched three-scheme registration. Upgrade a single-scheme installation in one click.
+- [ ] Disable each standard individually. Save, register and check that only the disabled name is refused. Also check encoded links.
+- [ ] Add `chan` for opening and `arch` for adding. Check all three short forms with the profile closed and running. Check the reported action with `--json`.
+- [ ] Try `4c`, `HTTP`, a duplicate with different case and an overlong name. Check inline errors and keyboard focus. Set the count to zero with an empty list.
+- [ ] Export and import the saved list. Delete one entry and disable a standard. Verify the stale status, then register again. Repeat with **Remove** and check for leftover associations.
+- [ ] On Windows check the marked HKCU keys and preservation of foreign keys. On macOS check the unavailable message and each standard via Launch Services.
 
 ### Linux registration check
 
@@ -171,9 +204,15 @@ These values are integers in the active profile’s `settings.json`.
 
 | Key | Unit | Default | Minimum | Maximum |
 | --- | --- | ---: | ---: | ---: |
+| `CustomSchemeCount` | maximum custom schemes | 8 | 0 | 32 |
+| `CustomSchemeLength` | maximum ASCII characters per custom name | 32 | 2 | 64 |
 | `ProfileUrlCount` | addresses per request | 32 | 1 | 64 |
 | `ProfileUrlLengthKiB` | KiB of UTF-8 per target after scheme decoding | 4 | 1 | 16 |
 | `ProfileUrlTimeoutMilliseconds` | milliseconds for URL and status exchanges | 15000 | 500 | 60000 |
+
+`EnableMeowChan`, `EnableMeowOpen`, `EnableMeowAdd` and `AcceptBrowserLinks`
+are booleans. A custom list looks like
+`"CustomBrowserSchemes": [{"Name":"chan","Action":"open"},{"Name":"arch","Action":"add"}]`.
 
 The launcher reads the profile limits without opening the profile for writes.
 The owner checks its own limits again. The IPC timeout bounds the response
@@ -184,9 +223,11 @@ The existing same-user endpoint uses a Windows named pipe or a Unix domain
 socket with mode `0600`. It is associated with the physical working profile,
 including a published profile upgrade. The old activation exchange still uses
 request byte 1 and acknowledgement byte 2. In the new exchange the client
-sends byte 3 for CLI commands or byte 6 for scheme links. It waits for byte 4
-before sending a version-1 frame. The distinct scheme marker lets a launcher
-detect an owner that predates scheme opt-out before sending any addresses. The request
+sends byte 3 for CLI commands or byte 7 for named browser links. It waits for
+byte 4 before sending a version-1 frame. For byte 7 only, an ASCII scheme
+prefixed with its one-byte length precedes the request frame. The chosen
+action byte precedes the reply frame. Old byte-6 senders omit the scheme
+and are accepted only when all standard schemes are enabled. The request
 contains a version and an entry count (one byte each), then an action byte
 (1 for add, 2 for open), a two-byte little-endian UTF-8 length, and the URL bytes
 per entry. A zero count queries status. The reply starts with byte 5, followed

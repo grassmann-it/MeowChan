@@ -15,6 +15,13 @@ public sealed class LanguagePackAuditRegressionTests : IDisposable
         foreach (LanguageInfo language in Texts.Languages)
         {
             Texts.SetLanguage(language.Code);
+            foreach (string key in BuiltInCatalog.English.Keys.Where(key => key.StartsWith("settings.browserLinks.", StringComparison.Ordinal)))
+            {
+                string text = Assert.IsType<string>(Texts.Own(key));
+                Assert.False(string.IsNullOrWhiteSpace(text));
+                Assert.DoesNotContain(" …", text);
+                Assert.DoesNotContain("...", text);
+            }
             string hint = Assert.IsType<string>(Texts.Own("settings.browserLinks.acceptHint"));
             Assert.Contains("meow-open://…", hint);
             Assert.Contains("meow-add://…", hint);

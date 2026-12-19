@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -9,6 +10,7 @@ namespace MeowChan.Desktop;
 
 internal interface ISchemeRegistry
 {
+    string[] Keys();
     string? Read(string subkey, string name = "");
     void Write(string subkey, string name, string value);
     void RemoveScheme(string scheme);
@@ -23,8 +25,15 @@ internal sealed class WindowsBrowserLinkRegistration(string? executable, IScheme
 
     public bool CanRegister => executable != null;
 
-    public BrowserLinkRegistrationStatus Read() =>
-        BrowserLinkRegistration.ReadAll(ReadScheme, UrlCommandParser.Schemes.Any(IsManaged));
+    private string[] ManagedKeys() => registry.Keys().Where(IsManaged).ToArray();
+
+    public BrowserLinkRegistrationStatus Read(IReadOnlyList<string> schemes)
+    {
+        string[] managed = ManagedKeys();
+        if (managed.Except(schemes, StringComparer.OrdinalIgnoreCase).Any())
+            return new(BrowserLinkRegistrationState.OtherPath, true);
+        return BrowserLinkRegistration.ReadAll(schemes, ReadScheme, managed.Length != 0);
+    }
 
     private bool IsManaged(string scheme) => registry.Read(scheme, ManagedValue) == "1";
 
@@ -37,24 +46,35 @@ internal sealed class WindowsBrowserLinkRegistration(string? executable, IScheme
             ? BrowserLinkRegistrationState.Registered : BrowserLinkRegistrationState.OtherPath;
     }
 
-    public void Register()
+    internal void Register() => Register(UrlCommandParser.Schemes);
+    internal BrowserLinkRegistrationStatus Read() => Read(UrlCommandParser.Schemes);
+
+    public void Register(IReadOnlyList<string> schemes)
     {
         if (executable == null || executable.Contains('"')) throw new InvalidOperationException("No Windows apphost path.");
-        foreach (string scheme in UrlCommandParser.Schemes)
+        // HKCU\Software\Classes also contains file classes and COM keys. Never take over an
+        // existing unmarked tree, which would then be deleted wholesale by Remove.
+        string[] keys = registry.Keys();
+        foreach (string scheme in schemes)
+            if (keys.Contains(scheme, StringComparer.OrdinalIgnoreCase) && !IsManaged(scheme))
+                throw new InvalidOperationException("The scheme is already in use.");
+        foreach (string scheme in schemes)
         {
-            registry.Write(scheme, "", "URL:MeowChan Protocol");
             registry.Write(scheme, ManagedValue, "1");
+            registry.Write(scheme, "", "URL:MeowChan Protocol");
             registry.Write($@"{scheme}\DefaultIcon", "", $"\"{executable}\",0");
             registry.Write($@"{scheme}\{CommandKey}", "", OpenCommand(executable));
             registry.Write(scheme, ProtocolValue, "");
         }
+        foreach (string stale in keys.Except(schemes, StringComparer.OrdinalIgnoreCase))
+            if (IsManaged(stale)) registry.RemoveScheme(stale);
         registry.NotifyAssociationChanged();
     }
 
     public void Remove()
     {
         bool removed = false;
-        foreach (string scheme in UrlCommandParser.Schemes)
+        foreach (string scheme in registry.Keys())
         {
             if (!IsManaged(scheme)) continue;
             registry.RemoveScheme(scheme);
@@ -71,6 +91,12 @@ internal sealed class CurrentUserSchemeRegistry : ISchemeRegistry
 {
     private const int AssociationChanged = 0x08000000;
     private const uint IdList = 0;
+
+    public string[] Keys()
+    {
+        using RegistryKey? classes = WinRegistry.CurrentUser.OpenSubKey(@"Software\Classes");
+        return classes?.GetSubKeyNames() ?? [];
+    }
 
     public string? Read(string subkey, string name = "")
     {
