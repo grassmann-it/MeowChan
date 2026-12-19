@@ -418,15 +418,14 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         private readonly string manifestPath;
         private readonly string assemblyPath;
         private readonly byte[] originalManifest;
-        private readonly byte[] originalAssembly;
         private bool restored;
         internal string DeclaredName { get; }
 
-        private ShippedKohlchanVariant(string manifestPath, string assemblyPath, byte[] originalManifest, byte[] originalAssembly,
+        private ShippedKohlchanVariant(string manifestPath, string assemblyPath, byte[] originalManifest,
             string declaredName)
         {
             this.manifestPath = manifestPath; this.assemblyPath = assemblyPath;
-            this.originalManifest = originalManifest; this.originalAssembly = originalAssembly;
+            this.originalManifest = originalManifest;
             DeclaredName = declaredName;
         }
 
@@ -441,6 +440,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
             string fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             Assert.StartsWith(fullRoot, assemblyPath, StringComparison.Ordinal);
             byte[] originalAssembly = File.ReadAllBytes(assemblyPath);
+            Assert.Equal(Hash(originalAssembly), manifest.AssemblySha256);
             byte[] changedAssembly;
             if (!declarationChange) changedAssembly = originalAssembly.Concat(new byte[] { 0x4d }).ToArray();
             else
@@ -452,17 +452,19 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
             }
             Assert.False(originalAssembly.AsSpan().SequenceEqual(changedAssembly));
             string declaredName = declarationChange ? "KohlCHan" : "Kohlchan";
-            ShippedKohlchanVariant variant = new(manifestPath, assemblyPath, originalManifest, originalAssembly, declaredName);
+            // The manifest path identifies the shipped candidate. Windows can still have the original
+            // DLL mapped, so publish the new revision alongside it under the same manifest.
+            string relativePath = $"assemblies/Kohlchan-{Guid.NewGuid():N}.dll";
+            string variantPath = Path.Combine(root, relativePath);
+            ShippedKohlchanVariant variant = new(manifestPath, variantPath, originalManifest, declaredName);
             try
             {
-                File.WriteAllBytes(assemblyPath, changedAssembly);
-                using JsonDocument document = JsonDocument.Parse(originalManifest);
-                System.Text.Json.Nodes.JsonObject json = System.Text.Json.Nodes.JsonNode.Parse(document.RootElement.GetRawText())!.AsObject();
-                string? assemblyHashName = json.Select(pair => pair.Key)
-                    .SingleOrDefault(name => string.Equals(name, nameof(PluginBundleManifest.AssemblySha256), StringComparison.OrdinalIgnoreCase));
-                Assert.NotNull(assemblyHashName);
-                json[assemblyHashName!] = Hash(changedAssembly);
-                File.WriteAllText(manifestPath, json.ToJsonString());
+                File.WriteAllBytes(variantPath, changedAssembly);
+                File.WriteAllBytes(manifestPath, JsonSerializer.SerializeToUtf8Bytes(manifest with
+                {
+                    AssemblyRelativePath = relativePath,
+                    AssemblySha256 = Hash(changedAssembly)
+                }));
                 return variant;
             }
             catch
@@ -490,8 +492,8 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         private void Restore()
         {
             if (restored) return;
-            File.WriteAllBytes(assemblyPath, originalAssembly);
             File.WriteAllBytes(manifestPath, originalManifest);
+            File.Delete(assemblyPath);
             restored = true;
         }
 
