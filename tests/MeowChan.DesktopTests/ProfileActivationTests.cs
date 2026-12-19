@@ -222,6 +222,46 @@ public sealed class ProfileActivationTests
         });
     }
 
+    [Fact]
+    public void UrlShortLinksReachTheRunningProfileAndRespectItsBrowserSwitch()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        const string address = "boards.4chan.org/gif/thread/31580773/handjob-thread";
+        using var handler = new OfflineHandler();
+        using var http = new HttpClient(handler, disposeHandler: false);
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, main) =>
+        {
+            ClassicDesktopStyleApplicationLifetime lifetime = new() { MainWindow = main };
+            App.EnableProfileActivation(lifetime, main);
+            try
+            {
+                host.Config.AcceptBrowserLinks = false;
+                await CheckAsync("meow-add://" + address, "add", "browserLinksDisabled", 1);
+                await CheckAsync("meow-open://" + address, "open", "browserLinksDisabled", 1);
+                await CheckAsync("meowchan://" + address, "open", "browserLinksDisabled", 1);
+                Assert.Empty(host.Projection.View.Threads);
+                Assert.Empty(main.OwnedWindows.Where(window => window.IsVisible));
+
+                host.Config.AcceptBrowserLinks = true;
+                await CheckAsync("meow-open://" + address, "open", "preview", 0);
+                Assert.Empty(host.Projection.View.Threads);
+                await CheckAsync("meow-add://" + address, "add", "added", 0);
+                Assert.Single(host.Projection.View.Threads);
+            }
+            finally { lifetime.MainWindow = null; }
+
+            async Task CheckAsync(string link, string action, string code, int expectedExit)
+            {
+                var (exit, json, _, _) = await LaunchAsync(host.ProfileDirectory, link, "--json");
+                Assert.Equal(expectedExit, exit);
+                using JsonDocument result = JsonDocument.Parse(json);
+                JsonElement entry = Assert.Single(result.RootElement.GetProperty("results").EnumerateArray());
+                Assert.Equal(action, entry.GetProperty("action").GetString());
+                Assert.Equal(code, entry.GetProperty("code").GetString());
+            }
+        }, providers: [new FourChanImageBoard(http)]);
+    }
+
     private sealed class OfflineHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
@@ -245,6 +285,7 @@ public sealed class ProfileActivationTests
         string xdgState = Path.Combine(Path.GetDirectoryName(profile)!, "xdg-state");
         ProcessStartInfo start = new(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
+            WorkingDirectory = Path.GetDirectoryName(profile)!,
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true

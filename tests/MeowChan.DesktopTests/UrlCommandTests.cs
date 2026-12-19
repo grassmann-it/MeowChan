@@ -26,6 +26,74 @@ public sealed class UrlCommandTests
     }
 
     [Theory]
+    [InlineData("meow-open://boards.4chan.org/gif/thread/31580773/handjob-thread", false,
+        "https://boards.4chan.org/gif/thread/31580773/handjob-thread")]
+    [InlineData("meow-add://boards.4chan.org/gif/thread/31580773/handjob-thread", true,
+        "https://boards.4chan.org/gif/thread/31580773/handjob-thread")]
+    [InlineData("meowchan://boards.4chan.org/gif/thread/31580773/handjob-thread", false,
+        "https://boards.4chan.org/gif/thread/31580773/handjob-thread")]
+    [InlineData("MEOW-ADD:https://example.org/ä?x=+&url=%2F#p", true, "https://example.org/ä?x=+&url=%2F#p")]
+    [InlineData("meow-add://https://example.org/a,b#post", true, "https://example.org/a,b#post")]
+    [InlineData("meow-open:http://example.org:8080/b/", false, "http://example.org:8080/b/")]
+    [InlineData("meow-open://HTTP://example.org", false, "HTTP://example.org")]
+    [InlineData("meow-open:https://example.org/b/", false, "https://example.org/b/")]
+    [InlineData("meow-add://example.org:8443/b/", true, "https://example.org:8443/b/")]
+    [InlineData("meow-add://[::1]:8080/b/", true, "https://[::1]:8080/b/")]
+    [InlineData("meowchan://open.example.org:443/?url=a&url=b#c", false, "https://open.example.org:443/?url=a&url=b#c")]
+    [InlineData("meow-open://example.org/猫%20a?to=https://other.org/&q=%2523#ä", false,
+        "https://example.org/猫%20a?to=https://other.org/&q=%2523#ä")]
+    public void ShortLinksKeepOneIntactTargetAndSchemeOrigin(string link, bool add, string expected)
+    {
+        Assert.True(UrlCommandParser.IsSchemeArgument(link));
+        Assert.True(UrlCommandParser.TryParseLink(link, Limits, out UrlCommand[] commands, out string? error));
+        Assert.Null(error);
+        Assert.Equal(new UrlCommand(add ? UrlAction.Add : UrlAction.Open, expected, FromScheme: true), Assert.Single(commands));
+    }
+
+    [Theory]
+    [InlineData("meow-add:")]
+    [InlineData("meow-open://")]
+    [InlineData("meow-add:///tmp/file")]
+    [InlineData("meow-add:example.org/")]
+    [InlineData("meow-open://?q=example.org")]
+    [InlineData("meow-open://#example.org")]
+    [InlineData("meow-add:https:///path")]
+    [InlineData("meow-open://https://")]
+    [InlineData("meow-open://https:/example.org")]
+    [InlineData("meow-add:file:///tmp/file")]
+    [InlineData("meow-open://file:///tmp/file")]
+    [InlineData("meow-add://ftp://example.org/")]
+    [InlineData("meow-add://javascript:alert(1)")]
+    [InlineData("meow-open:data:text/plain,abc")]
+    [InlineData("meow-open://C:/file")]
+    [InlineData("meow-add://example.org\\file")]
+    [InlineData("meow-add://example.org/raw space")]
+    [InlineData("meow-add://example.org/\n")]
+    [InlineData("meow-open://example.org/a#%0d")]
+    [InlineData("meow-open://example.org/%FF")]
+    [InlineData("meow-add://https://user:pass@example.org/")]
+    [InlineData("meowchan://add/path.example")]
+    [InlineData("meowchan://open#example.org")]
+    [InlineData("meowchan://user@example.org/")]
+    [InlineData("meowchan://file:///tmp/file")]
+    [InlineData("meowchan-add://example.org/")]
+    public void RejectsMalformedShortLinks(string link)
+    {
+        Assert.False(UrlCommandParser.TryParseLink(link, Limits, out UrlCommand[] commands, out string? error));
+        Assert.Empty(commands);
+        Assert.Equal("invalidLink", error);
+    }
+
+    [Fact]
+    public void ShortLinkByteLimitIncludesImplicitHttpsAndUtf8()
+    {
+        string link = "meow-add://example.org/" + new string('ä', (Limits.UrlBytes - "https://example.org/".Length) / 2);
+        Assert.True(UrlCommandParser.TryParseLink(link, Limits, out _, out _));
+        Assert.False(UrlCommandParser.TryParseLink(link + "a", Limits, out _, out string? error));
+        Assert.Equal("urlTooLong", error);
+    }
+
+    [Theory]
     [InlineData("javascript:alert(0)")]
     [InlineData("file:///tmp/one")]
     [InlineData("data:text/plain,abc")]
