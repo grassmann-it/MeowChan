@@ -234,6 +234,8 @@ internal sealed partial class GalleryVideoPlayer
         CancelScrubPreviewRequest();
     }
 
+    internal bool IsScrubPreview(Popup popup) => ReferenceEquals(popup, _scrubPopup);
+
     /// <summary>Hides the preview now (gallery chrome events such as a medium change call this).</summary>
     internal void DismissScrubPreview() => CancelScrubPreviewRequest();
 
