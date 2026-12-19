@@ -14,26 +14,28 @@ internal sealed class MacBrowserLinkRegistration(string? executable) : IBrowserL
 
     public bool CanRegister => false;
 
-    public BrowserLinkRegistrationStatus Read()
+    public BrowserLinkRegistrationStatus Read() => BrowserLinkRegistration.ReadAll(ReadScheme);
+
+    private BrowserLinkRegistrationState ReadScheme(string scheme)
     {
-        byte[] address = "meowchan://open"u8.ToArray();
+        byte[] address = Encoding.UTF8.GetBytes($"{scheme}://open");
         const uint utf8 = 0x08000100;
         const uint allRoles = uint.MaxValue;
         nint url = CFURLCreateWithBytes(0, address, address.Length, utf8, 0);
-        if (url == 0) return new(BrowserLinkRegistrationState.Unavailable);
+        if (url == 0) return BrowserLinkRegistrationState.Unavailable;
         try
         {
             nint handler = LSCopyDefaultApplicationURLForURL(url, allRoles, 0);
-            if (handler == 0) return new(BrowserLinkRegistrationState.NotRegistered);
+            if (handler == 0) return BrowserLinkRegistrationState.NotRegistered;
             try
             {
                 byte[] pathBytes = new byte[4096];
                 if (!CFURLGetFileSystemRepresentation(handler, 1, pathBytes, pathBytes.Length))
-                    return new(BrowserLinkRegistrationState.Unavailable);
+                    return BrowserLinkRegistrationState.Unavailable;
                 string bundle = Encoding.UTF8.GetString(pathBytes, 0, Array.IndexOf(pathBytes, (byte)0));
                 string expected = Path.Combine(bundle, "Contents", "MacOS", "MeowChan");
-                return new(string.Equals(executable, expected, StringComparison.Ordinal)
-                    ? BrowserLinkRegistrationState.Registered : BrowserLinkRegistrationState.OtherPath);
+                return string.Equals(executable, expected, StringComparison.Ordinal)
+                    ? BrowserLinkRegistrationState.Registered : BrowserLinkRegistrationState.OtherPath;
             }
             finally { CFRelease(handler); }
         }

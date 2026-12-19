@@ -146,7 +146,7 @@ def bundle_metadata(version: str) -> dict[str, object]:
         "CFBundleURLTypes": [{
             "CFBundleTypeRole": "Viewer",
             "CFBundleURLName": "org.meowchan.desktop",
-            "CFBundleURLSchemes": ["meowchan"],
+            "CFBundleURLSchemes": ["meowchan", "meow-open", "meow-add"],
         }],
         "CFBundleVersion": release,
         "MeowChanProductVersion": version,

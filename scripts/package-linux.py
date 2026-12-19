@@ -492,7 +492,7 @@ def build_appimage(appdir: Path, output: Path, rid: str, tools: Path) -> None:
 def desktop_entry() -> str:
     return ("[Desktop Entry]\nType=Application\nName=MeowChan\nExec=MeowChan %u\n"
             "Icon=MeowChan\nStartupWMClass=MeowChan\nCategories=Network;\nTerminal=false\n"
-            "MimeType=x-scheme-handler/meowchan;\n")
+            "MimeType=x-scheme-handler/meowchan;x-scheme-handler/meow-open;x-scheme-handler/meow-add;\n")
 
 
 def package(publish: Path, rid: str, version: str, commit: str, runtime_dir: Path, runtime_manifest: Path,

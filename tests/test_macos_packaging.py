@@ -97,7 +97,7 @@ class MacosPackagingTests(unittest.TestCase):
         self.assertEqual([{
             "CFBundleTypeRole": "Viewer",
             "CFBundleURLName": "org.meowchan.desktop",
-            "CFBundleURLSchemes": ["meowchan"],
+            "CFBundleURLSchemes": ["meowchan", "meow-open", "meow-add"],
         }], metadata["CFBundleURLTypes"])
 
     def test_complete_bundle_preserves_source_and_siblings(self):

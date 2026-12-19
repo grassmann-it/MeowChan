@@ -47,7 +47,7 @@ class LinuxPackagingTests(unittest.TestCase):
         self.assertEqual("MeowChan %u", entry["Desktop Entry"]["Exec"])
         self.assertEqual("MeowChan", entry["Desktop Entry"]["StartupWMClass"])
         self.assertEqual("MeowChan", entry["Desktop Entry"]["Icon"])
-        self.assertEqual("x-scheme-handler/meowchan;", entry["Desktop Entry"]["MimeType"])
+        self.assertEqual("x-scheme-handler/meowchan;x-scheme-handler/meow-open;x-scheme-handler/meow-add;", entry["Desktop Entry"]["MimeType"])
 
     def test_ubuntu_maintained_vlc_3020_supported_without_allowing_older_or_other_abi(self):
         for version in ("3.0.20 Vetinari", "3.0.21 Vetinari", "3.0.22", "3.1.0"):
