@@ -89,7 +89,7 @@ public sealed class ListItemEnterParityTests
             Assert.Contains(".DialogActivate =", text);
             Assert.DoesNotContain("ListRowActions.OnDoubleClick(", text);
         }
-        string grid = File.ReadAllText(Path.Combine(root, "Desktop/Controls/InspectorMediaGrid.cs"));
+        string grid = File.ReadAllText(Path.Combine(root, "Desktop/Controls/InspectorMediaGrid.cs")).ReplaceLineEndings("\n");
         Assert.Contains("AddHandler(KeyDownEvent, OnTileKey,", grid);
         Assert.Contains("if (e.Key == Key.Enter) DialogActivate?.Invoke();", grid);
         Assert.Contains("AddHandler(DoubleTappedEvent, OnTileDoubleTapped,", grid);

@@ -177,7 +177,7 @@ public sealed class DesktopLogAndCrashMarkerTests
         string program = ReadRepositorySource("Program.cs");
         Assert.DoesNotContain("ShutdownExit.ProcessExitAllowed", program);
         Assert.Contains("UnhandledErrors.Install(failHard: false);", program);
-        Assert.Contains("AfterSetup(_ => UnhandledErrors.AttachDispatcher())", program);
+        Assert.Matches(@"\.AfterSetup\(builder =>\s*\{\s*UnhandledErrors\.AttachDispatcher\(\);", program);
         Assert.Contains("UnhandledErrors.Install(failHard: true);", ReadRepositorySource("Program.Development.cs"));
         string errors = ReadRepositorySource("Desktop/UnhandledErrors.cs");
         Assert.Equal(2, errors.Split("StartupCrashMarker.Write(DesktopLog.Directory);").Length - 1);

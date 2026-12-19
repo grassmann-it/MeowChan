@@ -158,9 +158,11 @@ public sealed class SettingsTransferImportTests : IDisposable
             .WithSingleKeyShortcuts(false)
             .Set("navigation.about", [ShortcutGesture.Parse("Primary+Shift+F12")]);
 
+        using TempDirectory importedRoot = new();
+        using TempDirectory savedRoot = new();
         Config exportedSource = new()
         {
-            DownloadPath = "/tmp/meowchan-import-target",
+            DownloadPath = importedRoot.Path,
             RecheckTimer = 185,
             Theme = "Light",
             Language = "de",
@@ -172,7 +174,8 @@ public sealed class SettingsTransferImportTests : IDisposable
         SettingsImportResult domainResult = SettingsTransfer.TryImport(exportedBytes);
         Assert.True(domainResult.IsSuccess);
         Assert.Equal(SettingsImportError.None, domainResult.Error);
-        Assert.Equal("/tmp/meowchan-import-target", domainResult.Settings!.DownloadPath);
+        Assert.Empty(domainResult.SkippedPaths);
+        Assert.Equal(importedRoot.Path, domainResult.Settings!.DownloadPath);
         Assert.Equal(185, domainResult.Settings.RecheckTimer);
         Assert.Equal("Light", domainResult.Settings.Theme);
         Assert.Equal(importedFooter, domainResult.Settings.FooterLayout);
@@ -181,7 +184,7 @@ public sealed class SettingsTransferImportTests : IDisposable
 
         Config saved = new()
         {
-            DownloadPath = "/tmp/meowchan-saved-root",
+            DownloadPath = savedRoot.Path,
             RecheckTimer = 60,
             Theme = "Dark",
             Language = "en",
@@ -207,7 +210,7 @@ public sealed class SettingsTransferImportTests : IDisposable
         Assert.Equal(0, commits);
 
         // Draft reflects the imported portable settings.
-        Assert.Equal("/tmp/meowchan-import-target", editor.DownloadPath);
+        Assert.Equal(importedRoot.Path, editor.DownloadPath);
         Assert.Equal(185m, editor.RecheckTimer);
         Assert.Equal("Light", editor.SelectedTheme?.Value);
         Assert.Equal("de", editor.SelectedLanguage?.Code);
@@ -220,7 +223,7 @@ public sealed class SettingsTransferImportTests : IDisposable
         Assert.False(shortcuts.Baseline.HasOverride("navigation.about"));
 
         // Confirmed saved Config remains untouched until explicit Save.
-        Assert.Equal("/tmp/meowchan-saved-root", saved.DownloadPath);
+        Assert.Equal(savedRoot.Path, saved.DownloadPath);
         Assert.Equal(60, saved.RecheckTimer);
         Assert.Equal("Dark", saved.Theme);
         Assert.Equal("en", saved.Language);
@@ -230,7 +233,7 @@ public sealed class SettingsTransferImportTests : IDisposable
 
         // Discard restores every saved value including footer layout and shortcuts.
         editor.CancelChanges();
-        Assert.Equal("/tmp/meowchan-saved-root", editor.DownloadPath);
+        Assert.Equal(savedRoot.Path, editor.DownloadPath);
         Assert.Equal(60m, editor.RecheckTimer);
         Assert.Equal("Dark", editor.SelectedTheme?.Value);
         Assert.Equal("en", editor.SelectedLanguage?.Code);

@@ -313,7 +313,7 @@ internal static class BuiltInCatalog
         ("settings.browserLinks.notRegistered", "Not registered", "Nicht registriert"),
         ("settings.browserLinks.otherPath", "Registered for a different path", "Registriert für anderen Pfad"),
         ("settings.browserLinks.unavailable", "Registration status unavailable", "Registrierungsstatus nicht verfügbar"),
-        ("settings.browserLinks.checking", "Checking registration…", "Registrierung wird geprüft …"),
+        ("settings.browserLinks.checking", "Checking registration…", "Registrierung wird geprüft…"),
         ("settings.browserLinks.changeFailed", "Could not change the registration.", "Die Registrierung konnte nicht geändert werden."),
         ("urlLaunch.browserLinksDisabled", "This profile is set to decline meowchan:// links. You can enable them in Settings under Links from the browser.", "Dieses Profil weist meowchan://-Links ab. Du kannst sie in den Einstellungen unter „Links aus dem Browser“ erlauben."),
         ("urlLaunch.nativeRejected", "MeowChan could not process the link.", "MeowChan konnte den Link nicht verarbeiten."),

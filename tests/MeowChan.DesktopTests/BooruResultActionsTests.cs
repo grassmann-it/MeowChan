@@ -305,6 +305,9 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
         ScrollViewer scroll = Find<ScrollViewer>(fixture.View, "BooruResultScroll");
         Border[] tiles = fixture.View.TilePanel!.Children.Cast<Border>().ToArray();
         Assert.Equal(10, tiles.Length);
+        // The sidebar also contributes bitmaps to the window-wide count in Search.
+        fixture.Until(() => tiles.All(tile => tile.GetVisualDescendants().OfType<Image>()
+            .Any(image => image.Source is Bitmap)), "a decoded preview on every grid hit");
         var rows = fixture.View.Model.Search.View.Rows;
         Assert.Equal(tiles.Length, rows.Length);
         foreach (BooruResultRowView row in rows)

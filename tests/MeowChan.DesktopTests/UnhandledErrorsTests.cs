@@ -151,7 +151,7 @@ public sealed class UnhandledErrorsTests
         string program = Source("Program.cs");
         Assert.Contains("UnhandledErrors.Install(failHard: false);", program);
         Assert.Contains("UnhandledErrors.Install(failHard: true);", Source("Program.Development.cs"));
-        Assert.Contains("AfterSetup(_ => UnhandledErrors.AttachDispatcher())", program);
+        Assert.Matches(@"\.AfterSetup\(builder =>\s*\{\s*UnhandledErrors\.AttachDispatcher\(\);", program);
     }
 
     private static async void FailingHandler()
