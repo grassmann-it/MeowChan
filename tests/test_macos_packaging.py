@@ -67,6 +67,7 @@ class MacosPackagingTests(unittest.TestCase):
         self.png = make_png()
         (self.publish / "Assets").mkdir()
         (self.publish / "Assets/meowchan.png").write_bytes(self.png)
+        (self.publish / "Assets/meowchan-dark.png").write_bytes(make_png(512, 512))
         self.icon = self.root / "source icon.ico"
         self.icon.write_bytes(make_ico(self.png))
         self.output = self.root / "artifact output"
@@ -85,12 +86,18 @@ class MacosPackagingTests(unittest.TestCase):
         self.assertEqual("keep", self.sibling.read_text(encoding="utf-8"))
         self.assertEqual([self.sibling], list(self.output.iterdir()))
 
+    def test_default_bundle_icon_embeds_milas_256_pixel_frame(self):
+        bundle, _ = packaging.package_macos(self.publish, self.output, "1.2.1")
+        icns = (bundle / "Contents/Resources/meowchan.icns").read_bytes()
+        mila = SCRIPT.parents[1] / "Assets/meowchan-dark.ico"
+        self.assertEqual(packaging.png_from_ico(mila), packaging.validate_icns(icns))
+
     def test_bundle_metadata_declares_the_meowchan_url_scheme(self):
         metadata = plistlib.loads(plistlib.dumps(packaging.bundle_metadata("1.2.1")))
         self.assertEqual([{
             "CFBundleTypeRole": "Viewer",
             "CFBundleURLName": "org.meowchan.desktop",
-            "CFBundleURLSchemes": ["meowchan"],
+            "CFBundleURLSchemes": ["meowchan", "meow-open", "meow-add"],
         }], metadata["CFBundleURLTypes"])
 
     def test_complete_bundle_preserves_source_and_siblings(self):

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32;
@@ -10,7 +11,7 @@ internal interface ISchemeRegistry
 {
     string? Read(string subkey, string name = "");
     void Write(string subkey, string name, string value);
-    void RemoveScheme();
+    void RemoveScheme(string scheme);
     void NotifyAssociationChanged();
 }
 
@@ -22,32 +23,44 @@ internal sealed class WindowsBrowserLinkRegistration(string? executable, IScheme
 
     public bool CanRegister => executable != null;
 
-    public BrowserLinkRegistrationStatus Read()
+    public BrowserLinkRegistrationStatus Read() =>
+        BrowserLinkRegistration.ReadAll(ReadScheme, UrlCommandParser.Schemes.Any(IsManaged));
+
+    private bool IsManaged(string scheme) => registry.Read(scheme, ManagedValue) == "1";
+
+    private BrowserLinkRegistrationState ReadScheme(string scheme)
     {
-        bool owned = registry.Read("", ManagedValue) == "1";
-        string? command = registry.Read(CommandKey);
-        if (registry.Read("", ProtocolValue) == null || string.IsNullOrWhiteSpace(command))
-            return new(BrowserLinkRegistrationState.NotRegistered, owned);
-        return new(executable != null && string.Equals(command, OpenCommand(executable), StringComparison.OrdinalIgnoreCase)
-            ? BrowserLinkRegistrationState.Registered : BrowserLinkRegistrationState.OtherPath, owned);
+        string? command = registry.Read($@"{scheme}\{CommandKey}");
+        if (registry.Read(scheme, ProtocolValue) == null || string.IsNullOrWhiteSpace(command))
+            return BrowserLinkRegistrationState.NotRegistered;
+        return executable != null && string.Equals(command, OpenCommand(executable), StringComparison.OrdinalIgnoreCase)
+            ? BrowserLinkRegistrationState.Registered : BrowserLinkRegistrationState.OtherPath;
     }
 
     public void Register()
     {
         if (executable == null || executable.Contains('"')) throw new InvalidOperationException("No Windows apphost path.");
-        registry.Write("", "", "URL:MeowChan Protocol");
-        registry.Write("", ManagedValue, "1");
-        registry.Write("DefaultIcon", "", $"\"{executable}\",0");
-        registry.Write(CommandKey, "", OpenCommand(executable));
-        registry.Write("", ProtocolValue, "");
+        foreach (string scheme in UrlCommandParser.Schemes)
+        {
+            registry.Write(scheme, "", "URL:MeowChan Protocol");
+            registry.Write(scheme, ManagedValue, "1");
+            registry.Write($@"{scheme}\DefaultIcon", "", $"\"{executable}\",0");
+            registry.Write($@"{scheme}\{CommandKey}", "", OpenCommand(executable));
+            registry.Write(scheme, ProtocolValue, "");
+        }
         registry.NotifyAssociationChanged();
     }
 
     public void Remove()
     {
-        if (registry.Read("", ManagedValue) != "1") return;
-        registry.RemoveScheme();
-        registry.NotifyAssociationChanged();
+        bool removed = false;
+        foreach (string scheme in UrlCommandParser.Schemes)
+        {
+            if (!IsManaged(scheme)) continue;
+            registry.RemoveScheme(scheme);
+            removed = true;
+        }
+        if (removed) registry.NotifyAssociationChanged();
     }
 
     private static string OpenCommand(string path) => $"\"{path}\" \"%1\"";
@@ -56,7 +69,6 @@ internal sealed class WindowsBrowserLinkRegistration(string? executable, IScheme
 [SupportedOSPlatform("windows")]
 internal sealed class CurrentUserSchemeRegistry : ISchemeRegistry
 {
-    private const string SchemeKey = @"Software\Classes\meowchan";
     private const int AssociationChanged = 0x08000000;
     private const uint IdList = 0;
 
@@ -72,7 +84,7 @@ internal sealed class CurrentUserSchemeRegistry : ISchemeRegistry
         key.SetValue(name, value, RegistryValueKind.String);
     }
 
-    public void RemoveScheme() => WinRegistry.CurrentUser.DeleteSubKeyTree(SchemeKey, throwOnMissingSubKey: false);
+    public void RemoveScheme(string scheme) => WinRegistry.CurrentUser.DeleteSubKeyTree(KeyPath(scheme), throwOnMissingSubKey: false);
 
     public void NotifyAssociationChanged() => SHChangeNotify(AssociationChanged, IdList, 0, 0);
 
@@ -80,5 +92,5 @@ internal sealed class CurrentUserSchemeRegistry : ISchemeRegistry
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern void SHChangeNotify(int eventId, uint flags, nint item1, nint item2);
 
-    private static string KeyPath(string subkey) => subkey.Length == 0 ? SchemeKey : $@"{SchemeKey}\{subkey}";
+    private static string KeyPath(string subkey) => $@"Software\Classes\{subkey}";
 }

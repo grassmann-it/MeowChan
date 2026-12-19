@@ -18,6 +18,19 @@ internal interface IBrowserLinkRegistration
 
 internal static class BrowserLinkRegistration
 {
+    internal static BrowserLinkRegistrationStatus ReadAll(Func<string, BrowserLinkRegistrationState> read, bool canRemove = false)
+    {
+        BrowserLinkRegistrationState? combined = null;
+        foreach (string scheme in UrlCommandParser.Schemes)
+        {
+            BrowserLinkRegistrationState state = read(scheme);
+            if (state == BrowserLinkRegistrationState.Unavailable) return new(state, canRemove);
+            // A partial registration (including the old meowchan-only setup) must still offer Register.
+            combined = combined == null || combined == state ? state : BrowserLinkRegistrationState.OtherPath;
+        }
+        return new(combined ?? BrowserLinkRegistrationState.NotRegistered, canRemove);
+    }
+
     internal static IBrowserLinkRegistration? Create()
     {
         if (OperatingSystem.IsMacOS()) return new MacBrowserLinkRegistration(Environment.ProcessPath);

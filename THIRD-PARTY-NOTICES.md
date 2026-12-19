@@ -274,15 +274,15 @@ proprietary theme assemblies are no longer dependencies or distributed assets.
   and math signs, keeping all layout features and name records. SIL Open Font
   License 1.1 (see below); the font metadata names no Reserved Font Name.
 - Cat-head branding, two sets shown by the application's theme:
-  - Grey tabby, shown in the dark theme: `Assets/meowchan-dark.png`,
+  - Grey tabby, shown in the dark theme and used for the executable, Linux
+    package and macOS bundle icons: `Assets/meowchan-dark.png`,
     `Assets/meowchan-dark.ico` and high-resolution source
     `Assets/branding/meowchan-dark-source.png`. Selected by the project
     maintainer on 2026-10-10, derived with OpenAI ImageGen from a cat
     photograph supplied by the maintainer; the cat is Mila, photographed
     by Alexander Huxel (credit below). These files are byte-identical to
     the branding the application used before 2026-11-12.
-  - Orange (Simba), shown in the light theme and used for the executable, Linux
-    package and macOS bundle icons: `Assets/meowchan.png`,
+  - Orange (Simba), shown in the light theme: `Assets/meowchan.png`,
     `Assets/meowchan.ico` and high-resolution source
     `Assets/branding/meowchan-source.png`. Adopted on 2026-11-12 as the
     selected UX103 branding source (`lain-aktuell.png`, SHA-256
@@ -315,7 +315,7 @@ proprietary theme assemblies are no longer dependencies or distributed assets.
   shows both cats side by side for documentation and credits; the window, tray and
   dialog icons keep following the theme.
 
-  Within each set the PNG, Windows ICO and, for the orange set, packaged macOS
+  Within each set the PNG, Windows ICO and, for the grey set, packaged macOS
   ICNS use the same photographic cutout.
 
 ## Resolved package inventory

@@ -10,6 +10,20 @@ public sealed class LanguagePackAuditRegressionTests : IDisposable
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage("en"); }
 
     [Fact]
+    public void BrowserLinkHintShowsAllThreeSchemesInEveryLanguage()
+    {
+        foreach (LanguageInfo language in Texts.Languages)
+        {
+            Texts.SetLanguage(language.Code);
+            string hint = Assert.IsType<string>(Texts.Own("settings.browserLinks.acceptHint"));
+            Assert.Contains("meow-open://…", hint);
+            Assert.Contains("meow-add://…", hint);
+            Assert.Contains("meowchan://", hint);
+            Assert.DoesNotContain("meowchan://", Texts.T("urlLaunch.browserLinksDisabled"));
+        }
+    }
+
+    [Fact]
     public void SettingsWorkViewHintNamesTheSharedFooterTabsInEveryLanguage()
     {
         foreach (LanguageInfo language in Texts.Languages)

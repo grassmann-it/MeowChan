@@ -14,7 +14,7 @@ namespace MeowChan.Desktop;
 /// The one place that chooses the cat logo: the orange cat in the light theme, the grey cat in the dark
 /// theme. Window icons, the tray, dialog icons and the header logo follow the effective (resolved) variant
 /// and switch live; an unresolved variant, such as before any theme exists, shows the orange cat. The
-/// executable and package icons cannot follow the app theme and stay orange outside this class. The About
+/// executable and package icons use Mila regardless of the app theme. The About
 /// window is the documentation/credits exception: both cats belong to the identity there, so it shows the
 /// pair side by side in either theme (<see cref="ShowPair"/>) instead of following a variant.
 /// TS-30 adds the own mascot: <see cref="MascotStore"/> supplies the picture of a slot, a slot that is not
@@ -52,17 +52,17 @@ internal static class ThemeLogo
         : s_lightIcon ??= new WindowIcon(BuiltInBitmapFor(variant));
 
     internal static Bitmap BitmapFor(ThemeVariant? variant, bool tray = false) =>
-        CustomBitmap(variant, tray) ?? BuiltInBitmapFor(variant);
+        (MascotStore.IsCustom ? StoredFor(variant, tray, MascotStore.TryBitmap) : null) ?? BuiltInBitmapFor(variant);
 
     internal static Bitmap? PreviewBitmapFor(ThemeVariant? variant, string? mode) => mode switch
     {
         Config.MascotModeHidden => null,
-        Config.MascotModeCustom => StoredBitmap(variant, tray: false) ?? BuiltInBitmapFor(variant),
+        Config.MascotModeCustom => StoredFor(variant, false, MascotStore.TryBitmap) ?? BuiltInBitmapFor(variant),
         _ => BuiltInBitmapFor(variant)
     };
 
     internal static WindowIcon IconFor(ThemeVariant? variant, bool tray = false) =>
-        CustomIcon(variant, tray) ?? BuiltInIconFor(variant);
+        (MascotStore.IsCustom ? StoredFor(variant, tray, MascotStore.TryIcon) : null) ?? BuiltInIconFor(variant);
 
     /// <summary>The slot a variant reads: the window slot, or the smaller tray slot of the same variant.</summary>
     internal static MascotSlot SlotFor(ThemeVariant? variant, bool tray = false)
@@ -78,32 +78,14 @@ internal static class ThemeLogo
         Theming.ThemePreference.IsDark(variant) ? MascotSlot.Light : MascotSlot.Dark;
 
     internal static string? CustomFileFor(ThemeVariant? variant) =>
-        (IsSepia(variant) ? MascotStore.TryCustomFile(MascotSlot.Sepia) : null)
-        ?? MascotStore.TryCustomFile(SlotFor(variant))
-        ?? MascotStore.TryCustomFile(OtherSlot(variant));
+        StoredFor(variant, false, MascotStore.TryCustomFile);
 
-    /// <summary>
-    /// The own picture for a variant, or null when the built-in cat applies. A tray slot wins over the window slot, a
-    /// filled sepia slot wins in the sepia theme, and a package that fills only one variant serves both.
-    /// </summary>
-    private static Bitmap? CustomBitmap(ThemeVariant? variant, bool tray) =>
-        MascotStore.IsCustom ? StoredBitmap(variant, tray) : null;
-
-    private static Bitmap? StoredBitmap(ThemeVariant? variant, bool tray)
+    // Keep notification files, bitmaps and icons in the same order. Only the tray has dedicated overrides.
+    private static T? StoredFor<T>(ThemeVariant? variant, bool tray, Func<MascotSlot, T?> read) where T : class
     {
-        if (tray && MascotStore.TryBitmap(SlotFor(variant, tray: true)) is { } trayExact) return trayExact;
-        if (IsSepia(variant) && MascotStore.TryBitmap(MascotSlot.Sepia) is { } sepia) return sepia;
-        if (MascotStore.TryBitmap(SlotFor(variant)) is { } exact) return exact;
-        return MascotStore.TryBitmap(OtherSlot(variant));
-    }
-
-    private static WindowIcon? CustomIcon(ThemeVariant? variant, bool tray)
-    {
-        if (!MascotStore.IsCustom) return null;
-        if (tray && MascotStore.TryIcon(SlotFor(variant, tray: true)) is { } trayExact) return trayExact;
-        if (IsSepia(variant) && MascotStore.TryIcon(MascotSlot.Sepia) is { } sepia) return sepia;
-        if (MascotStore.TryIcon(SlotFor(variant)) is { } exact) return exact;
-        return MascotStore.TryIcon(OtherSlot(variant));
+        if (tray && read(SlotFor(variant, tray: true)) is { } trayExact) return trayExact;
+        if (IsSepia(variant) && read(MascotSlot.Sepia) is { } sepia) return sepia;
+        return read(SlotFor(variant)) ?? read(OtherSlot(variant));
     }
 
     private static Bitmap Load(string asset)
@@ -154,7 +136,6 @@ internal static class ThemeLogo
     internal static IDisposable Follow(TrayIcon trayIcon)
     {
         Application? application = Application.Current;
-        // The native tray owns its icon separately from the windows, so it receives its own instance.
         Dispatcher dispatcher = trayIcon.Dispatcher;
         bool active = true;
         void Refresh()
@@ -176,7 +157,7 @@ internal static class ThemeLogo
 
     /// <summary>
     /// Dialogs that never choose an icon would otherwise show the platform's executable or desktop-entry
-    /// icon, which is always orange. Windows that already follow, including the ones that do so from their
+    /// icon, which is always Mila. Windows that already follow, including the ones that do so from their
     /// constructor to show the right cat from the first frame, are skipped.
     /// </summary>
     internal static void FollowAllWindows()

@@ -96,7 +96,8 @@ internal static class SystemNotificationBootstrap
     {
         try
         {
-            string path = Path.Combine(ProcessEntry.PayloadDirectory(), "Assets", "meowchan.png");
+            // The AUMID is registered before a profile is available. Individual toasts resolve the live mascot.
+            string path = Path.Combine(ProcessEntry.PayloadDirectory(), "Assets", SystemNotificationIcon.MilaFileName);
             return File.Exists(path) ? path : null;
         }
         catch (Exception)

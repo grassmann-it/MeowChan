@@ -21,7 +21,8 @@ internal sealed class LinuxBrowserLinkRegistration(
     IBrowserLinkFiles files, Func<string[], string> xdgMime) : IBrowserLinkRegistration
 {
     internal const string DesktopId = "org.meowchan.desktop.url-handler.desktop";
-    private const string MimeType = "x-scheme-handler/meowchan";
+    private static readonly string[] MimeTypes = UrlCommandParser.Schemes.Select(MimeType).ToArray();
+    private static string MimeType(string scheme) => "x-scheme-handler/" + scheme;
     private const string ManagedEntry = "X-MeowChan-Managed=true";
     private const string DefaultHeader = "[Default Applications]";
 
@@ -42,13 +43,17 @@ internal sealed class LinuxBrowserLinkRegistration(
     public BrowserLinkRegistrationStatus Read()
     {
         bool owned = IsManaged(files.Read(EntryPath));
-        string selected;
-        try { selected = xdgMime(["query", "default", MimeType]).Trim(); }
+        try { return BrowserLinkRegistration.ReadAll(ReadScheme, owned); }
         catch (Exception error) when (error is IOException or Win32Exception)
         {
             return new(BrowserLinkRegistrationState.Unavailable, owned);
         }
-        if (selected.Length == 0) return new(BrowserLinkRegistrationState.NotRegistered, owned);
+    }
+
+    private BrowserLinkRegistrationState ReadScheme(string scheme)
+    {
+        string selected = xdgMime(["query", "default", MimeType(scheme)]).Trim();
+        if (selected.Length == 0) return BrowserLinkRegistrationState.NotRegistered;
         string? entry = Path.GetFileName(selected) == selected && selected.EndsWith(".desktop", StringComparison.Ordinal)
             ? applicationDirectories.Select(dir => files.Read(Path.Combine(dir, selected))).FirstOrDefault(text => text != null)
             : null;
@@ -56,7 +61,7 @@ internal sealed class LinuxBrowserLinkRegistration(
         bool match = executable != null && command != null &&
             (command.StartsWith(DesktopLauncher(executable) + " ", StringComparison.Ordinal) ||
                 (!executable.Any(char.IsWhiteSpace) && command.StartsWith(executable + " ", StringComparison.Ordinal)));
-        return new(match ? BrowserLinkRegistrationState.Registered : BrowserLinkRegistrationState.OtherPath, owned);
+        return match ? BrowserLinkRegistrationState.Registered : BrowserLinkRegistrationState.OtherPath;
     }
 
     public void Register()
@@ -65,25 +70,26 @@ internal sealed class LinuxBrowserLinkRegistration(
         string? previousEntry = files.Read(EntryPath);
         if (previousEntry != null && !IsManaged(previousEntry)) throw new IOException("The desktop entry is already in use.");
         string entry = $"[Desktop Entry]\nType=Application\nName=MeowChan\nExec={DesktopLauncher(executable)} %u\n" +
-            $"Icon=MeowChan\nTerminal=false\nNoDisplay=true\nMimeType={MimeType};\n{ManagedEntry}\n";
+            $"Icon=MeowChan\nTerminal=false\nNoDisplay=true\nMimeType={string.Join(';', MimeTypes)};\n{ManagedEntry}\n";
 
+        // Each xdg-mime call can change a different key before a later call fails.
+        var previousFiles = associationFiles.ToDictionary(path => path, files.Read, StringComparer.Ordinal);
         files.Write(EntryPath, entry);
         try
         {
-            xdgMime(["default", DesktopId, MimeType]);
-            if (xdgMime(["query", "default", MimeType]).Trim() != DesktopId)
-                throw new IOException("The desktop did not select the MeowChan URL handler.");
+            foreach (string mime in MimeTypes)
+                xdgMime(["default", DesktopId, mime]);
+            foreach (string mime in MimeTypes)
+                if (xdgMime(["query", "default", mime]).Trim() != DesktopId)
+                    throw new IOException($"The desktop did not select the MeowChan URL handler for {mime}.");
         }
         catch
         {
             if (files.Read(EntryPath) == entry)
             {
-                if (previousEntry == null)
-                {
-                    ClearDefault();
-                    files.Remove(EntryPath);
-                }
+                if (previousEntry == null) files.Remove(EntryPath);
                 else files.Write(EntryPath, previousEntry);
+                ClearDefaults(previousFiles);
             }
             throw;
         }
@@ -92,31 +98,49 @@ internal sealed class LinuxBrowserLinkRegistration(
     public void Remove()
     {
         if (!IsManaged(files.Read(EntryPath))) return;
-        ClearDefault();
+        ClearDefaults();
         files.Remove(EntryPath);
     }
 
-    private void ClearDefault()
+    private void ClearDefaults(IReadOnlyDictionary<string, string?>? previousFiles = null)
     {
         foreach (string path in associationFiles)
         {
             if (files.Read(path) is not { } contents) continue;
             string?[] lines = contents.Split('\n');
-            bool defaults = false;
+            string[] previous = previousFiles?[path]?.Split('\n') ?? [];
+            var originals = SchemeAssociations(previous).ToLookup(item => (item.Section, item.Mime), item => previous[item.Index]);
             bool changed = false;
-            for (int index = 0; index < lines.Length; index++)
+            foreach (var item in SchemeAssociations(lines))
             {
-                string line = lines[index]!.Trim();
-                if (line.StartsWith('[')) defaults = line == DefaultHeader || line == "[Added Associations]";
-                if (!defaults || !line.StartsWith(MimeType + "=", StringComparison.Ordinal)) continue;
+                if (!item.Entries.Contains(DesktopId, StringComparer.Ordinal)) continue;
 
-                string[] entries = line[(MimeType.Length + 1)..].Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                if (!entries.Contains(DesktopId, StringComparer.Ordinal)) continue;
-                string[] remaining = entries.Where(id => id != DesktopId).ToArray();
-                lines[index] = remaining.Length > 0 ? $"{MimeType}={string.Join(';', remaining)};" : null;
+                // Roll back only our own changes, without replacing unrelated sections or MIME types.
+                string? original = originals[(item.Section, item.Mime)].FirstOrDefault();
+                string[] remaining = item.Entries.Where(id => id != DesktopId).ToArray();
+                string? replacement = original ?? (remaining.Length > 0 ? $"{item.Mime}={string.Join(';', remaining)};" : null);
+                if (replacement == lines[item.Index]) continue;
+                lines[item.Index] = replacement;
                 changed = true;
             }
             if (changed) files.Write(path, string.Join('\n', lines.Where(line => line != null)));
+        }
+    }
+
+    private static IEnumerable<(int Index, string Section, string Mime, string[] Entries)> SchemeAssociations(string?[] lines)
+    {
+        string section = "";
+        for (int index = 0; index < lines.Length; index++)
+        {
+            string line = lines[index]!.Trim();
+            if (line.StartsWith('[')) section = line;
+            if (section is not (DefaultHeader or "[Added Associations]")) continue;
+            int separator = line.IndexOf('=');
+            if (separator < 0) continue;
+            string mime = line[..separator].TrimEnd();
+            if (!MimeTypes.Contains(mime, StringComparer.Ordinal)) continue;
+            yield return (index, section, mime, line[(separator + 1)..].Split(';',
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         }
     }
 

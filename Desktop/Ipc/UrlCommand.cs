@@ -27,7 +27,31 @@ internal static class UrlCommandParser
 {
     internal static readonly UTF8Encoding Utf8 = new(false, true);
 
-    internal static bool IsSchemeArgument(string value) => value.StartsWith("meowchan:", StringComparison.OrdinalIgnoreCase);
+    private const string LegacyScheme = "meowchan";
+    private const string OpenScheme = "meow-open";
+    private const string AddScheme = "meow-add";
+    internal static IReadOnlyList<string> Schemes { get; } = [LegacyScheme, OpenScheme, AddScheme];
+
+    internal static bool IsSchemeArgument(string value) => SchemeOf(value) != null;
+
+    private static string? SchemeOf(string value)
+    {
+        int colon = value.IndexOf(':');
+        if (colon < 0) return null;
+        foreach (string scheme in Schemes)
+            if (value.AsSpan(0, colon).Equals(scheme, StringComparison.OrdinalIgnoreCase)) return scheme;
+        return null;
+    }
+
+    private static ReadOnlySpan<char> Authority(ReadOnlySpan<char> address)
+    {
+        int end = address.IndexOfAny('/', '?', '#');
+        return end < 0 ? address : address[..end];
+    }
+
+    private static int HttpPrefixLength(ReadOnlySpan<char> url) =>
+        url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? 8 :
+        url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? 7 : 0;
 
     // Keep the address as a single value through admission. The Downloads text splitter has its own paste syntax.
     internal static UrlResult? Validate(string url, UrlCommandLimits limits)
@@ -38,12 +62,9 @@ internal static class UrlCommandParser
             if (Utf8.GetByteCount(url) > limits.UrlBytes) return UrlResult.UrlTooLong;
             foreach (char character in url)
                 if (IsControl(character) || char.IsWhiteSpace(character) || character == '\\') return UrlResult.InvalidUrl;
-            int authorityStart = url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? 8 :
-                url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? 7 : 0;
+            int authorityStart = HttpPrefixLength(url);
             if (authorityStart == 0 || !TryDecode(url, out _)) return UrlResult.InvalidUrl;
-            ReadOnlySpan<char> authority = url.AsSpan(authorityStart);
-            int authorityEnd = authority.IndexOfAny('/', '?', '#');
-            if (authorityEnd >= 0) authority = authority[..authorityEnd];
+            ReadOnlySpan<char> authority = Authority(url.AsSpan(authorityStart));
             if (authority.IsEmpty || authority.Contains('@') ||
                 !Uri.TryCreate(url, UriKind.Absolute, out Uri? address) || address.Host.Length == 0)
                 return UrlResult.InvalidUrl;
@@ -56,13 +77,51 @@ internal static class UrlCommandParser
     {
         commands = [];
         error = "invalidLink";
-        if (!value.StartsWith("meowchan://", StringComparison.OrdinalIgnoreCase) ||
-            value.AsSpan().Contains('#') || HasControl(value)) return false;
-        int query = value.IndexOf('?');
-        if (query < 0 || !TryAction(value.AsSpan(11, query - 11), out UrlAction action)) return false;
+        if (SchemeOf(value) is not { } scheme || HasControl(value)) return false;
+        ReadOnlySpan<char> target = value.AsSpan(scheme.Length + 1);
+        bool slashes = target.StartsWith("//", StringComparison.Ordinal);
+        if (slashes) target = target[2..];
+
+        // A dotted host distinguishes the direct meowchan:// form from the reserved action names.
+        if (scheme == LegacyScheme)
+        {
+            if (!slashes) return false;
+            if (!Authority(target).Contains('.'))
+                return TryParseEncodedLink(target, limits, out commands, out error);
+        }
+
+        int prefix = HttpPrefixLength(target);
+        if (!slashes && prefix == 0) return false;
+        // An empty port would turn e.g. file:///tmp into an HTTPS address with host "file".
+        if (Authority(target[prefix..]).EndsWith(":", StringComparison.Ordinal)) return false;
+        if (target.Length > limits.UrlBytes)
+        {
+            error = "urlTooLong";
+            return false;
+        }
+        // The entire suffix is one URL. Preserve its escapes, query separators and fragment verbatim.
+        string address = prefix == 0 ? string.Concat("https://", target) : target.ToString();
+        if (Validate(address, limits) is { } problem)
+        {
+            if (problem == UrlResult.UrlTooLong) error = "urlTooLong";
+            return false;
+        }
+        commands = [new(scheme == AddScheme ? UrlAction.Add : UrlAction.Open, address, FromScheme: true)];
+        error = null;
+        return true;
+    }
+
+    private static bool TryParseEncodedLink(ReadOnlySpan<char> target, UrlCommandLimits limits,
+        out UrlCommand[] commands, out string? error)
+    {
+        commands = [];
+        error = "invalidLink";
+        if (target.Contains('#')) return false;
+        int query = target.IndexOf('?');
+        if (query < 0 || !TryAction(target[..query], out UrlAction action)) return false;
 
         var parsed = new List<UrlCommand>();
-        ReadOnlySpan<char> parameters = value.AsSpan(query + 1);
+        ReadOnlySpan<char> parameters = target[(query + 1)..];
         foreach (Range range in parameters.Split('&'))
         {
             ReadOnlySpan<char> parameter = parameters[range];

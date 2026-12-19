@@ -17,7 +17,7 @@ spec.loader.exec_module(package)
 
 def payload(root, runtime='linux-x64'):
     root.mkdir(parents=True)
-    for relative in (*package.LEGAL_FILES, 'Assets/meowchan.png'):
+    for relative in (*package.LEGAL_FILES, 'Assets/meowchan.png', 'Assets/meowchan-dark.png'):
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b'retained ' + relative.encode('utf-8'))
@@ -121,7 +121,7 @@ class DesktopPackageTests(unittest.TestCase):
                         package.validate(root, runtime)
 
     def test_every_required_legal_file_and_retained_icon_must_be_nonempty(self):
-        for relative in (*package.LEGAL_FILES, 'Assets/meowchan.png'):
+        for relative in (*package.LEGAL_FILES, 'Assets/meowchan.png', 'Assets/meowchan-dark.png'):
             with self.subTest(relative=relative), tempfile.TemporaryDirectory() as temporary:
                 root = payload(Path(temporary) / 'publish')
                 path = root / relative
@@ -266,6 +266,7 @@ class DesktopPackageTests(unittest.TestCase):
                          {f'docs/{name}' for name in package.LEGAL_DOCS})
         self.assertTrue(set(package.LEGAL_FILES).issubset(published))
         self.assertIn('Assets/meowchan.png', published)
+        self.assertIn('Assets/meowchan-dark.png', published)
         self.assertFalse({'README.md', 'CHANGELOG.md'} & published)
         self.assertFalse(any(name.split('/')[0].casefold() in package.FORBIDDEN_REPOSITORY_ROOTS for name in published))
 
