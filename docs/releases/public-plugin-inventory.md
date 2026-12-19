@@ -1,6 +1,6 @@
 # Public desktop plugin inventory
 
-The MeowChan 1.2.0 build uses an explicit allowlist for the public desktop package.
+The MeowChan 1.2.1 build uses an explicit allowlist for the public desktop package.
 The package contains exactly the 22 bundle identities below, their generated
 manifests and assemblies, and 16 editable source files.
 The official post-search bundles provide Danbooru and AIBooru (Danbooru), e621 and e926,

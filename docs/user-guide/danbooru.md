@@ -1,18 +1,18 @@
 # Booru in MeowChan und Danbooru-Suche in 1.1.1
 
-## Erste Schritte in MeowChan 1.2.0
+## Erste Schritte in MeowChan 1.2.1
 
 ### Bestehendes Profil übernehmen
 
 1. Beende 1.1.3 und alle anderen Programme, die in das Profil schreiben.
    Sichere das Profil und seine Medienordner separat, insbesondere Medien
    außerhalb des Profilordners. Einen Downgrade-Pfad gibt es nicht: 1.1.3 kann
-   ein Profil, das 1.2.0 verwendet hat, nicht weiterverwenden. Starte 1.2.0 mit
+   ein Profil, das 1.2.1 verwendet hat, nicht weiterverwenden. Starte 1.2.1 mit
    dem bisherigen Profil.
 2. Beim ersten Upgrade prüft MeowChan eine Sicherung des alten Profils, bevor
    es eine getrennte Arbeitskopie öffnet. Heißt dein bisheriger Profilordner
    `MeinProfil`, liegt die Sicherung unter `MeinProfil.1.2.0/before-upgrade`
-   und die aktive 1.2.0-Kopie unter `MeinProfil.1.2.0/profile`. Der Ordner
+   und die aktive 1.2.1-Kopie unter `MeinProfil.1.2.0/profile`. Der Ordner
    `MeinProfil.1.2.0` liegt neben `MeinProfil`. **Lösche den alten
    1.1.3-Profilordner nicht.** Heruntergeladene Medien bleiben am ursprünglichen
    Speicherort, auch in Downloadordnern innerhalb des alten Profils.
@@ -36,7 +36,7 @@
    **Einstellungen → Quellen / Konten** den API-Schlüssel und die numerische
    Benutzer-ID (nicht-geheime Kontofelder wie Benutzername und Benutzer-ID
    erscheinen im Klartext). Gib das Konto für Suche und Einzelposts frei.
-   **Suchbeobachtungen für Gelbooru.com bleiben in 1.2.0 gesperrt:** Weder
+   **Suchbeobachtungen für Gelbooru.com bleiben in 1.2.1 gesperrt:** Weder
    Zugangsdaten noch eine Kontofreigabe schalten sie frei. Bei AIBooru und
    Derpibooru ist das Konto optional. [Konten je Quelle](../Help.md#booru-accounts)
 4. **Post-Link oder ID → Post abrufen** zeigt die Metadaten und verfügbare Vorschauen.
@@ -77,10 +77,10 @@ passenden Booru-Originals gemäß den aktuellen Inhaltsregeln anzeigen.
 
 ### Zu 1.1.3 zurückkehren
 
-**Kein Downgrade.** 1.2.0 kann sein Profil nicht für 1.1.3 zurückwandeln, und
-1.1.3 kann ein von 1.2.0 verwendetes Profil nicht öffnen. Zurück geht es nur zum
+**Kein Downgrade.** 1.2.1 kann sein Profil nicht für 1.1.3 zurückwandeln, und
+1.1.3 kann ein von 1.2.1 verwendetes Profil nicht öffnen. Zurück geht es nur zum
 Stand vor dem Upgrade, also mit deiner eigenen Sicherung oder der folgenden
-Wiederherstellung. Änderungen aus 1.2.0 werden nicht übernommen.
+Wiederherstellung. Änderungen aus 1.2.1 werden nicht übernommen.
 
 1. Falls der Dialog geschlossen ist, öffne im Appmenü **Profil → Zu MeowChan
    1.1.3 zurückkehren…**. Wähle **Kopie wiederherstellen…** und einen
@@ -88,16 +88,16 @@ Wiederherstellung. Änderungen aus 1.2.0 werden nicht übernommen.
    der verwalteten Medienordner. MeowChan legt einen frischen Ordner an und
    zeigt dir dessen Pfad. Das wiederhergestellte Profil entspricht dem im
    Dialog angezeigten Sicherungszeitpunkt.
-2. Beende 1.2.0. Starte die Programmdatei von 1.1.3 mit
+2. Beende 1.2.1. Starte die Programmdatei von 1.1.3 mit
    `--profile "<wiederhergestellter-ordner>"` und setze den angezeigten Pfad ein.
-   Spätere Änderungen aus 1.2.0 bleiben in der getrennten Arbeitskopie unter
+   Spätere Änderungen aus 1.2.1 bleiben in der getrennten Arbeitskopie unter
    `MeinProfil.1.2.0/profile`.
 
-Eine manuelle Sicherung aus 1.2.0 kann bereits Beiträge aus mehreren
+Eine manuelle Sicherung aus 1.2.1 kann bereits Beiträge aus mehreren
 Booru-Quellen enthalten. Der Katalog verwendet dann Schema 2. Öffne diese
-Kopie mit 1.2.0. Für die Rückkehr zu 1.1.3 verwende die unter **Vor dem
+Kopie mit 1.2.1. Für die Rückkehr zu 1.1.3 verwende die unter **Vor dem
 Upgrade** aufgeführte Sicherung. Wiederhergestellte Booru-Suchtabs im
-1.2.0-Format werden in 1.2.0 wieder sichtbar.
+1.2.0-Format werden in 1.2.1 wieder sichtbar.
 
 ## Danbooru in der 1.1-Linie
 

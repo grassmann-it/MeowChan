@@ -29,8 +29,8 @@ public sealed class ProfileStartupDialogTests
     }
 
     [Theory]
-    [InlineData(false, "en", "Migrating to MeowChan 1.2.0…", "Migrating your profile to MeowChan 1.2.0. Downloaded media stays in place…")]
-    [InlineData(false, "de", "Migration auf MeowChan 1.2.0…", "Profil wird auf MeowChan 1.2.0 migriert. Heruntergeladene Medien bleiben unverändert…")]
+    [InlineData(false, "en", "Migrating to MeowChan 1.2.1…", "Migrating your profile to MeowChan 1.2.1. Downloaded media stays in place…")]
+    [InlineData(false, "de", "Migration auf MeowChan 1.2.1…", "Profil wird auf MeowChan 1.2.1 migriert. Heruntergeladene Medien bleiben unverändert…")]
     [InlineData(true, "en", "Creating a profile backup…", "Creating the scheduled profile backup. Downloaded media stays in place…")]
     [InlineData(true, "de", "Profilsicherung wird erstellt…", "Die vorgemerkte Profilsicherung wird erstellt. Heruntergeladene Medien bleiben unverändert…")]
     public void StartupCopyShowsLocalizedTitleAndStatusForItsWork(bool alreadyMigrated, string language, string title, string status) =>

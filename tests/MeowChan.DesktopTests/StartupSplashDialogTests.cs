@@ -42,7 +42,7 @@ public sealed class StartupSplashDialogTests : IDisposable
             List<string> opened = [];
             ProfileCopyWindow window = new("MeowChan", modal: false,
                 openLink: url => { opened.Add(url); return Task.CompletedTask; },
-                random: new Random(42), today: new DateOnly(2026, 12, 8), version: "1.2.0",
+                random: new Random(42), today: new DateOnly(2026, 12, 8), version: "1.2.1",
                 mascotMode: Config.MascotModeBuiltin);
             try
             {
@@ -69,7 +69,7 @@ public sealed class StartupSplashDialogTests : IDisposable
                 Assert.Equal(1, AutomationProperties.GetHeadingLevel(wordmark));
 
                 TextBlock version = SidePanelDesignTests.ById<TextBlock>(window, "SplashVersion");
-                Assert.Equal(Texts.T("shell.version", "1.2.0"), version.Text);
+                Assert.Equal(Texts.T("shell.version", "1.2.1"), version.Text);
 
                 TextBlock tagline = SidePanelDesignTests.ById<TextBlock>(window, "SplashTagline");
                 Assert.True(tagline.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(tagline.Text));
@@ -87,8 +87,8 @@ public sealed class StartupSplashDialogTests : IDisposable
                 await BooruTestSupport.WaitAsync(() => highlights.IsEffectivelyVisible, "bundled release highlights to appear");
                 TextBlock[] highlightTexts = highlights.Children.Cast<TextBlock>().ToArray();
                 Assert.Equal(5, highlightTexts.Length);
-                Assert.Equal("New in 1.2.0", highlightTexts[0].Text);
-                string?[] changelogTitles = AboutReleaseNotes.ReadBundled("1.2.0")!
+                Assert.Equal("New in 1.2.1", highlightTexts[0].Text);
+                string?[] changelogTitles = AboutReleaseNotes.ReadBundled("1.2.1")!
                     .SelectMany(section => section.Entries).Select(entry => entry.Title).ToArray();
                 string[] titles = highlightTexts.Skip(1).Select(text =>
                 {
@@ -96,7 +96,7 @@ public sealed class StartupSplashDialogTests : IDisposable
                     return text.Text![2..];
                 }).ToArray();
                 Assert.Equal(
-                    ["Downloads dock and mini reader", "Booru sources and search watchers", "Offline photo similarity", "Fewer checks of unchanged media"],
+                    ["Browser links for threads and boards", "Automatic AppImage plugin repair", "Steady video previews", "Mila as the app icon"],
                     titles);
                 Assert.Equal(titles, changelogTitles.Where(title => title != null && titles.Contains(title)));
 
@@ -221,7 +221,7 @@ public sealed class StartupSplashDialogTests : IDisposable
             Bitmap mila = ThemeLogo.BuiltInBitmapFor(ThemeVariant.Dark);
             Assert.NotSame(simba, mila);
             ProfileCopyWindow window = new("MeowChan", modal: false, openLink: null,
-                random: new Random(7), today: new DateOnly(2026, 6, 15), version: "1.2.0",
+                random: new Random(7), today: new DateOnly(2026, 6, 15), version: "1.2.1",
                 mascotMode: Config.MascotModeBuiltin);
             try
             {
@@ -390,7 +390,7 @@ public sealed class StartupSplashDialogTests : IDisposable
             const int randomSeed = 11;
             string taglineId = StartupSplashPresentation.PickTagline(TaglineCatalog.Available(), today, new Random(randomSeed))!.Id;
             ProfileCopyWindow window = new("MeowChan", modal: false, openLink: null,
-                random: new Random(randomSeed), today: today, version: "1.2.0", mascotMode: Config.MascotModeBuiltin);
+                random: new Random(randomSeed), today: today, version: "1.2.1", mascotMode: Config.MascotModeBuiltin);
             try
             {
                 window.Show();
@@ -415,7 +415,7 @@ public sealed class StartupSplashDialogTests : IDisposable
                         Assert.False(string.IsNullOrWhiteSpace(value), $"{code}: {key}");
                         Assert.NotEqual(key, value);
                         if (key == "startup.splash.whatsNew")
-                            Assert.Contains("1.2.0", Texts.T(key, "1.2.0"));
+                            Assert.Contains("1.2.1", Texts.T(key, "1.2.1"));
                         else
                             Assert.DoesNotContain("{0}", value);
                         if (code != "en")
@@ -423,7 +423,7 @@ public sealed class StartupSplashDialogTests : IDisposable
                     }
 
                     Assert.Equal(Texts.T("profile.state.checking"), status.Text);
-                    Assert.Equal(Texts.T("shell.version", "1.2.0"), version.Text);
+                    Assert.Equal(Texts.T("shell.version", "1.2.1"), version.Text);
                     Assert.Equal(Texts.T("startup.splash.support"), support.Content);
                     Assert.Equal(Texts.T("about.donate"), support.Content);
                     Assert.Equal(Texts.T("startup.splash.reportBug"), reportBug.Content);
@@ -434,7 +434,7 @@ public sealed class StartupSplashDialogTests : IDisposable
                     Assert.True(tagline.TextLayout.Height <= tagline.Bounds.Height + 1);
                     Assert.DoesNotContain(tagline.TextLayout.TextLines, line => line.HasCollapsed);
                     Assert.Equal(
-                        [Texts.T("startup.splash.whatsNew", "1.2.0"), .. StartupSplashCatalog.Highlights.Select(entry => "• " + Texts.T(entry.Key))],
+                        [Texts.T("startup.splash.whatsNew", "1.2.1"), .. StartupSplashCatalog.Highlights.Select(entry => "• " + Texts.T(entry.Key))],
                         highlights.Children.Cast<TextBlock>().Select(text => text.Text));
                 }
 

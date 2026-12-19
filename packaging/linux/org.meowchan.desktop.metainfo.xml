@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.meowchan.desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Artistic-2.0</project_license>
+  <name>MeowChan</name>
+  <summary>Follow imageboard threads and Booru searches</summary>
+  <summary xml:lang="de">Imageboard-Threads und Booru-Suchen verfolgen</summary>
+  <summary xml:lang="cs">Sledujte vlákna na obrázkových fórech a vyhledávání na Booru</summary>
+  <summary xml:lang="es">Sigue hilos en foros de imágenes y búsquedas en Booru</summary>
+  <summary xml:lang="fr">Suivez les discussions des forums d’images et les recherches Booru</summary>
+  <summary xml:lang="it">Segui discussioni su imageboard e ricerche Booru</summary>
+  <summary xml:lang="ja">画像掲示板のスレッドと Booru の検索結果をチェック</summary>
+  <summary xml:lang="ko">이미지 게시판 스레드와 Booru 검색 결과 추적</summary>
+  <summary xml:lang="pl">Śledź wątki na forach obrazkowych i wyszukiwania Booru</summary>
+  <summary xml:lang="pt_BR">Acompanhe tópicos em fóruns de imagens e buscas no Booru</summary>
+  <summary xml:lang="ru">Следите за тредами на имиджбордах и результатами поиска Booru</summary>
+  <summary xml:lang="zh_CN">关注图片讨论板的主题和 Booru 搜索结果</summary>
+  <description>
+    <p>Save posts, photos and videos from the boards and threads you follow. Read conversations offline, search your archive and organize your media with tags.</p>
+    <p xml:lang="de">Speichere Beiträge, Fotos und Videos aus deinen Boards und Threads. Lies Diskussionen offline, durchsuche dein Archiv und ordne deine Medien mit Tags.</p>
+    <p xml:lang="cs">Ukládejte příspěvky, fotky a videa ze sledovaných nástěnek a vláken. Čtěte diskuse offline, prohledávejte archiv a třiďte média pomocí štítků.</p>
+    <p xml:lang="es">Guarda publicaciones, fotos y vídeos de los tablones e hilos que sigues. Lee conversaciones sin conexión, busca en tu archivo y organiza tus archivos multimedia con etiquetas.</p>
+    <p xml:lang="fr">Enregistrez les messages, photos et vidéos des forums et fils que vous suivez. Lisez les échanges hors ligne, explorez vos archives et classez vos médias avec des étiquettes.</p>
+    <p xml:lang="it">Salva messaggi, foto e video delle bacheche e delle discussioni che segui. Leggi le conversazioni offline, cerca nel tuo archivio e organizza i contenuti con i tag.</p>
+    <p xml:lang="ja">フォロー中の掲示板やスレッドから投稿、写真、動画を保存できます。オフラインでの閲覧、アーカイブの検索、タグによるメディアの整理に対応しています。</p>
+    <p xml:lang="ko">관심 있는 게시판과 스레드의 글, 사진, 동영상을 저장하세요. 오프라인으로 대화를 읽고 보관함을 검색하고 태그로 미디어를 정리할 수 있습니다.</p>
+    <p xml:lang="pl">Zapisuj wpisy, zdjęcia i filmy z obserwowanych tablic i wątków. Czytaj rozmowy offline, przeszukuj archiwum i porządkuj multimedia za pomocą tagów.</p>
+    <p xml:lang="pt_BR">Salve publicações, fotos e vídeos dos fóruns e tópicos que acompanha. Leia conversas offline, pesquise no seu acervo e organize as mídias com etiquetas.</p>
+    <p xml:lang="ru">Сохраняйте сообщения, фотографии и видео из интересующих вас разделов и тредов. Читайте обсуждения без интернета, ищите материалы в архиве и упорядочивайте их с помощью тегов.</p>
+    <p xml:lang="zh_CN">保存所关注的讨论板和主题中的帖子、照片和视频。离线阅读讨论，搜索存档，用标签整理媒体文件。</p>
+  </description>
+  <launchable type="desktop-id">MeowChan.desktop</launchable>
+  <url type="homepage">https://github.com/grassmann-it/MeowChan</url>
+  <url type="bugtracker">https://github.com/grassmann-it/MeowChan/issues</url>
+  <categories>
+    <category>Network</category>
+  </categories>
+  <releases>
+    <release version="1.2.1" date="2026-12-19">
+      <url>https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.1</url>
+    </release>
+  </releases>
+</component>

@@ -119,6 +119,7 @@ public sealed class AboutReleaseNotesTests
         Assert.Equal("Unpaired ** and ` markers stay literal.", SpanText(legacy.Summary));
 
         IReadOnlyList<AboutReleaseNoteSection>? bundled = AboutReleaseNotes.ReadBundled(Config.CurrentInstalledVersion());
+        Assert.Equal("1.2.1", Config.CurrentInstalledVersion());
         Assert.NotNull(bundled);
         Assert.Equal(["Highlights", "Added", "Improved", "Fixed", "Platforms"], bundled.Select(item => item.Heading));
         var entries = bundled.SelectMany(item => item.Entries).ToArray();
@@ -131,8 +132,8 @@ public sealed class AboutReleaseNotesTests
         Assert.DoesNotContain("\n  ", bundledText, StringComparison.Ordinal);
         Assert.Contains(spans, span => span.Style == AboutReleaseNoteStyle.Bold);
         Assert.Contains(spans, span => span.Style == AboutReleaseNoteStyle.Code);
-        Assert.Contains(spans, span => span.Text == "1.2.0 release notes" && span.Link?.AbsoluteUri ==
-            "https://github.com/grassmann-it/MeowChan/blob/v1.2.0/docs/releases/v1.2.0.md");
+        Assert.Contains(spans, span => span.Text == "1.2.1 release notes" && span.Link?.AbsoluteUri ==
+            "https://github.com/grassmann-it/MeowChan/blob/v1.2.1/docs/releases/v1.2.1.md");
     }
 
     [Fact]

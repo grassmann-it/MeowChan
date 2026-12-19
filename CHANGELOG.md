@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.2.1 – 2026-12-19
+
+### Highlights
+
+- **Browser links for threads and boards**
+  Replace `https://` with `meow-open://` to open a link or `meow-add://` to send
+  it to **Downloads**. Links go to the running instance of the selected profile.
+- **Automatic AppImage plugin repair**
+  On first launch, MeowChan recognizes the same bundled plugins at a new mount
+  path and clears the recurring repair prompt.
+- **Steady video previews**
+  Hover over the timeline during a slideshow without the controls jumping or
+  the preview flickering. The pause indicator appears over the preview.
+- **Mila as the app icon**
+  Window and tray icons follow your theme and mascot where supported.
+
+### Added
+
+- Open a link with `meowchan://example.org/path`. You can disable each default
+  scheme separately. On Linux and Windows, add your own schemes for opening
+  links or adding downloads.
+
+### Improved
+
+- 34 performance improvements reduce repeated work when opening Media, browsing
+  the Archive and Reader, switching Booru tabs, updating Downloads and saving
+  settings, as well as while idle.
+- Booru shows saved originals in the sidebar and large tiles. GIFs keep playing
+  and resizing tiles no longer reloads the grid.
+
+### Fixed
+
+- The mini reader remembers its divider position. On Windows, video stays
+  visible when you move the Posts panel.
+- Notifications appear once, repeated banner actions work reliably and links
+  into Settings take you to the right field.
+
+### Platforms
+
+- After updating on Linux or Windows, save your choices under **Settings →
+  Session and window → Links from the browser** and click **Register** once.
+  Older KDE launchers may still show Simba.
+- On macOS, the Dock keeps Mila and only the three built-in schemes are
+  available. Browser links still need native testing on Windows and macOS.
+  See the [1.2.1 release notes](docs/releases/v1.2.1.md).
+
 ## 1.2.0
 
 ### Highlights
