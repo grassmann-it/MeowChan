@@ -328,6 +328,8 @@ public sealed class MediaPanelClickAndPositionTests
             Texts.SetLanguage("en");
             window.Close();
             page.EndLifetime();
+            // The background sound check opens the video independently of the panel player.
+            await page.AudioScanTask.WaitAsync(BooruComponentDispatcher.Cancellation);
         }
     });
 
