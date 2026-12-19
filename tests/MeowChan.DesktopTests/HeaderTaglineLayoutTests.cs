@@ -726,6 +726,9 @@ public sealed class HeaderTaglineLayoutTests
                     foreach (double width in WindowWidths)
                     {
                         BooruReviewTestPlatform.Resize(window, width);
+                        // Rendering the first visible tagline can start a history write.
+                        // Its completion copies the saved config over our in-memory fixed ID.
+                        await session.FlushPreferencesAsync();
                         Assert.InRange(window.Bounds.Width, width - 1 / scale, width + 1 / scale);
                         foreach (string id in ids)
                         {
@@ -733,6 +736,7 @@ public sealed class HeaderTaglineLayoutTests
                             var entry = Assert.IsType<string>(Texts.Own(key));
                             session.Config.HeaderTaglineFixedId = id;
                             apply();
+                            Assert.Equal(id, session.Config.HeaderTaglineFixedId);
                             window.UpdateLayout();
                             string context = $"{language}/{key} at {width} DIP, {scale}×";
                             double fullWidth = measurer.Measure(lead + " — " + entry, subtitle, scale).Width;

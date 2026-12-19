@@ -508,6 +508,9 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     internal Action? PictureActivated { get; init; }
     internal bool ContainVideoFrame { get; init; }
     internal bool ForceSoftwareVideo { get; init; }
+    // A software stage is clipped by Avalonia even on Windows. During redocking its
+    // new bounds can arrive before the effective viewport catches up.
+    private bool UsesNativeSurface => !ForceSoftwareVideo && ReaderInlineVideoRules.NativeSurface;
     internal bool StageTransportOverlay
     {
         get => _transportHost.Classes.Contains("dock-stage-transport");
@@ -521,7 +524,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
         if (!_trackViewport) return true;
         Rect bounds = new(_area.Bounds.Size);
         return _viewport is { } viewport && viewport.Intersects(bounds)
-            && (!ReaderInlineVideoRules.NativeSurface || viewport.Contains(bounds));
+            && (!UsesNativeSurface || viewport.Contains(bounds));
     }
 
     private bool CanPlayHere() => _localPreviewExposed && VideoPlaybackHost.CanPlay(_area) && InViewport()
@@ -794,7 +797,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     /// <summary>The page applies the viewport rule (scrolled out pauses; on a native surface, partly out releases).</summary>
     internal void ApplyViewport(bool intersects, bool fullyVisible)
     {
-        ReaderInlineVideoRules.ViewportAction action = ReaderInlineVideoRules.OnViewport(intersects, fullyVisible, ReaderInlineVideoRules.NativeSurface);
+        ReaderInlineVideoRules.ViewportAction action = ReaderInlineVideoRules.OnViewport(intersects, fullyVisible, UsesNativeSurface);
         if (action == ReaderInlineVideoRules.ViewportAction.Keep) return;
         if (_activation != null)
         {

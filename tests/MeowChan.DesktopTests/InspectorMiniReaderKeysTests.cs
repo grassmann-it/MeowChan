@@ -835,8 +835,17 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         }
         width.Width = new GridLength(880);
         await UntilAsync(downloads, () => recent.SplitMode && window.InspectorSplitMediaCount == 3, "separate media at reading width");
-        await UntilAsync(downloads, () => media.Shown != null && !media.IsShowingStalePicture, "the current split picture");
-        Point picture = MediaPointer(window, media.Picture);
+        // The current bitmap can precede the compositor frame for the wider split.
+        Point? hit = null;
+        await UntilAsync(downloads, () =>
+        {
+            if (media.Shown == null || media.IsShowingStalePicture) return false;
+            ContextGestures.CommitRender(window);
+            Rect visible = PopupContentAssertions.VisibleBounds(media.Picture, window);
+            return media.Shown != null && !media.IsShowingStalePicture && visible.Width > 0 && visible.Height > 0
+                && (hit = FindMediaPointer(window, media.Picture, visible)).HasValue;
+        }, "the current split picture to receive the context click");
+        Point picture = hit!.Value;
         window.MouseDown(picture, MouseButton.Right);
         window.MouseUp(picture, MouseButton.Right);
         ContextGestures.Settle(window);
@@ -898,12 +907,18 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Dispatcher.UIThread.RunJobs();
         Rect visible = PopupContentAssertions.VisibleBounds(target, window);
         Assert.True(visible.Width > 0 && visible.Height > 0, $"Media target has no visible hit area: {target.Bounds}.");
+        return FindMediaPointer(window, target, visible)
+            ?? throw new Xunit.Sdk.XunitException($"Media target {target.GetType().Name} has no hit in the visible area {visible}.");
+    }
+
+    private static Point? FindMediaPointer(MainWindow window, Control target, Rect visible)
+    {
         // A stage control can cover the center of the visible area without covering the whole tile.
         Point[] candidates = [visible.Center, new(visible.X + visible.Width / 4, visible.Center.Y),
             new(visible.Right - visible.Width / 4, visible.Center.Y), new(visible.Center.X, visible.Y + visible.Height / 4)];
         foreach (Point point in candidates)
             if (window.InputHitTest(point) is Visual hit && hit.GetSelfAndVisualAncestors().Contains(target)) return point;
-        throw new Xunit.Sdk.XunitException($"Media target {target.GetType().Name} has no hit in the visible area {visible}.");
+        return null;
     }
 
     private static Task UntilAsync(DownloadWindowFixture downloads, Func<bool> condition, string what, int milliseconds = 5000) =>
@@ -3129,6 +3144,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             ReaderInlineVideoSlot slot = window.InspectorSplitVideo;
             if (video)
             {
+                Assert.True(slot.ForceSoftwareVideo);
                 await slot.PlayAsync();
                 await UntilAsync(downloads, () => slot.Player is { IsPlaybackRequested: true, CanSeekNow: true }, "playing on the Posts stage");
                 player = Assert.IsType<GalleryVideoPlayer>(slot.Player);
@@ -3144,6 +3160,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             if (player != null)
             {
                 Assert.Same(slot, window.InspectorSplitVideo);
+                Assert.Same(player, slot.Player);
+                // A partially clipped software frame must also retain playback on Windows.
+                slot.ApplyViewport(intersects: true, fullyVisible: false);
                 Assert.Same(player, slot.Player);
                 Assert.True(player.IsPlaybackRequested);
                 Assert.True(player.PositionMs >= 3000);
