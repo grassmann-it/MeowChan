@@ -3129,6 +3129,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             ReaderInlineVideoSlot slot = window.InspectorSplitVideo;
             if (video)
             {
+                Assert.True(slot.ForceSoftwareVideo);
                 await slot.PlayAsync();
                 await UntilAsync(downloads, () => slot.Player is { IsPlaybackRequested: true, CanSeekNow: true }, "playing on the Posts stage");
                 player = Assert.IsType<GalleryVideoPlayer>(slot.Player);
@@ -3144,6 +3145,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             if (player != null)
             {
                 Assert.Same(slot, window.InspectorSplitVideo);
+                Assert.Same(player, slot.Player);
+                // A partially clipped software frame must also retain playback on Windows.
+                slot.ApplyViewport(intersects: true, fullyVisible: false);
                 Assert.Same(player, slot.Player);
                 Assert.True(player.IsPlaybackRequested);
                 Assert.True(player.PositionMs >= 3000);
