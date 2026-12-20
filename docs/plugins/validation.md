@@ -2,7 +2,7 @@
 
 A successful compile, a valid description, a parsed fixture, a live metadata
 response and a durable acquisition are different results. Record the candidate,
-platform, input and actual path exercised. Do not label one as proof of another.
+platform, input and actual path exercised.
 This guide documents the current 1.0 source tree, not an already published package
 or completed native release matrix.
 

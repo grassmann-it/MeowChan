@@ -2118,7 +2118,7 @@ public sealed class HelpDocumentationTests
         Assert.Contains("missing, invalid, expired or shorter values keep the minimum", text, StringComparison.Ordinal);
         Assert.Contains("also saturates at the technical maximum representable date; this does not remove the configured cap", text, StringComparison.Ordinal);
         Assert.Contains("Lowering the setting can shorten an existing in-memory provider pause when the host next checks it", text, StringComparison.Ordinal);
-        Assert.Contains("it does not promise an immediate watcher check", text, StringComparison.Ordinal);
+        Assert.Contains("The change does not trigger an immediate watcher check.", text, StringComparison.Ordinal);
         Assert.Contains("neither resumes a paused watcher nor automatically replays a failed search or post lookup", text, StringComparison.Ordinal);
         Assert.Contains("A 429 ends the current metadata job without retry", text, StringComparison.Ordinal);
         Assert.Contains("Later eligible work uses a new job and still obeys pacing and pause state", text, StringComparison.Ordinal);
@@ -2153,8 +2153,8 @@ public sealed class HelpDocumentationTests
         Assert.Contains("fehlende, ungültige, abgelaufene oder kürzere Angaben behalten die Mindestwartezeit", text, StringComparison.Ordinal);
         Assert.Contains("Zusätzlich sättigt die Kalenderrechnung am technisch maximal darstellbaren Datum; das hebt den eingestellten Deckel nicht auf", text, StringComparison.Ordinal);
         Assert.Contains("Ein Absenken der Einstellung kann eine bestehende Providerpause im Arbeitsspeicher beim nächsten Prüfen durch den Host verkürzen", text, StringComparison.Ordinal);
-        Assert.Contains("es verspricht keine sofortige Beobachtungsprüfung", text, StringComparison.Ordinal);
-        Assert.Contains("weder eine pausierte Suchbeobachtung fort noch wiederholt es automatisch eine fehlgeschlagene Suche oder einen Postabruf", text, StringComparison.Ordinal);
+        Assert.Contains("Die Änderung löst keine sofortige Beobachtungsprüfung aus.", text, StringComparison.Ordinal);
+        Assert.Contains("weder eine pausierte Suchbeobachtung fort noch wiederholt sie automatisch eine fehlgeschlagene Suche oder einen Postabruf", text, StringComparison.Ordinal);
         Assert.Contains("Ein 429 beendet den aktuellen Metadatenjob ohne Wiederholung", text, StringComparison.Ordinal);
         Assert.Contains("Später zulässige Arbeit verwendet einen neuen Job und beachtet weiterhin Pacing und Pausenzustand", text, StringComparison.Ordinal);
         Assert.Contains("die gesendete Query wird dabei nicht geändert und kein Ratingfilter ergänzt", text, StringComparison.Ordinal);

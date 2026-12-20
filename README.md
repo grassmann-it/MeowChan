@@ -116,7 +116,7 @@ Before opening a 1.1.x profile in 1.2.1, close MeowChan and any other writers. B
   <sub><a href="Assets/screenshots/1.2.0/README.md"><strong>More 1.2.0 screenshots →</strong></a> · <a href="Assets/screenshots/1.2.0/README.md#promo-screenshots">24 full-res promo captures</a> · <a href="Assets/screenshots/1.2.0/README.md#release-screenshots">Release capture notes</a></sub>
 </p>
 
-Have a suggestion or a bug to report? [Open a GitHub issue](https://github.com/grassmann-it/MeowChan/issues/new).
+[Report a bug or suggest a feature](https://github.com/grassmann-it/MeowChan/issues/new).
 
 ## Quick start
 
@@ -148,7 +148,7 @@ Moving from GChan? [Import your watches and saved files](docs/Help.md#moving-fro
 ### Startup and background work
 
 - **Start working from the first frame.** All main pages are available as soon as the main window appears. On a warm start, Downloads shows your saved list until the live rows arrive.
-- **Less background work.** MeowChan keeps its archive index and file checks across restarts, staggers the first checks of restored watches and limits background reads (64 MiB/min by default for each of the two read budgets); responsiveness is confirmed in dogfood use. [Performance details](docs/releases/v1.2.0.md#performance)
+- **Less background work.** MeowChan keeps its archive index and file checks across restarts, staggers the first checks of restored watches and limits background reads (64 MiB/min by default for each of the two read budgets). [Performance details](docs/releases/v1.2.0.md#performance)
 
 ### And more
 
@@ -206,13 +206,9 @@ To use the downloader in your own .NET application, build the library package lo
 
 ## Feedback and support
 
-Found a bug? [Open an issue](https://github.com/grassmann-it/MeowChan/issues/new) with your MeowChan version, operating system, package and the steps that reproduce it.
+[Open an issue](https://github.com/grassmann-it/MeowChan/issues/new) with your MeowChan version, operating system, package and the steps that reproduce it.
 
 You can support development through the About window or [via PayPal](https://www.paypal.com/donate/?hosted_button_id=YZEZM64SX7GVN).
-
-## Use and sources
-
-When downloading, storing or sharing content, respect the source’s access rules and the permissions for that content.
 
 ## License
 

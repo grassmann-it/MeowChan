@@ -1,10 +1,8 @@
 # Interop-Formate — nativer Transfer und geplante Fremdprofile
 
-**Status:** unveröffentlichter Arbeitsstand. Diese Seite beschreibt den verbindlichen
-Zielvertrag und grenzt ihn von heute vorhandenen Bausteinen ab. Der native Archivdialog
+**Status:** unveröffentlichter Arbeitsstand. Der native Archivdialog
 kann den öffentlichen `chan-v4`-Pfad inzwischen prüfen, einen einzelnen Thread als Neu-
-oder Merge-Plan anzeigen und nach ausdrücklicher Bestätigung anwenden. Das ist noch
-keine Laufzeit-, Plattform- oder Releaseabnahme: private Kategorien, Mehrthread-Apply,
+oder Merge-Plan anzeigen und nach ausdrücklicher Bestätigung anwenden. Private Kategorien, Mehrthread-Apply,
 Konfliktentscheidungen und vollständige Recovery-UX bleiben bis zu ihrer eigenen
 Abnahme gesperrt. Davon unberührt bleiben die bestehenden, getrennten HTML- und
 Favoriten-Originalexporte. Insbesondere existiert aktuell **kein produktiver
@@ -31,8 +29,7 @@ MeowChan trennt drei Dinge:
 
 ### ZIP-Aufbau
 
-Ein natives Paket trägt im Manifest das Format `meowchan-transfer`. Der Container ist
-ein bewusst einfach gehaltener ZIP-Aufbau:
+Ein natives Paket trägt im Manifest das Format `meowchan-transfer`. Die Dateien liegen so im ZIP.
 
 ```text
 manifest.json
@@ -159,7 +156,7 @@ vollständiger Paketprüfung ein internes Stage-Objekt. `private.json` darf niem
 aufgrund seines Vorhandenseins übernommen werden: Ohne owner-issued, generation- und
 paketgebundene Consent-Entscheidung bleibt der private Anteil gesperrt; ein öffentlicher
 Teilimport ist keine stillschweigende Teilübernahme. Cleanup-Fehler bleiben als
-retained/unbekannt sichtbar, statt Erfolg oder garantierte Löschung zu behaupten.
+retained/unbekannt sichtbar.
 
 ## 2. Identität und Merge
 
@@ -213,8 +210,6 @@ Beispiel:
 3. MeowChan soll auf dem Zielrechner Posts 1–30 vereinen und die exklusiven Inhalte
    beider Seiten behalten.
 
-Wichtig ist dabei:
-
 - Der lokale 404-/Terminalzustand bleibt autoritativ. Ein eingehendes Paket mit
   `active` belebt die Quelle nicht wieder auf und aktiviert keine Downloads.
 - Lokaler Titel, erste Beobachtung, letzte Capturezeit und Sortiervertrag werden nicht
@@ -265,7 +260,7 @@ kategorieweise ausdrücklich gewählt werden:
 - Postlesezeichen mit Notizen.
 
 Die Aufnahme erzeugt `private.json` mit Schema `meowchan-private-v1` und Manifestversion 2.
-Nicht gewählte Kategorien werden nicht gelesen und nicht als leere Auswahl behauptet.
+Nicht gewählte Kategorien werden nicht gelesen.
 
 Zusätzliche Regeln:
 
