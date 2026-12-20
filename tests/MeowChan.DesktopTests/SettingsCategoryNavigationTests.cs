@@ -28,32 +28,27 @@ public sealed class SettingsCategoryNavigationTests
         ("settings.shortcuts", "ShortcutsEditor")
     ];
 
-    [Fact]
-    public void ClickingCategoriesReclickingActiveAndScrollingKeepSelectionSyncedWithDisplayedPage() =>
+    [Theory]
+    [InlineData("shortcuts", "interface")]
+    [InlineData("reading-media", "downloads")]
+    [InlineData("downloads", "worker-budgets")]
+    [InlineData("worker-budgets", "updates", "notifications")]
+    [InlineData("notifications", "behavior", "workviews")]
+    [InlineData("workviews", "shortcuts")]
+    public void ClickingCategoriesReclickingActiveAndScrollingKeepSelectionSyncedWithDisplayedPage(params string[] transitions) =>
         InWindow((editor, window) =>
         {
             AssertSynced(editor, "settings.interface");
 
-            foreach (string id in new[]
+            // Cover every adjacent transition, mounting only the pages under test.
+            string[] categories = transitions.Select(page => "settings." + page).ToArray();
+            foreach (string id in categories)
             {
-                "settings.shortcuts",
-                "settings.interface",
-                "settings.reading-media",
-                "settings.downloads",
-                "settings.worker-budgets",
-                "settings.updates",
-                "settings.notifications",
-                "settings.behavior",
-                "settings.workviews",
-                "settings.shortcuts",
-                "settings.interface"
-            })
-            {
-                ToggleButton target = CategoryButton(editor, id);
-                ContextGestures.Click(target);
-                Settle(window);
+                ContextGestures.Click(CategoryButton(editor, id));
                 AssertSynced(editor, id);
             }
+
+            if (categories[^1] != "settings.interface") return;
 
             // Re-clicking the already-active category must never transiently uncheck it.
             ToggleButton active = CategoryButton(editor, "settings.interface");
@@ -65,10 +60,13 @@ public sealed class SettingsCategoryNavigationTests
             AssertSynced(editor, "settings.interface");
 
             // Scrolling within the active category keeps the left navigation pinned to that category.
-            foreach (Expander group in SettingsEditor.SettingsControls(editor.FindControl<Control>("SettingsInterfacePage")!).OfType<Expander>())
-                group.IsExpanded = true;
-            Settle(window);
             ScrollViewer scroll = editor.FindControl<ScrollViewer>("SettingsScrollViewer")!;
+            foreach (Expander group in SettingsEditor.SettingsControls(editor.FindControl<Control>("SettingsInterfacePage")!).OfType<Expander>())
+            {
+                if (scroll.Extent.Height > scroll.Viewport.Height) break;
+                group.IsExpanded = true;
+                Settle(window);
+            }
             double maximum = Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height);
             Assert.True(maximum > 0, "Expected SettingsInterfacePage to be scrollable at 1920x1040.");
             scroll.Offset = new Vector(0, Math.Min(maximum, 600));
