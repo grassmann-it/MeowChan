@@ -71,10 +71,10 @@ internal static class DiagnosticEvidenceChecks
         {
             var catalogs = new[] { "en", "de", "es", "fr", "ru" }.ToDictionary(code => code, ReadCatalog);
             Require(catalogs["en"]["diagnostics.observed.http403"] ==
-                "The server refused this request (HTTP 403); this alone does not prove a ban or login problem.",
+                "The server refused this request (HTTP 403).",
                 "Canonical HTTP403 must describe refusal, not establish a ban/login cause.");
             Require(catalogs["en"]["diagnostics.observed.media404"] ==
-                "This media file was not found (HTTP 404); this does not establish the thread state.",
+                "This media file was not found (HTTP 404).",
                 "Canonical media404 must not establish thread state.");
             Texts.SetLanguage("en");
             page.Refresh(view, true);

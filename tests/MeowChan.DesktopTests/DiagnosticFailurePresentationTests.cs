@@ -40,7 +40,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         foreach (DiagnosticOperation operation in new[] { DiagnosticOperation.Thread, DiagnosticOperation.Board, DiagnosticOperation.Media })
         {
             string details = DiagnosticFailurePresentation.Format(failure, operation);
-            Assert.Contains("The server refused this request (HTTP 403); this alone does not prove a ban or login problem.", details);
+            Assert.Contains("The server refused this request (HTTP 403).", details);
             Assert.Contains("Http · HTTP 403" + Environment.NewLine + failure.Message, details);
             Assert.Contains(Texts.T("diagnostics.observed.code", "source-refused"), details);
             Assert.Contains(DiagnosticFailurePresentation.Operation(operation), details);
@@ -131,7 +131,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
             Assert.DoesNotContain(Texts.T("diagnostics.observed.media404"), check.Details);
         }
         Assert.Contains(Texts.T("diagnostics.observed.media404"), entries[1].Details);
-        Assert.Contains("does not establish the thread state", entries[1].Details);
+        Assert.Contains("This media file was not found (HTTP 404).", entries[1].Details);
         Assert.Contains(Texts.T("diagnostics.observed.mediaItem") + ": media-id", entries[1].Details);
         Assert.All(entries, item => Assert.DoesNotContain(Texts.T("work.sourceEnded"), item.Details));
         Assert.All(entries, item => Assert.Null(item.DownloadTargetPath));
