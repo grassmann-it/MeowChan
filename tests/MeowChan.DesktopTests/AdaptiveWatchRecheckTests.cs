@@ -201,13 +201,13 @@ public sealed class AdaptiveWatchRecheckTests
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using var profile = new TempDirectory();
         using SettingsEditor editor = new(new Config { DownloadPath = profile.Path, WorkspaceMode = "Advanced" }) { IsAvailable = true };
-        Window window = new() { Width = 660, Height = 700, Content = editor };
+        Window window = new() { Width = 600, Height = 700, Content = editor };
         try
         {
             window.Show();
             editor.SelectCategory("settings.downloads");
             editor.FindControl<Expander>("SettingsDownloadsMoreGroup")!.IsExpanded = true;
-            BooruReviewTestPlatform.Resize(window, 660);
+            BooruReviewTestPlatform.Resize(window, 600);
             ToggleSwitch enabled = Find<ToggleSwitch>(editor, "AdaptiveRecheckEnabledInput");
             Assert.True(enabled.IsEffectivelyVisible && enabled.IsEnabled);
             NumericUpDown[] inputs = new[] { "Start", "Minimum", "Maximum" }
@@ -225,7 +225,7 @@ public sealed class AdaptiveWatchRecheckTests
             Assert.All(inputs, input => Assert.False(input.IsEffectivelyVisible));
             Assert.False(fallback.IsEffectivelyVisible);
             enabled.IsChecked = true;
-            BooruReviewTestPlatform.Resize(window, 660);
+            BooruReviewTestPlatform.Resize(window, 600);
             Assert.True(editor.AdaptiveRecheckEnabled);
             Assert.True(fallback.IsEffectivelyVisible);
             CheckRows(narrow: true);
@@ -257,7 +257,7 @@ public sealed class AdaptiveWatchRecheckTests
                     {
                         Assert.True(field.Bounds.Left >= label.Bounds.Right,
                             $"{input.Name} field {field.Bounds} overlaps its label {label.Bounds}.");
-                        Assert.InRange(field.Bounds.Width, 339, 341);
+                        Assert.Equal(SettingsRowFactory.ControlColumnWidth, field.Bounds.Width);
                     }
                 });
             }

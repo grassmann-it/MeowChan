@@ -241,8 +241,9 @@ public sealed class GlobalChromeStyleQuickWinTests
         Window window = CreateWindow(dark, 420, 280, new StackPanel { Children = { active, disabled } });
         try
         {
-            if (highContrast) ApplyHighContrast(window);
             window.Show();
+            // The runtime applies the system contrast class when the top level attaches.
+            if (highContrast) ApplyHighContrast(window);
             Settle(window);
 
             Color text = ResourceColor(window, "Workspace.Text");

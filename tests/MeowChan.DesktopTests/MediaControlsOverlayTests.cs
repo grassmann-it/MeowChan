@@ -582,12 +582,15 @@ public sealed class MediaControlsOverlayTests
             ResourceId threadId = new("4chan", "an", "5176115");
             string downloads = Path.Combine(profile.Path, "downloads");
             string directory = ArchiveCleanupFixtures.DirectoryFor(downloads, threadId);
+            byte[] henry = PngBytes(216, 288);
             await ArchiveCleanupFixtures.AssetsAsync(directory,
-                new ArchiveCleanupFixtures.Asset("1796943740279614", "original", "Henry.jpg", "1796943740279614.jpg", PngBytes(216, 288)));
+                new ArchiveCleanupFixtures.Asset("1796943740279614", "original", "Henry.jpg", "1796943740279614.jpg", henry));
             List<CapturedPost> posts =
             [
                 new("5180506", 0, PostFieldPresence.All, Html: "Henry turned 13 today!",
-                    Attachments: [new(0, "1796943740279614", Url: "https://offline.invalid/Henry.jpg", OriginalFileName: "Henry.jpg") { Width = 2160, Height = 2880 }])
+                    Attachments: [new(0, "1796943740279614", Url: "https://offline.invalid/Henry.jpg", OriginalFileName: "Henry.jpg",
+                        PlannedPath: Path.Combine(directory, "Henry.jpg"), ExpectedSize: henry.Length,
+                        ExpectedMd5: Convert.ToBase64String(System.Security.Cryptography.MD5.HashData(henry))) { Width = 2160, Height = 2880 }])
             ];
             await using (MeowChan.Archive.ArchiveCatalog archive = await MeowChan.Archive.ArchiveCatalog.OpenAsync(profile.Path, lease))
             {
@@ -722,6 +725,7 @@ public sealed class MediaControlsOverlayTests
                 window.Show();
                 window.PlatformImpl!.Activated?.Invoke();
                 editor.SelectCategory("settings.reading-media");
+                editor.FindControl<Expander>("SettingsReadingMediaGroup")!.IsExpanded = true;
                 ContextGestures.Settle(window);
 
                 Expander longPosts = editor.FindControl<Expander>("ReaderLongPostsSettings")!;
@@ -748,7 +752,7 @@ public sealed class MediaControlsOverlayTests
                         .First(panel => panel.Classes.Contains(SettingsRowFactory.LabelClass));
                     Point labelPos = label.TranslatePoint(default, row)!.Value;
                     Point inputPos = input.TranslatePoint(default, row)!.Value;
-                    Assert.True(labelPos.X < inputPos.X, $"{input.Name} must sit right of its label.");
+                    Assert.True(labelPos.X < inputPos.X, $"{input.Name} at {inputPos} must sit right of label {labelPos} in {row.Bounds}.");
                 }
 
                 Assert.Equal(Config.MediaControlsOverlay, editor.SelectedMediaControls?.Value);
