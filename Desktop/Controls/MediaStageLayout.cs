@@ -158,15 +158,20 @@ internal sealed class MediaStageLayout : Panel
                 if (auto) _tagDockFit = fits;
                 bool expanded = manualOpen || auto && (fits || dock.EditorHost.IsKeyboardFocusWithin);
                 dock.SetExpanded(expanded);
+                double taggingHeight = Math.Max(prefs.InlineHeight, 2 * WorkspaceMetrics.InputHeight + WorkspaceMetrics.Space16
+                    + prefs.SuggestionRows * QuickTagSurface.SuggestionRowHeight);
                 if (shown)
                 {
                     header = dock.MeasureHeader(size.Width);
-                    double maxDock = manualOpen || !fits
+                    double maxDock = !fits || manualOpen && !TagDockPriority
                         ? Math.Max(header, detailLimit - sectionHeaders)
                         : Math.Max(header, header + autoDockRoom);
-                    dockHeight = expanded
-                        ? Math.Min(maxDock, Math.Max(header + prefs.InlineHeight, dock.MeasureExpanded(size.Width)))
-                        : header;
+                    // Tagging has a scrollable editor. Budget for its field, heading and configured rows
+                    // independently of the current medium's suggestion count or pending metadata.
+                    double editorHeight = TagDockPriority
+                        ? taggingHeight
+                        : Math.Max(prefs.InlineHeight, dock.MeasureExpanded(size.Width) - header);
+                    dockHeight = expanded ? Math.Min(maxDock, header + editorHeight) : header;
                     dock.Measure(new Size(size.Width, dockHeight));
                 }
                 NotifyTagDockPlan(wasExpanded, expanded, expanded && shown ? Math.Max(0, dockHeight - header) : 0);
@@ -176,6 +181,13 @@ internal sealed class MediaStageLayout : Panel
                 sections.Measure(sectionSlot);
                 double sectionHeight = Math.Min(sectionSlot.Height, sections.MeasureSideContent(size.Width));
                 double picture = Math.Max(0, free - dockHeight - sectionHeight);
+                if (TagDockPriority && shown && writable && (auto && fits || choice.HasValue && CanOpenTagDock))
+                {
+                    // Keep the picture and its actions still when the disclosure changes. The sections
+                    // get the released space first, including automatically expanded Post and Facts.
+                    double pictureFloor = fits ? naturalPicture : stageMinimum;
+                    picture = Math.Min(picture, Math.Max(pictureFloor, free - header - sectionHeaders - forcedSectionBodies - taggingHeight));
+                }
                 _verticalBounds = (new Rect(0, 0, size.Width, picture), new Rect(0, picture, size.Width, band),
                     new Rect(0, picture + band, size.Width, sectionHeight),
                     new Rect(0, Math.Max(0, size.Height - dockHeight), size.Width, dockHeight));

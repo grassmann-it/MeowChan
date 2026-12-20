@@ -148,7 +148,7 @@ internal sealed class MediaTagDock : Panel
 
     internal void Localize()
     {
-        string title = Texts.T("media.tagDock.title");
+        string title = Texts.T(_headerAboveEditor ? "media.tags.edit" : "media.tagDock.title");
         _keys.Text = ShortcutsHint?.Invoke();
         _keys.IsVisible = SeparateAssignments && Expanded;
         _caption.Text = !SeparateAssignments && _tags is { Count: > 0 } names ? title + " · " + names.Count.ToString("N0", Texts.Culture) : title;

@@ -55,6 +55,47 @@ public sealed class MediaTagDockTests
             Assert.False(stage.CanOpenTagDock);
         });
 
+    [Theory]
+    [InlineData(1.5, null)]
+    [InlineData(0.7, true)]
+    public void TaggingKeepsItsCaptionAndStageAcrossCollapseAndSuggestionChanges(double aspect, bool? initialChoice) =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Border picture = new();
+            MediaStageBar bar = new("Tagging");
+            MediaInfoSections sections = new();
+            sections.Restore(true, MediaInfoSectionKind.None, automatic: true);
+            MediaTagDock dock = new(headerAboveEditor: true) { SeparateAssignments = true };
+            Border content = new() { Height = 48 };
+            dock.EditorHost.Children.Add(content);
+            bool? choice = initialChoice;
+            MediaStageLayout stage = new(picture, bar, sections)
+            {
+                TagDockPriority = true, PictureAspect = () => aspect, Obscured = false
+            };
+            stage.AttachTagDock(dock, () => new(), () => choice, () => true, _ => { });
+            Size size = new(360, 760);
+            dock.Present([], null, true);
+            ReaderMediaSidebarLayoutTests.Layout(stage, size);
+            Assert.True(dock.Expanded);
+            Rect initial = picture.Bounds;
+            content.Height = 326;
+            dock.Present(["first", "second"], null, true);
+            ReaderMediaSidebarLayoutTests.Layout(stage, size);
+            Assert.Equal(initial, picture.Bounds);
+            choice = false;
+            ReaderMediaSidebarLayoutTests.Layout(stage, size);
+            Assert.False(dock.Expanded);
+            Assert.Equal(initial, picture.Bounds);
+            Assert.Equal(MeowChan.Desktop.Localization.Texts.T("media.tags.edit"),
+                Assert.IsType<TextBlock>(dock.Header.Content).Text);
+            choice = true;
+            ReaderMediaSidebarLayoutTests.Layout(stage, size);
+            Assert.True(dock.Expanded);
+            Assert.Equal(initial, picture.Bounds);
+        });
+
     [Fact]
     public void DisclosureTogglesTwiceAndTheHeaderStaysBelowTheEditor() =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
