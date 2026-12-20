@@ -3272,6 +3272,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         // The text box owns caret movement. The same key on a non-editing control steps the stage.
         QuickTagPopover editor = QuickTagPopover.Current!;
         await UntilAsync(downloads, () => editor.Surface?.Input.IsKeyboardFocusWithin == true, "the focused tag field");
+        await editor.MetadataTask;
+        GalleryDecisionRow previousRating = Assert.IsType<GalleryDecisionRow>(editor.DecisionRow);
+        Assert.True(previousRating.View.Available);
+        GalleryEntry previous = Assert.IsType<GalleryEntry>(media.PreviewSelection);
+        FavoriteAssetKey previousKey = FavoriteAssetKey.From(previous.Key.Thread, previous.Asset);
+        int? originalRating = window.SessionHost.GetMediaRating(previousKey);
         Press(window, Key.Right);
         Assert.Same(editor, QuickTagPopover.Current);
         Assert.Equal(index, media.PreviewIndex);
@@ -3287,6 +3293,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Same(stageRate, resumed.Anchor);
         GalleryEntry next = Assert.IsType<GalleryEntry>(media.SelectedItem);
         Assert.Equal(next.Asset.OriginalFileName ?? Path.GetFileName(next.Asset.Path), resumed.Surface!.TargetLabel);
+        // A late event from the retired editor must not write to either file.
+        FavoriteAssetKey nextKey = FavoriteAssetKey.From(next.Key.Thread, next.Asset);
+        Assert.NotEqual(previousKey, nextKey);
+        int? nextRating = window.SessionHost.GetMediaRating(nextKey);
+        previousRating.RequestRating(Enumerable.Range(1, 5).First(value => value != originalRating && value != nextRating));
+        await editor.DecisionWrite;
+        Assert.Equal(originalRating, window.SessionHost.GetMediaRating(previousKey));
+        Assert.Equal(nextRating, window.SessionHost.GetMediaRating(nextKey));
         Press(window, Key.Escape);
         await UntilAsync(downloads, () => QuickTagPopover.Current == null, "the dismissed replacement flyout");
 

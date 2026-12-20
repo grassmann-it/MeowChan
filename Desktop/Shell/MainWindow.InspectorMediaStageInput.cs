@@ -111,10 +111,22 @@ public partial class MainWindow
     {
         bool fromStage = InspectorMediaStage is { IsEffectivelyVisible: true } stage
             && (ReferenceEquals(anchor, stage) || InspectorMediaStageHost.IsVisualAncestorOf(anchor));
-        bool Current() => current() && CanPresentInspectorMedia(entry)
-            && _inspectorMediaStamp is { } stamp && CanActivateInspectorThread(stamp) && MediaFileActions.IsPresent(entry)
-            && _session.AllowsLocalMediaThread(entry.Key.Thread)
-            && (!fromStage || InspectorMediaStage is { IsLocalPictureExposed: true, IsShowingStalePicture: false });
+        if (_inspectorMediaStamp is not { } stamp || !CanActivateInspectorThread(stamp) || !current()) return;
+
+        bool Current()
+        {
+            if (_inspectorMediaStamp != stamp || !CanPresentInspectorMedia(entry)
+                || !MediaFileActions.IsPresent(entry) || !_session.AllowsLocalMediaThread(entry.Key.Thread)) return false;
+            if (fromStage && InspectorMediaStage is not { IsLocalPictureExposed: true, IsShowingStalePicture: false }) return false;
+            if (!fromStage || !_sessionRowsApplying) return current() && CanActivateInspectorThread(stamp);
+
+            // A rating republishes the session. While rows reconcile, SelectedThreads() is empty
+            // for new commands. Keep only the existing editor on the same visible selection.
+            return !WorkspaceCommandBusy && !_selectionCommandRunning && InspectorMediaStageHost.IsEffectivelyVisible
+                && ReferenceEquals(entry, _inspectorStagedEntry) && ReferenceEquals(entry, InspectorMediaGrid.PreviewSelection)
+                && DownloadList(false).SelectedItems is [ThreadRow row] && row.WatchId == stamp.Watch && row.Snapshot.Id == stamp.Thread
+                && _threadRows.TryGetValue(stamp.Watch, out var live) && ReferenceEquals(row, live);
+        }
         void Step(int delta)
         {
             if (!Current()) return;
