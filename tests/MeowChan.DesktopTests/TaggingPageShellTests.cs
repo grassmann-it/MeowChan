@@ -54,11 +54,13 @@ public sealed class TaggingPageShellTests
             """u8.ToArray());
         Assert.True(parsed.Success, string.Join(", ", parsed.Diagnostics));
         PersonalDesignOverrides larger = new(TypePersonalScale: 1.25, ShapeScale: 1.5);
-        double beforeHeaderHeight = header.MinHeight;
+        var before = theme.CurrentTokens(ThemeTokenTheme.Light)!;
         Apply(parsed.Document, larger, SystemDesignSignals.None);
         Check(ThemeVariant.Light);
         Assert.Equal(default, bar.CornerRadius);
-        Assert.True(header.MinHeight > beforeHeaderHeight);
+        var after = theme.CurrentTokens(ThemeTokenTheme.Light)!;
+        Assert.True(after.Typography.Small.LineHeightDip > before.Typography.Small.LineHeightDip);
+        Assert.Equal(after.Layout.TableHeaderHeight(after.Typography), header.MinHeight);
 
         Apply(parsed.Document, larger, new(HighContrast: true));
         Check(ThemeVariant.Light);
@@ -307,10 +309,7 @@ public sealed class TaggingPageShellTests
 
         Point starCenter = thirdStar.TranslatePoint(new Rect(thirdStar.Bounds.Size).Center, window)!.Value;
         window.MouseMove(starCenter);
-        window.UpdateLayout();
-        starCenter = thirdStar.TranslatePoint(new Rect(thirdStar.Bounds.Size).Center, window)!.Value;
-        window.MouseDown(starCenter, MouseButton.Left);
-        window.MouseUp(starCenter, MouseButton.Left);
+        await ContextGestures.TraceCenterClickAsync(window, thirdStar, MouseButton.Left);
         await WaitAsync(window, () => session.GetMediaRating(key) == 3 && thirdStar.IsChecked == true, "rating from the sidebar star");
 
         Assert.True(Find<ListBoxItem>(window, "TaggingListEntry1").Focus());
@@ -374,7 +373,7 @@ public sealed class TaggingPageShellTests
             await WaitAsync(window, () => session.GetTagQueue()!.Items.Single(item => item.Key == queueKey).State == TagQueueState.Done,
                 "the queued picture marked done");
             Assert.Contains(session.GetPublishedPrivateTagSnapshot().Snapshot!.TagsOf(subject), tag => tag.Name.Display == "orange_circle");
-        }, includeSecondImage: true);
+        }, includeSecondImage: true, pictureFocus: true);
 
     [Fact]
     public void TheGalleryTaggingLayersKeepTextAndChipNavigationAwayFromTheReaderAndMetadata() =>
@@ -520,7 +519,7 @@ public sealed class TaggingPageShellTests
                 Assert.Null(QuickTagPopover.Current);
                 Assert.All(session.GetTagQueue()!.Items, item => Assert.Equal(TagQueueState.Open, item.State));
             }
-        }, includeSecondImage: true);
+        }, includeSecondImage: true, pictureFocus: true);
 
     [Fact]
     public void TheQueuePopoverKeepsItsDigitsAndLettersAndReturnsTheThreadShortcutToTheRow() =>
@@ -1271,7 +1270,8 @@ public sealed class TaggingPageShellTests
 
     private static void WithTaggingPage(bool panelEnabled, Func<MainWindow, DesktopSessionHost, FavoriteAssetKey, Task> test,
         Func<string>? waitingFor = null, int minimumPageWidth = Config.MediaPanelMinimumPageWidthDefault,
-        bool includeSecondImage = false, TagQueueState? extraDecidedState = null, byte[]? secondImage = null, bool includeControlImage = false) =>
+        bool includeSecondImage = false, TagQueueState? extraDecidedState = null, byte[]? secondImage = null, bool includeControlImage = false,
+        bool pictureFocus = false) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -1286,6 +1286,10 @@ public sealed class TaggingPageShellTests
                 {
                     DownloadPath = Path.Combine(profile.Path, "downloads"), FirstRunSetupVersion = 1, DownloadsPaused = true,
                     WorkspaceMode = "Advanced", Language = "en", TaggingPageView = "List", TaggingPagePanel = panelEnabled,
+                    // With a visible strip the current tile receives entry focus. These cases exercise picture keys.
+                    GalleryLayout = pictureFocus
+                        ? new GalleryLayoutPreferences(GalleryLayoutChoice.Default, new GalleryLayoutChoice(Filmstrip: false))
+                        : GalleryLayoutPreferences.Default,
                     ShortcutBindings = new ShortcutBindingsSection().Set("media.queue.open", [ShortcutGesture.Parse("Alt+Q")]),
                     MediaSidebarFacts = false, MediaSidebarAutoHide = false, MediaPanelMinimumPageWidth = minimumPageWidth
                 }.SaveConfig(profile.Path);
