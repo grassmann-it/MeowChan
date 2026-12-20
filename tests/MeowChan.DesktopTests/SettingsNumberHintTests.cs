@@ -68,7 +68,7 @@ public sealed class SettingsNumberHintTests(ITestOutputHelper output)
                         if (input.Name == "RecheckTimerInput")
                         {
                             Assert.Contains(Texts.T("settings.booruList.default", defaults[input.Name]), hint);
-                            Assert.Contains(Texts.T("settings.reader.range", input.Minimum, input.Maximum), hint);
+                            Assert.Contains(Texts.T("settings.reader.range", Texts.Number(input.Minimum), Texts.Number(input.Maximum)), hint);
                         }
                         // Preview width follows the two configured Booru widths, inside the control's hard bounds.
                         bool preview = input.Name == "BooruListPreviewWidthInput";
@@ -76,8 +76,10 @@ public sealed class SettingsNumberHintTests(ITestOutputHelper output)
                             input.Name == "BooruTabMaxWidthInput" ? 147m :
                             preview ? defaults["BooruListMinimumWidthInput"] : input.Minimum,
                             preview ? defaults["BooruListMaximumWidthInput"] : input.Maximum];
-                        var numbers = Regex.Matches(hint, @"-?[0-9]+").Select(m => m.Value).ToList();
-                        if (hint.Contains('{') || expected.Any(value => !numbers.Remove(value.ToString("G29", Texts.Culture)))
+                        // Group separators are locale-specific, including narrow non-breaking spaces.
+                        string separator = Regex.Escape(Texts.Culture.NumberFormat.NumberGroupSeparator);
+                        var numbers = Regex.Matches(hint, $@"-?[0-9]+(?:{separator}[0-9]{{3}})*").Select(m => m.Value).ToList();
+                        if (hint.Contains('{') || expected.Any(value => !numbers.Remove(Texts.Number(value)) && !numbers.Remove(value.ToString("G29", Texts.Culture)))
                             || language == "en" && !hint.Contains("default", StringComparison.OrdinalIgnoreCase))
                             failures.Add($"{language} {input.Name} [{string.Join(", ", expected)}] {hint}");
                     }

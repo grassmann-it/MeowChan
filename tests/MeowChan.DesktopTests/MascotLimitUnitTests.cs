@@ -33,7 +33,10 @@ public sealed class MascotLimitUnitTests
                 string pixels = language is "ja" or "ko" or "zh-Hans" ? Texts.T("settings.unitPixels") : "px";
                 Assert.Contains(pixels, hint);
                 foreach (string placeholder in new[] { "{0}", "{1}", "{2}" }) Assert.Contains(placeholder, hint);
-                Assert.Equal(Texts.T("settings.unitPixels") + ". " + Texts.T("budgets.mascotSourceEdgePxHint", 1024, 128, 4096),
+                string range = Texts.T("settings.booruList.default", Texts.Number(1024) + " px") + " · "
+                    + Texts.T("settings.reader.range", "128 px", Texts.Number(4096) + " px");
+                Assert.Equal(Texts.T("settings.unitPixels") + ". " + Texts.T("budgets.mascotSourceEdgePxHint", 1024, 128, 4096)
+                    + Environment.NewLine + range,
                     AutomationProperties.GetHelpText(input));
             }
         }

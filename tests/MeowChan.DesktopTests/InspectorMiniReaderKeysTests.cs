@@ -1239,7 +1239,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             ContextGestures.Settle(window);
             Assert.InRange(bar.Bounds.Width, 239, 241);
             // The position keeps its full text for accessibility at narrow widths.
-            Assert.Equal("1234 / 1234", bar.Position.Text);
+            Assert.Equal(Texts.Number(1234) + " / " + Texts.Number(1234), bar.Position.Text);
             AssertStageBarLayout(bar);
             Assert.True(more.Focus());
             Press(window, Key.Enter);
