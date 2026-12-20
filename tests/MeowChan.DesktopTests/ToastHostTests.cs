@@ -28,26 +28,16 @@ public sealed class ToastHostTests
     [InlineData(800)]
     [InlineData(1280)]
     [InlineData(1920)]
-    public void ShellAnchorsEachPositionWithAndWithoutTheRightInspector(int width) => BooruComponentDispatcher.Run(async () =>
+    public void ShellAnchorsEachPositionWithAndWithoutTheRightInspector(int width) => DownloadWindowFixture.Run(downloads =>
     {
-        using IDisposable platform = BooruReviewTestPlatform.Enter();
-        using TempDirectory temp = new();
-        new Config
-        {
-            DownloadPath = Path.Combine(temp.Path, "media"), FirstRunSetupVersion = 1,
-            AutomaticUpdateChecks = false, WorkspaceMode = "Advanced", ThreadPreviewPlacement = ThreadPreviewPlacement.Right
-        }.SaveConfig(temp.Path);
-        await using DesktopSessionHost session = new(temp.Path, []);
-        await using MainWindow window = new(session)
-        {
-            Width = width, Height = 900, Classes = { MotionPolicy.OffClass },
-            ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
-        };
-        window.Show();
-        window.PlatformImpl!.Activated?.Invoke();
-        await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+        MainWindow window = downloads.Window;
+        Config config = window.SessionHost.Config;
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
         BooruReviewTestPlatform.Resize(window, width);
         Assert.Equal(width, window.ClientSize.Width);
+        // Downloads suppresses its details pane for an empty list.
+        downloads.ShowThreads([DownloadWindowFixture.Thread(1)]);
+        downloads.Select(1);
         window.CloseAllNotifications();
 
         ToastHost host = window.FindControl<ToastHost>("WorkspaceToasts")!;
@@ -56,7 +46,7 @@ public sealed class ToastHostTests
         Control header = window.FindControl<Border>("DownloadsListHeader")!;
         Control close = window.FindControl<Button>("InspectorCloseButton")!;
         var toggle = window.FindControl<Button>("DetailsToggleButton")!;
-        session.Config.ApplicationToastLevel = ToastLevel.All;
+        config.ApplicationToastLevel = ToastLevel.All;
         var publish = typeof(MainWindow).GetMethod("ShowNotification", BindingFlags.Instance | BindingFlags.NonPublic)!;
         publish.Invoke(window, ["Appearance", "Review this information before continuing.", NotificationType.Information, null, "fixture.toast"]);
         Settle(window);
@@ -68,12 +58,14 @@ public sealed class ToastHostTests
             Assert.Equal(panelOpen, inspector.IsEffectivelyVisible);
             foreach (ToastPosition position in Enum.GetValues<ToastPosition>())
             {
-                session.Config.ToastPosition = position;
-                host.Configure(session.Config);
+                config.ToastPosition = position;
+                host.Configure(config);
                 Settle(window);
                 NotificationCard card = Assert.Single(host.GetVisualDescendants().OfType<NotificationCard>());
                 Assert.Equal(1d, card.Opacity);
-                Rect bounds = InWindow(card);
+                // The stack is positioned against shell obstructions. Its ScrollViewer reserves a scrollbar gutter.
+                Rect bounds = InWindow(host.Children[0]);
+                Assert.True(bounds.Contains(InWindow(card)));
                 Assert.InRange(bounds.Width, Config.ToastMinimumWidthDefault - 1, Config.ToastMaximumWidthDefault + 1);
                 Rect overlay = InWindow(host);
                 double right = panelOpen ? InWindow(inspector).Left : overlay.Right;
@@ -94,6 +86,8 @@ public sealed class ToastHostTests
         window.InvalidateArrange();
         Settle(window);
         Assert.Equal(discoveries, window.ToastChromeDiscoveries);
+
+        return Task.CompletedTask;
 
         Rect InWindow(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
         static void Near(double expected, double actual) => Assert.InRange(actual, expected - 1, expected + 1);
