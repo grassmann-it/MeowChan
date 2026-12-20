@@ -248,8 +248,12 @@ public partial class MainWindow
     private void SetDownloadsDockPlacement(ThreadPreviewPlacement placement)
     {
         _downloadsDockDrag?.Cancel();
+        bool moveOpenInspector = !IsDownloadsWatcherTab && DownloadsDetailsVisible;
         _config.ThreadPreviewPlacement = placement;
         if (placement == ThreadPreviewPlacement.Auto) _downloadsAutoOnSide = null;
+        // A drop or a placement command explicitly opens the destination, even when
+        // moving from an automatically opened side to a previously closed bottom dock.
+        if (moveOpenInspector) ChooseDownloadsInspector(open: true);
         UpdateWorkspaceLayout();
     }
 

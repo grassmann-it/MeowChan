@@ -127,7 +127,12 @@ public sealed class DownloadsDetailsDockTests
         using DockLayoutCycleProbe cycles = new();
         MainWindow window = fixture.Window;
         window.SessionHost.Config.ThreadPreviewPlacement = ThreadPreviewPlacement.Auto;
-        Open(fixture, 1920, 900);
+        // Open the narrow session explicitly before crossing into the independent wide choice.
+        Open(fixture, 1380, 900);
+        Assert.True(fixture.Find<Border>("WorkspaceInspector").IsEffectivelyVisible);
+        window.PlatformImpl!.Resize(new Size(1920, 900), WindowResizeReason.Application);
+        fixture.Layout();
+        fixture.Layout();
         ActionToolBar bar = fixture.Find<ActionToolBar>("WorkspaceListActions");
         Border panel = fixture.Find<Border>("WorkspaceInspector");
         Grid host = fixture.Find<Grid>("WorkspaceContentGrid");

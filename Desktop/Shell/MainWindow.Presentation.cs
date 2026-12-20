@@ -633,6 +633,8 @@ public partial class MainWindow
             return;
         }
 
+        if (InspectorEmptyState.IsVisible != (selected == null) && _workspaceInspectorWidth == null && UseWideDownloadsInspector)
+            QueueWorkspaceLayout();
         InspectorEmptyState.IsVisible = selected == null;
         if (selected == null) LocalizeInspectorEmptyState();
         InspectorSelection.IsVisible = selected != null;
@@ -901,7 +903,12 @@ public partial class MainWindow
             ColumnDefinition inspectorColumn = content.ColumnDefinitions[inspectorColumnIndex];
             inspectorColumn.MinWidth = docked ? Config.DownloadsInspectorDockWidthMinimum : 0;
             inspectorColumn.MaxWidth = docked ? ThreadPreviewRules.MaximumDockWidth(content.Bounds.Width) : double.PositiveInfinity;
-            inspectorColumn.Width = new GridLength(docked ? Math.Max(_workspaceInspectorWidth ?? ThreadPreviewRules.DefaultDockWidth(Bounds.Width), keepWidth) : 0);
+            // The empty inspector has no stage to fill. Keep the table's counters in
+            // view until a selection needs the full preview width. Respect a dragged width.
+            double preferredWidth = ThreadPreviewRules.DefaultDockWidth(Bounds.Width);
+            if (docked && !watchTab && UseWideDownloadsInspector && InspectorEmptyState.IsVisible)
+                preferredWidth = Math.Min(preferredWidth, Config.DownloadsInspectorDockWidthWide);
+            inspectorColumn.Width = new GridLength(docked ? Math.Max(_workspaceInspectorWidth ?? preferredWidth, keepWidth) : 0);
             RefreshDetailsToggleIcon();
         }
         finally { _updatingWorkspaceLayout = false; }
@@ -921,6 +928,7 @@ public partial class MainWindow
 
     private void ChooseDownloadsInspector(bool open)
     {
+        _wideDownloadsInspector?.FinishWindowResize();
         bool wide = UseWideDownloadsInspector;
         if (!wide) _workspaceInspectorVisible = open;
         bool closed = WideSidebarRule.ClosedAfterToggle(wide, _config.DownloadsInspectorClosedWide, open);
