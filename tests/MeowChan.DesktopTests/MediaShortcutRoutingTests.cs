@@ -67,7 +67,19 @@ public sealed class MediaShortcutRoutingTests
             MenuItem atTop = nested ? new MenuItem { ItemsSource = new[] { action } } : action;
             var menu = new ContextMenu { ItemsSource = new[] { atTop } };
             KeyGesture key = Assert.IsType<KeyGesture>(action.InputGesture);
-            Assert.True(CommandBindings.RouteMenuAction(menu, Press(new Border(), key.Key, key.KeyModifiers)));
+            // The real reader installs this scope on the pane, including when detached.
+            if (command == "favorites.toggle")
+            {
+                Assert.Equal(Key.F, key.Key);
+                Assert.Equal(KeyModifiers.None, key.KeyModifiers);
+                using var gallery = EffectiveShortcutBindings.EnterKeyContext("gallery");
+                Assert.False(CommandBindings.RouteMenuAction(menu, Press(new Border(), key.Key, key.KeyModifiers)));
+                Assert.Equal(0, calls);
+            }
+            using var reader = EffectiveShortcutBindings.EnterKeyContext("reader");
+            var press = Press(new Border(), key.Key, key.KeyModifiers);
+            Assert.True(CommandBindings.RouteMenuAction(menu, press));
+            Assert.True(press.Handled);
             Assert.Equal(1, calls);
         });
     }
