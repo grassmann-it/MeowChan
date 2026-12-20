@@ -48,7 +48,6 @@ internal static partial class SmokeScenarios
     internal const string FunctionalAudio = "MEOWCHAN_REQUIRE_FUNCTIONAL_AUDIO=1";
     private const string ExternalDriver = "needs its independent native driver and exchange directory";
     private const string Provenance = "provenance-bound evidence run: needs an executed source digest and a fresh output directory";
-    private const string UiRenderMatrixUnavailable = "dedicated UI render matrix renderer is not included; use screenshot-matrix.sh --mode smoke-reuse";
 
     // The pages of the work-views smoke, in capture order (declared before All, which reads it); each has its own alternative run (work-views-<page>).
     internal static readonly string[] WorkViewPages =
@@ -205,8 +204,6 @@ internal static partial class SmokeScenarios
         Root("ui-catalog", "MEOWCHAN_UI_CATALOG_ONLY", "ui catalog: pages, page modes, overlays, popovers, flyouts, context menus and work-view tiers of the real main window over the offline showcase archive in Light/Dark x EN/DE (pages also narrow) as PNGs plus one index.html grouped by catalog areas; nothing confirmed or saved, no network; review evidence, not a rendering-fidelity or Windows/macOS claim")
             with { NightlySkip = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEOWCHAN_UI_CATALOG_OUTPUT"))
                 ? "screenshot evidence run: set MEOWCHAN_UI_CATALOG_OUTPUT to a fresh directory to run it" : null },
-        Root("ui-render-matrix", "MEOWCHAN_UI_RENDER_MATRIX_ONLY", "UI render matrix")
-            with { NightlySkip = UiRenderMatrixUnavailable },
         Root("html-export-action-layout", "MEOWCHAN_HTML_EXPORT_ACTION_LAYOUT_ONLY", "HTML export dialog action labels: actual single/collection controls, 640/480 DIP, ES/FR/RU; managed input, no Windows/macOS or language-quality acceptance"),
         Root("shortcut-issue-language", "MEOWCHAN_SHORTCUT_ISSUE_LANGUAGE_ONLY", "shortcut issue refresh: real Settings controls and retained validation in five languages; managed input, synthetic profile, no OS keyboard or language-quality acceptance"),
         Root("export-status-language", "MEOWCHAN_EXPORT_STATUS_LANGUAGE_ONLY", "export status refresh: actual single/collection export, backup, failure and cancellation in five languages; offline synthetic profile, managed input, no native Windows/macOS acceptance"),

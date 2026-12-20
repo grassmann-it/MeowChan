@@ -60,10 +60,6 @@ internal static partial class SmokeScenarios
     // by their parent's checks.
     internal static readonly IReadOnlyDictionary<string, SmokeRun> Runs = new Dictionary<string, SmokeRun>(StringComparer.Ordinal)
     {
-        ["ui-render-matrix"] = new(SmokeStage.Ready, _ => throw new InvalidOperationException(UiRenderMatrixUnavailable))
-        {
-            Precondition = () => UiRenderMatrixUnavailable
-        },
         ["startup-first-frame"] = new(SmokeStage.BeforeVisible, mainWindow => StartupFirstFrameChecks.RunAsync(mainWindow))
         {
             App = AppBuilder.Configure<StartupFirstFrameSmokeApp>,
