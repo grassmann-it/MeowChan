@@ -125,7 +125,7 @@ public partial class ArchivePage
             && ReferenceEquals(shown.Post, post))
         {
             int index = _sidebarIndex + 1, count = post.Attachments.Count;
-            bar.SetPosition(index, count, Texts.T("reader.sidebar.position", index, count), post, canPrevious, canNext);
+            bar.SetAttachmentPosition(index, count, post, canPrevious, canNext);
         }
         else bar.SetPosition(0, 0, null, canPrevious: canPrevious, canNext: canNext);
     }

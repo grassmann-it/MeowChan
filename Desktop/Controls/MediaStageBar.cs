@@ -354,6 +354,13 @@ internal sealed class MediaStageBar : Panel
         return shown;
     }
 
+    // A single attachment has no position to jump to. Arrows can still reach adjacent posts.
+    internal void SetAttachmentPosition(int index, int count, object? target, bool canPrevious, bool canNext)
+    {
+        if (count <= 1) SetPosition(0, 0, null, target, canPrevious, canNext);
+        else SetPosition(index, count, Texts.T("reader.sidebar.position", index, count), target, canPrevious, canNext);
+    }
+
     /// <summary>Shows the position and keeps its full text available to assistive technology.</summary>
     internal void SetPosition(int index, int count, string? description, object? target = null,
         bool? canPrevious = null, bool? canNext = null)

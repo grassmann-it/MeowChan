@@ -99,7 +99,7 @@ public partial class MainWindow
     private void PresentInspectorSplitPosition()
     {
         int index = InspectorSplitPosition, count = InspectorSplitMediaCount;
-        _inspectorSplitBar.SetPosition(index, count, count > 0 ? Texts.T("reader.sidebar.position", index, count) : null, InspectorSplitCurrent,
+        _inspectorSplitBar.SetAttachmentPosition(index, count, InspectorSplitCurrent,
             canPrevious: count > 0 && (index > 1 || InspectorRecentList.HasMediaPost(-1)),
             canNext: count > 0 && (index < count || InspectorRecentList.HasMediaPost(1)));
     }

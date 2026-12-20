@@ -167,6 +167,25 @@ public sealed class InlineLinkStageTests
     });
 
     [Fact]
+    public void SingleAttachmentHidesOnlyThePostCounterAndKeepsNeighbourNavigation() =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            MediaStageBar bar = new("AttachmentBar");
+            bar.BindPositionJump(bar, _ => { });
+            bar.SetAttachmentPosition(1, 1, "post A", false, true);
+            Assert.Equal(string.Empty, bar.Position.Text);
+            Assert.False(bar.Position.IsLink);
+            Assert.Null(ToolTip.GetTip(bar.Position));
+            Assert.True(bar.Next.IsEnabled);
+            Assert.False(bar.Previous.IsEnabled);
+            bar.SetAttachmentPosition(2, 3, "post B", true, true);
+            Assert.Equal("2 / 3", bar.Position.Text);
+            Assert.True(bar.Position.IsLink);
+            bar.SetPosition(1, 1, null);
+            Assert.Equal("1 / 1", bar.Position.Text);
+        });
+
+    [Fact]
     public void OriginMenusExposeOnlyReadNavigationAndCopyCommands()
     {
         static void NoAction() { }
