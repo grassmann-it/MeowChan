@@ -1281,7 +1281,9 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.True(page.IsPanelShown && page.IsPanelAtBottom);
             Assert.Same(panel, page.Panel);
             Assert.Equal(336, page.PanelDockHeight);
-            Assert.Equal(336, panel.Bounds.Height + panel.Margin.Bottom, 1);
+            double bottomInset = DesignTokenRuntime.Current(page.ActualThemeVariant).Layout.PageInset.Bottom;
+            Assert.Equal(bottomInset, panel.Margin.Bottom);
+            Assert.Equal(336, panel.Bounds.Height + bottomInset, 1);
             Assert.True(grip.IsVisible && !grip.IsEnabled && !grip.Focusable);
             Assert.DoesNotContain(panel.GetVisualDescendants().OfType<QuickTagSurface>(), control => control.IsEffectivelyVisible);
 
@@ -1306,7 +1308,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Empty(savedDock);
             Assert.Equal(MediaSidebarPlacement.Auto, page.PanelPlacement);
             Assert.Equal(336, page.PanelDockHeight);
-            Assert.Equal(336, panel.Bounds.Height + panel.Margin.Bottom, 1);
+            Assert.Equal(bottomInset, panel.Margin.Bottom);
+            Assert.Equal(336, panel.Bounds.Height + bottomInset, 1);
 
             // Widening back returns to the right side at the exact saved sizes, with reading, flyouts and panel on/off intact.
             MeasureAt(1920, 900);
