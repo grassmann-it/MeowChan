@@ -91,6 +91,26 @@ public sealed class SettingsTransferTests
         }
     }
 
+    [Theory]
+    [InlineData(960)]
+    [InlineData(1250)]
+    [InlineData(1600)]
+    public void SettingsPageWidthRoundTripsAndRejectsOutOfRangeImports(int width)
+    {
+        Config copy = new();
+        Assert.Equal(1088, copy.SettingsContentMaxWidth);
+        Config source = new() { SettingsContentMaxWidth = width };
+        copy.CopySettingsFieldsFrom(source.Clone());
+        JsonObject portable = SettingsTransfer.Export(copy);
+        Config imported = Assert.IsType<Config>(SettingsTransfer.TryImport(portable.ToJsonString()).Settings);
+        Assert.Equal(width, imported.SettingsContentMaxWidth);
+        foreach (int invalid in new[] { 959, 1601 })
+        {
+            portable[nameof(Config.SettingsContentMaxWidth)] = invalid;
+            Assert.Equal(SettingsImportError.OutOfRange, SettingsTransfer.TryImport(portable.ToJsonString()).Error);
+        }
+    }
+
     [Fact]
     public void MediaDockDesignLimitsRoundTripThroughASettingsDraftAndPortableJson()
     {

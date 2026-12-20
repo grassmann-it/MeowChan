@@ -1173,6 +1173,8 @@ public static class SettingsTransfer
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.PageHeaderTitleMinWidth) => rawValue is >= Config.PageHeaderTitleMinWidthMinimum and <= Config.PageHeaderTitleMinWidthMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.SettingsContentMaxWidth) => rawValue is >= Config.SettingsContentMaxWidthMinimum and <= Config.SettingsContentMaxWidthMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.MediaPanelAutoWidthPercent) => rawValue is >= Config.MediaPanelAutoWidthPercentMinimum and <= Config.MediaPanelAutoWidthPercentMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.MediaDockAutoHeightPercent) => rawValue is >= Config.MediaDockAutoHeightPercentMinimum and <= Config.MediaDockAutoHeightPercentMaximum
