@@ -402,7 +402,7 @@
                     </TextBox>
                     <Button x:Name="DownloadsIntakeMenuButton" AutomationProperties.AutomationId="DownloadsIntakeMenuButton"
                             Classes="bar-flat icon-square" HorizontalAlignment="Right" VerticalAlignment="Center"
-                            Height="{StaticResource Workspace.Size.ControlCompact}" MinHeight="0" Margin="0,0,4,0" />
+                            Height="{DynamicResource Workspace.Size.Input}" MinHeight="0" Margin="0,0,4,0" />
                     <Button x:Name="AddUrlButton" AutomationProperties.AutomationId="AddUrlButton" Grid.Column="1"
                             Classes="primary tip-above" Height="{DynamicResource Workspace.Size.Input}" Click="OnAddUrl" />
                     <TextBlock x:Name="AdmissionLiveStatus" Classes="visually-hidden" AutomationProperties.LiveSetting="Polite" />

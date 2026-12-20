@@ -322,6 +322,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             Assert.InRange(fixture.Window.Bounds.Width, width - 1, width + 1);
             Rect menuBounds = BoundsIn(more, input);
             Assert.True(new Rect(input.Bounds.Size).Contains(menuBounds));
+            Assert.Equal(input.Bounds.Height, menuBounds.Height, precision: 0);
             Assert.InRange(input.Bounds.Width - menuBounds.Right, 1, 8);
             Assert.InRange(Math.Abs(CenterY(more, fixture.Window) - CenterY(input, fixture.Window)), 0, 1);
             Assert.True(input.Bounds.Right <= add.Bounds.Left);
