@@ -96,10 +96,10 @@ public partial class MainWindow
         bool watchers = IsDownloadsWatcherTab;
         bool tools = !watchers && (hasRows || searchActive || _downloadSearchOpen);
         DownloadSearchButton.IsVisible = tools;
-        DownloadsColumnsButton.IsVisible = !watchers || SelectedDownloadsWatcher is not null || DownloadsDetailsVisible;
+        DownloadsColumnsButton.IsVisible = true;
         CopyListUrlsButton.IsVisible = tools;
         // The inspector's own close button remains when it is already open.
-        DetailsToggleButton.IsVisible = tools || (watchers && SelectedDownloadsWatcher is not null) || DownloadsDetailsVisible;
+        DetailsToggleButton.IsVisible = tools || watchers || DownloadsDetailsVisible;
         WorkspaceListActions.IsVisible = DownloadsColumnsButton.IsVisible || DetailsToggleButton.IsVisible;
     }
 }

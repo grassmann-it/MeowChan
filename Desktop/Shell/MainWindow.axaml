@@ -678,7 +678,7 @@
                         <DataGrid.ContextMenu><ContextMenu /></DataGrid.ContextMenu>
                     </controls:RowFocusDataGrid>
                                 </Grid>
-                        <Grid x:Name="DownloadsWatcherPanel" Grid.Row="2" ClipToBounds="True" RowDefinitions="Auto,*" IsVisible="False">
+                        <Grid x:Name="DownloadsWatcherPanel" Grid.Row="2" ClipToBounds="True" RowDefinitions="Auto,Auto,*" IsVisible="False">
                             <StackPanel x:Name="DownloadsWatcherListHeader" Margin="12,4,12,8"
                                         Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
                                 <Grid x:Name="DownloadsWatcherFilterBar" ColumnDefinitions="Auto,*"
@@ -696,9 +696,18 @@
                                     <Button x:Name="DownloadsWatcherContentRules" AutomationProperties.AutomationId="DownloadsWatcherContentRules" Classes="localized primary" Tag="booru.content.title" IsVisible="False" />
                                 </WrapPanel>
                             </StackPanel>
-                            <ListBox x:Name="DownloadsWatcherList" Grid.Row="1" SelectionMode="Single"
+                            <Grid x:Name="DownloadsWatcherColumns" Grid.Row="1" Margin="12,0" HorizontalAlignment="Left"
+                                  MinHeight="{DynamicResource Workspace.Size.TableHeader}" ClipToBounds="True" />
+                            <ListBox x:Name="DownloadsWatcherList" Grid.Row="2" SelectionMode="Single"
                                      AutomationProperties.AutomationId="DownloadsWatcherList"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.Styles>
+                                    <Style Selector="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Padding" Value="12,0" />
+                                    </Style>
+                                </ListBox.Styles>
+                            </ListBox>
                         </Grid>
                         <!-- Keep the DataGrid header band pass-through while centring the empty state over the data area. -->
                         <Grid Grid.Row="2" RowDefinitions="Auto,*" IsVisible="{Binding #ThreadsResultPanel.IsVisible}">

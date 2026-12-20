@@ -64,7 +64,9 @@ public partial class MainWindow
         double header = double.IsFinite(list.ColumnHeaderHeight) && list.ColumnHeaderHeight > 0
             ? list.ColumnHeaderHeight : tableHeaderHeight;
         return DetailsDockRules.ListMinimum(Math.Max(DownloadsListHeader.Bounds.Height, DownloadsResultsHeader.Bounds.Height),
-            IsDownloadsWatcherTab ? 0 : header, rowHeight,
+            IsDownloadsWatcherTab ? DownloadsWatcherColumns.Bounds.Height
+                + (DownloadsWatcherListHeader.IsVisible ? DownloadsWatcherListHeader.Bounds.Height + DownloadsWatcherListHeader.Margin.Top + DownloadsWatcherListHeader.Margin.Bottom : 0)
+                : header, rowHeight,
             top ? Math.Max(DetailsDockRules.TopListRows, _config.DownloadsDetailsListRows) : _config.DownloadsDetailsListRows)
             + (top ? intakeHeight : 0);
     }

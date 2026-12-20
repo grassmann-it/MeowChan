@@ -39,7 +39,7 @@ public partial class MainWindow
         internal Action? UnspecifiedInvalidation { get; set; }
     }
     private sealed record WatcherRow(WatcherSource Owner, DownloadsWatcherKey Key, string Source, string Query, string Status,
-        string? Next, DownloadsWatcherFilter State);
+        string? Next, DownloadsWatcherFilter State, DateTimeOffset? NextAt, string Columns);
     private enum WatcherAction
     {
         Check, Pause, PauseForOneHour, PauseUntilTomorrow, Resume, Remove, OpenBooru, Account, OpenPost, OpenOriginal, OpenLatestLocal
@@ -133,21 +133,7 @@ public partial class MainWindow
         };
         var tabLabel = new FuncDataTemplate<string>((label, _) => new TrimTipTextBlock { Text = label, AlwaysTip = true });
         foreach (TabItem tab in new[] { ThreadsTab, BoardsTab, BooruWatchersTab }) tab.HeaderTemplate = tabLabel;
-        DownloadsWatcherList.ItemTemplate = new FuncDataTemplate<WatcherRow>((row, _) =>
-        {
-            // Vertical breathing room only: the row's own inset (12) puts the query on the same line as "Show:" above the list (polish 05.12.).
-            StackPanel content = new() { Spacing = 2, Margin = new Thickness(0, 4) };
-            if (row is null) return content;
-            content.Children.Add(WatcherRowText(row.Query, "card-title"));
-            content.Children.Add(WatcherRowText(row.Source + " · " + row.Status, "workspace-meta"));
-            if (row.Next is { } next)
-            {
-                TextBlock time = WatcherRowText(next, "workspace-meta");
-                time.Tag = DownloadsWatcherNextTextTag; // a clock tick patches this text alone (P-090)
-                content.Children.Add(time);
-            }
-            return content;
-        });
+        InitializeWatcherTable();
         DownloadsWatcherList.ContainerPrepared += (_, e) =>
         {
             if (e.Container.DataContext is WatcherRow row)
@@ -322,7 +308,8 @@ public partial class MainWindow
 
     private static TextBlock WatcherRowText(string text, string style)
     {
-        TextBlock block = new() { Text = text, TextTrimming = TextTrimming.CharacterEllipsis, Classes = { style } };
+        TextBlock block = new() { Text = text, TextTrimming = TextTrimming.CharacterEllipsis, Classes = { style },
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0) };
         ToolTip.SetTip(block, text);
         return block;
     }
@@ -491,6 +478,7 @@ public partial class MainWindow
         bool contentBlocked = DownloadsWatcherNeedsContentChoice;
         string? contentProblem = DownloadsWatcherContentProblem();
         _downloadsWatcherHasRetry = false;
+        string columns = WatcherColumnWidths();
         foreach (WatcherSource source in _downloadsWatcherSources.Values)
         {
             IBooruSearchPort search = source.Services.Search;
@@ -515,9 +503,12 @@ public partial class MainWindow
                 if (_downloadsWatcherFilter != DownloadsWatcherFilter.All && state != _downloadsWatcherFilter) continue;
                 rows.Add(new(source, DownloadsWatcherKey.From(search, row.WatcherId), name, watcher.Query,
                     Texts.T("downloads.watcher.state." + state),
-                    FormatDownloadsWatcherNextCheck(watcher, retry, blocked || sessionPaused, pausedBySession), state));
+                    FormatDownloadsWatcherNextCheck(watcher, retry, blocked || sessionPaused, pausedBySession), state,
+                    watcher.PauseUntilUtc ?? retry ?? (!blocked && !sessionPaused && watcher.Status is (BooruWatcherStatus.Active or BooruWatcherStatus.Cooldown)
+                        ? watcher.NextCheckAt : null), columns));
             }
         }
+        ApplyWatcherTable(columns, rows);
         if (!ReplaceDownloadsWatcherRows(rows))
         {
             RenderDownloadsWatcherInspector();
@@ -685,7 +676,7 @@ public partial class MainWindow
 
     private void ShowDownloadsWatcherDetails()
     {
-        if (!DownloadsWatcherTabShowing || SelectedDownloadsWatcher is null) return;
+        if (!DownloadsWatcherTabShowing) return;
         if (!_downloadsWatcherDetailsOpen) DownloadsWatcherInspector.Offset = default;
         _downloadsWatcherDetailsOpen = true;
         UpdateWorkspaceLayout();

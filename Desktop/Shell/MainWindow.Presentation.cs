@@ -327,6 +327,7 @@ public partial class MainWindow
             }
             }
             finally { _applyingColumnProfile = false; }
+            if (IsDownloadsWatcherTab) RenderDownloadsWatchers();
             ApplyDownloadsDockLock();
             LocalizeWorkspace();
             UpdateWorkspaceLayout();
