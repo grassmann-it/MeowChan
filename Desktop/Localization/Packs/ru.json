@@ -6208,6 +6208,7 @@
     "settings.designTokens.depthOff": "Отключены",
     "settings.designTokens.depthSubtle": "Лёгкие",
     "settings.designTokens.depthStandard": "Стандартные (по умолчанию)",
+    "settings.designTokens.settingsWidth": "Максимальная ширина страницы настроек (DIP)",
     "settings.personalAppearance.label": "Личный внешний вид",
     "settings.personalAppearance.hint": "Личные настройки формы, плотности, шрифтов и чтения сохраняются при смене темы. Сбросьте область, чтобы снова применялись значения активной темы.",
     "settings.personalAppearance.resetShape": "Сбросить форму",

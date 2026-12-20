@@ -302,6 +302,7 @@ public partial class SettingsEditor
                 && ReadAppearanceNumber(DensityPercentInput) == Desktop.Theming.PersonalAppearance.DensityPercentDefault, _ => ResetDensityPercentDraft(), _ => Desktop.Theming.PersonalAppearance.DensityPercentDefault.ToString(Texts.Culture)),
             new(ShapePercentInput.Name!, _ => !HasPersonalDraftChoice(PersonalAppearanceArea.Shape), _ => ResetShapePercentDraft(), _ => Desktop.Theming.PersonalAppearance.ShapePercentDefault.ToString(Texts.Culture)),
             Number(UiTextPercentInput, () => UiTextPercent, value => UiTextPercent = value, config => config.UiTextPercent),
+            Number(SettingsContentMaxWidthInput, () => SettingsContentMaxWidth, value => SettingsContentMaxWidth = value, config => config.SettingsContentMaxWidth),
             Number(MotionDurationPercentInput, () => MotionDurationPercent, value => MotionDurationPercent = value, config => config.MotionDurationPercent),
             Choice(UiFontInput, () => SelectedUiFont?.Value, value => SelectedUiFont = Choice(UiFontChoices, value), config => config.PersonalAppearance.UiFontFamily ?? string.Empty),
             Choice(ReadingFontInput, () => SelectedReadingFont?.Value, value => SelectedReadingFont = Choice(ReadingFontChoices, value), config => config.PersonalAppearance.ReadingFontFamily ?? string.Empty),

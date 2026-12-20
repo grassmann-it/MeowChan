@@ -216,7 +216,7 @@
         </Style>
     </UserControl.Styles>
     <Grid x:Name="SettingsRoot" RowDefinitions="Auto,*,Auto" AutomationProperties.Name="{Binding SettingsTitle}">
-        <StackPanel x:Name="SettingsHeader" Classes="workspace-page-header toast-top-bar" Margin="{DynamicResource Workspace.Inset.SettingsHeading}" MaxWidth="1088" HorizontalAlignment="Center"
+        <StackPanel x:Name="SettingsHeader" Classes="workspace-page-header toast-top-bar" Margin="{DynamicResource Workspace.Inset.SettingsHeading}" HorizontalAlignment="Center"
                     Spacing="{DynamicResource Workspace.Layout.Space.ControlGap}">
             <Button x:Name="SettingsReaderReturn" Classes="subtle" IsVisible="False" IsEnabled="{Binding IsEditable}"
                     Content="{Binding SettingsReturnLabel}" HorizontalAlignment="Left" Click="OnSettingsReturnClick" />
@@ -228,7 +228,7 @@
             <!-- The polite line that reads out a row which appeared under its parent (its own label; see SettingsConditional). -->
             <TextBlock x:Name="SettingsConditionalAnnouncement" Height="0" Opacity="0" IsHitTestVisible="False" Focusable="False" AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
-        <Grid x:Name="SettingsFormLayout" Grid.Row="1" ColumnDefinitions="176,*" RowDefinitions="Auto,*" ColumnSpacing="{x:Static docking:PanelResizeGrip.ContentGap}" Margin="0,8" MaxWidth="1088" HorizontalAlignment="Center">
+        <Grid x:Name="SettingsFormLayout" Grid.Row="1" ColumnDefinitions="176,*" RowDefinitions="Auto,*" ColumnSpacing="{x:Static docking:PanelResizeGrip.ContentGap}" Margin="0,8" HorizontalAlignment="Center">
             <desktop:SectionNavigationControl x:Name="SettingsSections" Grid.ColumnSpan="2" Margin="0,0,0,12" />
             <ScrollViewer x:Name="SettingsCategories" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" IsVisible="False">
                 <StackPanel x:Name="SettingsCategoryLinks" Spacing="{StaticResource Workspace.Space.4}" IsEnabled="{Binding IsEditable}" />
@@ -283,7 +283,7 @@
                 </StackPanel>
         <ScrollViewer x:Name="SettingsScrollViewer" Grid.Row="2" Background="{DynamicResource Workspace.Background}"
                       HorizontalScrollBarVisibility="Disabled" ScrollChanged="OnSettingsScrollChanged">
-            <Grid x:Name="SettingsContentLayout" MaxWidth="876" HorizontalAlignment="Left" Margin="{x:Static local:SettingsHeaderLayout.SectionContentMargin}"
+            <Grid x:Name="SettingsContentLayout" HorizontalAlignment="Left" Margin="{x:Static local:SettingsHeaderLayout.SectionContentMargin}"
                   RowDefinitions="Auto,Auto">
             <Grid x:Name="SettingsWorkViewsPage" IsVisible="False" IsEnabled="{Binding IsEditable}">
                 <ContentControl x:Name="SettingsWorkViewOverviewHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
@@ -651,6 +651,18 @@
                                 <TextBlock Text="{Binding ShrinkWindowForBarebonesHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch x:Name="ShrinkWindowForBarebonesInput" IsChecked="{Binding ShrinkWindowForBarebones, Mode=TwoWay}" AutomationProperties.Name="{Binding ShrinkWindowForBarebonesLabel}" AutomationProperties.HelpText="{Binding ShrinkWindowForBarebonesHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=ShrinkWindowForBarebonesFieldLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="SettingsContentMaxWidthFieldLabel" Text="{Binding SettingsContentMaxWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding SettingsContentMaxWidthHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="SettingsContentMaxWidthInput" Value="{Binding SettingsContentMaxWidth, Mode=TwoWay}" Minimum="{x:Static local:SettingsEditor.SettingsContentMaxWidthMin}" Maximum="{x:Static local:SettingsEditor.SettingsContentMaxWidthMax}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=SettingsContentMaxWidthFieldLabel}" AutomationProperties.Name="{Binding SettingsContentMaxWidthLabel}" AutomationProperties.HelpText="{Binding SettingsContentMaxWidthHelp}" />
+                                <TextBlock x:Name="SettingsContentMaxWidthInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
                         </Grid>
                     </Border>
                     </StackPanel>
@@ -2886,8 +2898,8 @@
                     <TextBlock x:Name="StorageLimitsIntroText" Text="{Binding StorageLimitsIntro}" Classes="workspace-help" TextWrapping="Wrap" />
                     <StackPanel x:Name="ProfileFolderRow" Classes="workspace-field settings-wide" Spacing="{StaticResource Workspace.Space.4}">
                         <TextBlock x:Name="ProfileFolderFieldLabel" Text="{Binding ProfileFolderLabel}" Classes="workspace-field-label" />
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                            <SelectableTextBlock x:Name="ProfileFolderPathText" Text="{Binding ProfileFolderPath}" TextWrapping="NoWrap" TextTrimming="PathSegmentEllipsis"
+                        <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" SizeChanged="OnProfileFolderSizeChanged">
+                            <SelectableTextBlock x:Name="ProfileFolderPathText" MaxWidth="600" Text="{Binding ProfileFolderPath}" TextWrapping="NoWrap" TextTrimming="PathSegmentEllipsis"
                                                  ToolTip.Tip="{Binding ProfileFolderPath}" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=ProfileFolderFieldLabel}" AutomationProperties.Name="{Binding ProfileFolderLabel}" />
                             <Button x:Name="ProfileFolderOpenButton" Grid.Column="1" Width="152" HorizontalAlignment="Right" Content="{Binding ProfileFolderOpenLabel}" AutomationProperties.Name="{Binding ProfileFolderOpenLabel}" Click="OnOpenProfileFolderClick" />
                         </Grid>
@@ -4980,7 +4992,7 @@
         </Grid>
         <Border Grid.Row="2" Classes="workspace-dialog-footer toast-bottom-bar"
                 Background="{DynamicResource Workspace.Background}" BorderBrush="{DynamicResource Workspace.Line.Strong}">
-            <Grid x:Name="SettingsFooter" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" HorizontalAlignment="Center" MaxWidth="1088">
+            <Grid x:Name="SettingsFooter" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" HorizontalAlignment="Center">
                 <!-- A DockPanel, not a horizontal StackPanel: the stack measured the busy line at infinite width, so a long status never wrapped
                      and ran under the footer's buttons or out of a narrow window. -->
                 <DockPanel x:Name="SettingsFooterStatus" VerticalAlignment="Center">

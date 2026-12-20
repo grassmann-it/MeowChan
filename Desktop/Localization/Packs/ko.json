@@ -5890,6 +5890,7 @@
     "settings.designTokens.depthOff": "끄기",
     "settings.designTokens.depthSubtle": "은은하게",
     "settings.designTokens.depthStandard": "표준(기본값)",
+    "settings.designTokens.settingsWidth": "설정 페이지 최대 너비 (DIP)",
     "settings.personalAppearance.label": "개인 모양 설정",
     "settings.personalAppearance.hint": "모양, 밀도, 글꼴 및 리더의 개인 선택은 테마를 바꿔도 유지됩니다. 영역을 초기화하면 현재 테마의 설정을 다시 따릅니다.",
     "settings.personalAppearance.resetShape": "모양 초기화",

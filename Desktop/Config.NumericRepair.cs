@@ -410,6 +410,7 @@ public partial class Config
         [nameof(ToastWarningSeconds)] = new(ToastWarningSecondsMinimum, ToastWarningSecondsMaximum),
         [nameof(TrayHostProbeMinutes)] = new(TrayHostProbeMinutesMinimum, TrayHostProbeMinutesMaximum),
         [nameof(UiTextPercent)] = new(UiTextPercentMinimum, UiTextPercentMaximum),
+        [nameof(SettingsContentMaxWidth)] = new(SettingsContentMaxWidthMinimum, SettingsContentMaxWidthMaximum),
         [nameof(UpdateIntervalHours)] = new(UpdateIntervalMinimumHours, UpdateIntervalMaximumHours),
         [nameof(UpdateRetryMinutes)] = new(UpdateRetryMinimumMinutes, UpdateRetryMaximumMinutes),
         [nameof(UrlTextExportLimitMiB)] = new(UrlTextExportLimitMiBMinimum, UrlTextExportLimitMiBMaximum),

@@ -6152,6 +6152,7 @@
     "settings.designTokens.depthOff": "Désactivées",
     "settings.designTokens.depthSubtle": "Discrètes",
     "settings.designTokens.depthStandard": "Standard (par défaut)",
+    "settings.designTokens.settingsWidth": "Largeur maximale de la page des paramètres (DIP)",
     "settings.personalAppearance.label": "Apparence personnelle",
     "settings.personalAppearance.hint": "Vos choix personnels de forme, densité, polices et lecteur sont conservés lors d’un changement de thème. Réinitialisez une zone pour laisser à nouveau le thème actif décider.",
     "settings.personalAppearance.resetShape": "Réinitialiser la forme",
