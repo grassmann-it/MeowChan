@@ -78,12 +78,9 @@ internal static class DialogWindow
         }
         window.CanMaximize = maximize ?? OffersMaximize(size, modal, heightToContent);
         window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        if (modal)
-        {
-            window.ShowInTaskbar = false;
-            window.Opened += ShowOwnerScrim;
-        }
+        if (modal) window.ShowInTaskbar = false;
         DialogFit.OnOpen(window);
+        if (modal) window.Opened += ShowOwnerScrim;
     }
 
     private static void ShowOwnerScrim(object? sender, EventArgs e)

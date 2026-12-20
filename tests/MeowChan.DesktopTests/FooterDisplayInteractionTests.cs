@@ -305,7 +305,16 @@ public sealed class FooterDisplayInteractionTests
                     else
                     {
                         Assert.True(mode.Width >= 140);
-                        TextBlock label = Assert.IsType<TextBlock>(selection.Child);
+                        StackPanel face = Assert.IsType<StackPanel>(selection.Child);
+                        Assert.Equal(2, face.Children.Count);
+                        Border icon = Assert.IsType<Border>(face.Children[0]);
+                        Assert.True(icon.IsEffectivelyVisible);
+                        Assert.Equal("columns", MenuIcons.KeyOf(icon));
+                        Assert.NotNull(Assert.IsType<ImageBrush>(icon.OpacityMask).Source);
+                        Assert.True(icon.Bounds.Width > 0 && icon.Bounds.Height > 0);
+                        Assert.True(mode.Contains(BoundsIn(icon, footer)));
+                        TextBlock label = Assert.IsType<TextBlock>(face.Children[1]);
+                        Assert.True(BoundsIn(icon, footer).Right < BoundsIn(label, footer).Left);
                         Assert.Equal(modeLabel, label.Text);
                         Assert.Equal(TextTrimming.None, label.TextTrimming);
                         Assert.True(mode.Contains(BoundsIn(label, footer)));

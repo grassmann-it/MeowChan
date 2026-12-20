@@ -219,7 +219,9 @@ public sealed class LegacyTrashWindowTests
         try
         {
             Task shown = dialog.ShowDialog(owner);
-            await BooruTestSupport.WaitAsync(() => Find<TextBlock>(dialog, "LegacyTrashEmpty").IsVisible, "empty recycle bin");
+            // The empty message can appear before the native resize reaches ClientSize.
+            await BooruTestSupport.WaitAsync(() => Find<TextBlock>(dialog, "LegacyTrashEmpty").IsVisible
+                && dialog.ClientSize == new Size(640, 400), "compact empty recycle bin");
             Assert.Equal(new Size(640, 400), dialog.ClientSize);
             Assert.Equal(Texts.T("legacyTrash.title"), dialog.Title);
             Assert.False(Find<Button>(dialog, "LegacyTrashRestore").IsVisible);
