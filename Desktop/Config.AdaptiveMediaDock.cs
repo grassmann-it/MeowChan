@@ -25,11 +25,13 @@ public partial class Config
     [JsonIgnore] internal bool WideSidebarResetRequested { get; set; }
 
     internal bool HasWideSidebarChoices => ReaderMediaSidebarClosedWide || TaggingPagePanelClosedWide
+        || DownloadsInspectorClosedWide || BooruMediaSidebarClosedWide
         || Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).PanelClosedWide != default;
 
     internal void ResetWideSidebarChoices()
     {
         ReaderMediaSidebarClosedWide = TaggingPagePanelClosedWide = false;
+        DownloadsInspectorClosedWide = BooruMediaSidebarClosedWide = false;
         var layout = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode);
         if (layout.PanelClosedWide != default) MediaLayout = (layout with { PanelClosedWide = default }).Format();
     }

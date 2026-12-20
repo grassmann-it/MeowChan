@@ -4612,8 +4612,6 @@ namespace MeowChan
             TagQueueConfirmAbove = source.TagQueueConfirmAbove;
             MediaTagListTop = source.MediaTagListTop;
             BooruResultTagsShown = source.BooruResultTagsShown;
-            if (source.WideSidebarResetRequested)
-                DownloadsInspectorClosedWide = BooruMediaSidebarClosedWide = false;
             BooruListLayout = source.BooruListLayout;
             BooruNewSearchTarget = source.BooruNewSearchTarget;
             BooruSearchTabs = source.BooruSearchTabs;

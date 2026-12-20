@@ -46,6 +46,19 @@ public sealed class WideSidebarRuleTests
         Assert.Equal(wide, WideSidebarRule.IsOpen(wide, closedWide: false, narrowOpen: false));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EitherDownloadsOrBooruAloneEnablesTheSharedReset(bool downloads)
+    {
+        Config config = new() { DownloadsInspectorClosedWide = downloads, BooruMediaSidebarClosedWide = !downloads };
+        Assert.True(config.HasWideSidebarChoices);
+        config.ResetWideSidebarChoices();
+        Assert.False(config.DownloadsInspectorClosedWide);
+        Assert.False(config.BooruMediaSidebarClosedWide);
+        Assert.False(config.HasWideSidebarChoices);
+    }
+
     [Fact]
     public void DirectChoicesSurviveRestartImportAndAnOrdinaryDraftButNotReset()
     {
