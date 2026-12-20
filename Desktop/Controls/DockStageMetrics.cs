@@ -31,7 +31,6 @@ internal static class DockStageMetrics
 
     internal const double SectionHeaderHeight = 32;
     internal const double InfoColumnMinimum = 280;
-    internal const double InfoColumnMaximum = 440;
 
     internal const double StageInfoShare = 0.58;
     internal const double StageSlotMinimum = 160;

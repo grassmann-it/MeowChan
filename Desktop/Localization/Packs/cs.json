@@ -7697,6 +7697,7 @@
     "reader.media.activation.missing": "Médium se nepodařilo otevřít: uložený originál už na tomto zařízení není dostupný.",
     "command.media.panel.toggle": "Panel médií",
     "media.layout.automaticWidth": "Automatická šířka panelu",
+    "media.layout.columnsFrom": "Zobrazit sloupce od této šířky panelu",
     "media.layout.keepActionsBelow": "Ponechat akce viditelné pod touto výškou panelu",
     "media.layout.panel": "Panel médií",
     "media.layout.panelSide.left": "Panel médií vlevo",

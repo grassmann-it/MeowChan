@@ -127,6 +127,7 @@ internal sealed partial class ReaderMediaSidebar
         {
             SideOnlySections = fileOnly, ClipToBounds = fileOnly, Horizontal = _isBottomDock, PictureAspect = SideStageAspect,
             TransportVisible = () => _videoRow.IsVisible,
+            ReadColumnsFrom = () => _infoPreferences.MediaDockColumnsFrom,
             ReadKeepActionsBelow = () => _infoPreferences.MediaDockKeepActionsBelow,
             ReadMinimumStage = () => TagDockPreferences.MinimumStage,
             ReadMaximumStage = () => TagDockPreferences.MaximumStage,

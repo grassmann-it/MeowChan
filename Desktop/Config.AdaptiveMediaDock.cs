@@ -14,6 +14,14 @@ public partial class Config
         set => _mediaDockKeepActionsBelow = Math.Clamp(value, MediaDockKeepActionsBelowMinimum, MediaDockKeepActionsBelowMaximum);
     }
 
+    internal const int MediaDockColumnsFromDefault = 1600, MediaDockColumnsFromMinimum = 1200, MediaDockColumnsFromMaximum = 3840;
+    private int _mediaDockColumnsFrom = MediaDockColumnsFromDefault;
+    public int MediaDockColumnsFrom
+    {
+        get => _mediaDockColumnsFrom;
+        set => _mediaDockColumnsFrom = Math.Clamp(value, MediaDockColumnsFromMinimum, MediaDockColumnsFromMaximum);
+    }
+
     internal const int MediaPanelDockHeightDefault = AdaptiveMediaDockRules.BottomHeightDefault;
     internal const int MediaPanelDockHeightMinimum = AdaptiveMediaDockRules.BottomHeightMinimum;
     internal const int MediaPanelDockHeightMaximum = AdaptiveMediaDockRules.BottomHeightMaximum;

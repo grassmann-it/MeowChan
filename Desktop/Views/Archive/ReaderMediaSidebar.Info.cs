@@ -225,6 +225,7 @@ internal sealed partial class ReaderMediaSidebar
         MediaSidebarPinned = Pinned,
         MediaSidebarAutoHide = _infoPreferences.MediaSidebarAutoHide,
         UseMediaControlsOverlay = _infoPreferences.UseMediaControlsOverlay,
+        MediaDockColumnsFrom = _infoPreferences.MediaDockColumnsFrom,
         MediaDockKeepActionsBelow = _infoPreferences.MediaDockKeepActionsBelow,
         MediaControlsHideMs = _infoPreferences.MediaControlsHideMs
     };

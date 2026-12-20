@@ -51,6 +51,8 @@ public sealed class DockStageMetricsTests
                 Assert.True(new Rect(0, 0, width, body).Contains(bar.Bounds));
                 Assert.Equal(DockStageMetrics.BandHeight, bar.Bounds.Height);
                 Assert.Equal(stage.IsOverlay ? picture.Bounds.Left : stage.Sections.Bounds.Left, bar.Bounds.Left);
+                Rect[] occupied = VisibleColumnBounds(stage.Sections);
+                Assert.Equal(stage.Sections.Bounds.Width, occupied[^1].Right);
                 Assert.All(stage.Sections.Children.Where(column => column.IsVisible), column =>
                 {
                     Assert.True(column.Bounds.Width >= DockStageMetrics.InfoColumnMinimum);
@@ -355,7 +357,7 @@ public sealed class DockStageMetricsTests
                             Attachments: [new(0, "p1", Url: "https://offline.invalid/a-portrait-1.png", OriginalFileName: "a-portrait-1.png")]),
                         new("982", 1, PostFieldPresence.All, Html: "Second portrait post",
                             Attachments: [new(0, "p2", Url: "https://offline.invalid/b-portrait-2.png", OriginalFileName: "b-portrait-2.png")]),
-                        new("983", 2, PostFieldPresence.All, Html: "Third landscape post",
+                        new("983", 2, PostFieldPresence.All, Html: string.Concat(Enumerable.Repeat("Third landscape post with enough text to wrap across multiple lines. ", 5)),
                             Attachments: [new(0, "l3", Url: "https://offline.invalid/c-landscape-3.png", OriginalFileName: "c-landscape-3.png")])
                     ]));
                 await archive.RegisterThreadAsync(new(threadId, threadUrl, "Stepping thread",
@@ -488,6 +490,33 @@ public sealed class DockStageMetricsTests
                     Assert.Equal(cardBefore, BoundsIn(panel.Card, stage));
                     Assert.Equal(barBefore, BoundsIn(bar, stage));
                     Assert.Equal(sectionsBefore, BoundsIn(stage.Sections, stage));
+                }
+
+                foreach (var placement in new[] { MediaSidebarPlacement.Top, MediaSidebarPlacement.Bottom })
+                foreach (int width in new[] { 1920, 2560 })
+                {
+                    mediaWindow.PlatformImpl!.Resize(new Size(width, 1080), WindowResizeReason.User);
+                    mediaPage.RestorePanelDock(placement, 360);
+                    ContextGestures.Settle(mediaWindow);
+                    MediaStagePostSection dock = mediaPage.PostDock!;
+                    MediaStageLayout stage = Assert.IsType<MediaStageLayout>(dock.Child);
+                    Assert.True(stage.Sections.Horizontal);
+                    Assert.True(dock.IsExpanded);
+                    await BooruTestSupport.WaitAsync(() => dock.Replies.Opening != null, "wide landscape post");
+                    ContextGestures.Settle(mediaWindow);
+                    AssertWideColumns(stage, withPost: true);
+                    PanelResizeGrip split = Assert.Single(stage.Children.OfType<PanelResizeGrip>());
+                    Assert.True(split.IsEffectivelyVisible && split.IsEffectivelyEnabled);
+                    mediaPage.ApplyLayoutLock(true, save: false);
+                    ContextGestures.Settle(mediaWindow);
+                    Assert.False(split.IsEffectivelyVisible);
+                    Assert.False(split.IsEffectivelyEnabled);
+                    mediaPage.ApplyLayoutLock(false, save: false);
+                    ContextGestures.Settle(mediaWindow);
+                    Assert.True(split.IsEffectivelyVisible && split.IsEffectivelyEnabled);
+                    Assert.Contains(dock.Replies.GetVisualDescendants().OfType<ReaderBodyTextBlock>(),
+                        text => text.IsEffectivelyVisible && text.Bounds.Height > 2 * text.FontSize
+                            && BoundsIn(text, stage).Bottom <= BoundsIn(dock.Disclosure, stage).Top);
                 }
 
                 // MediaPage Preview privacy at 1380x860 bottom dock.
@@ -1192,6 +1221,24 @@ public sealed class DockStageMetricsTests
             }
             finally { window.Close(); }
         });
+
+    internal static void AssertWideColumns(MediaStageLayout stage, bool withPost)
+    {
+        MediaInfoSections sections = stage.Sections;
+        var columns = sections.Sections.Where(s => s.IsEffectivelyVisible && s.Kind != MediaInfoSectionKind.Facts).ToArray();
+        Assert.Equal(withPost ? 3 : 2, columns.Length);
+        double expected = (sections.Bounds.Width - (columns.Length - 1) * WorkspaceMetrics.Space16) / columns.Length;
+        Assert.True(expected > 440);
+        double left = 0;
+        foreach (var column in columns)
+        {
+            Assert.True(column.Expanded);
+            Assert.Equal(left, column.Bounds.Left, 1d);
+            Assert.Equal(expected, column.Bounds.Width, 1d);
+            left += expected + WorkspaceMetrics.Space16;
+        }
+        Assert.Equal(sections.Bounds.Width, columns[^1].Bounds.Right, 1d);
+    }
 
     private static Rect BoundsIn(Visual visual, Visual root) =>
         visual.TranslatePoint(default, root) is { } origin ? new Rect(origin, visual.Bounds.Size) : default;

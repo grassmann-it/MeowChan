@@ -416,6 +416,14 @@ internal sealed class MediaStageLayout : Panel
         ReplanSideGeometry();
     }
 
+    internal void SetPictureSplitLocked(bool locked)
+    {
+        if (_grip.IsEnabled == !locked) return;
+        _grip.IsEnabled = !locked;
+        InvalidateMeasure();
+    }
+
+    internal Func<int>? ReadColumnsFrom { get; init; }
     internal Func<int>? ReadKeepActionsBelow { get; init; }
     private bool _keepFooter, _controlsShown = true, _controlsHitTest = true;
 
@@ -485,7 +493,7 @@ internal sealed class MediaStageLayout : Panel
     }
 
     private void SyncSectionsSlotMode() =>
-        _sections?.SetSlotMode(keepSlots: _sections.Horizontal && _horizontalInfo && !_obscured,
+        _sections?.SetSlotMode(keepSlots: !IsCompactDock && _sections.Horizontal && _horizontalInfo && !_obscured,
             isProtected: _protected, isLoading: _loading && !_obscured && !_protected);
 
     internal void UpdateOverlay()
@@ -669,14 +677,29 @@ internal sealed class MediaStageLayout : Panel
         MediaInfoSections sections = _sections!;
         sections.IsVisible = _bar.IsVisible && sections.InfoVisible && !Obscured && !Protected;
         HorizontalInfoAvailable = Horizontal && sections.IsVisible;
+        double heading = _overlay ? DockStageMetrics.HeaderHeight : 0;
+        sections.Horizontal = _horizontalInfo && Horizontal && sections.IsVisible
+            && size.Width >= (ReadColumnsFrom?.Invoke() ?? Config.MediaDockColumnsFromDefault)
+            && size.Height - heading - _bar.BandHeight >= DockStageMetrics.StageHorizontalInfoMinimumHeight;
+        _grip.IsVisible = sections.Horizontal && _grip.IsEnabled;
         // The idle timer can already have stopped when a resize makes the dock shallow.
-        bool keepFooter = Horizontal && size.Height < (ReadKeepActionsBelow?.Invoke() ?? Config.MediaDockKeepActionsBelowDefault);
+        bool keepFooter = sections.Horizontal || Horizontal && size.Height < (ReadKeepActionsBelow?.Invoke() ?? Config.MediaDockKeepActionsBelowDefault);
         if (_keepFooter != keepFooter)
         {
             _keepFooter = keepFooter;
             ShowCompactControls(_controlsShown, _controlsHitTest);
         }
         SyncSectionsSlotMode();
+        if (sections.Horizontal)
+        {
+            var wide = CompactBounds(size);
+            _picture.Measure(wide.Picture.Size);
+            _overlayBackground.Measure(wide.Footer.Size);
+            _bar.Measure(wide.Bar.Size);
+            _grip.Measure(new Size(PanelResizeGrip.DockGap, wide.Sections.Height));
+            sections.Measure(wide.Sections.Size);
+            return size;
+        }
         _compactTabsHeight = sections.IsVisible ? sections.TabStripHeight : 0;
         _compactDrawerHeight = 0;
         double budget = 0;
@@ -716,6 +739,19 @@ internal sealed class MediaStageLayout : Panel
     private (Rect Picture, Rect Bar, Rect Sections, Rect Footer) CompactBounds(Size size)
     {
         double band = _bar.IsVisible ? Math.Min(size.Height, _bar.BandHeight) : 0;
+        if (_sections!.Horizontal)
+        {
+            double top = _overlay ? DockStageMetrics.HeaderHeight : 0;
+            // Reserve room for every possible column even while the next post is loading.
+            int columns = _sections.Sections.Count(s => s.Kind != MediaInfoSectionKind.Facts);
+            double minimum = columns * DockStageMetrics.InfoColumnMinimum + (columns - 1) * WorkspaceMetrics.Space16;
+            double width = Math.Min(DockStageMetrics.StagePictureWidth(size.Width, size.Height, PictureWidth),
+                Math.Max(0, size.Width - PanelResizeGrip.DockGap - minimum));
+            double left = width + PanelResizeGrip.DockGap;
+            Rect actions = new(0, size.Height - band, size.Width, band);
+            return (new Rect(0, 0, width, _overlay ? size.Height : actions.Top), actions,
+                new Rect(left, top, Math.Max(0, size.Width - left), Math.Max(0, actions.Top - top)), actions);
+        }
         double footerTop = Math.Max(0, size.Height - band - _compactTabsHeight);
         double sectionsTop = Math.Max(0, footerTop - _compactDrawerHeight);
         double barTop = size.Height - band;
@@ -733,6 +769,8 @@ internal sealed class MediaStageLayout : Panel
             _picture.Arrange(compact.Picture);
             _overlayBackground.Arrange(compact.Footer);
             _bar.Arrange(compact.Bar);
+            if (_grip.IsVisible)
+                _grip.Arrange(new Rect(compact.Picture.Right, compact.Sections.Top, PanelResizeGrip.DockGap, compact.Sections.Height));
             _sections!.Arrange(compact.Sections);
             return finalSize;
         }

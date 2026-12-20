@@ -7623,6 +7623,7 @@
     "reader.media.activation.missing": "No se pudo abrir el archivo multimedia: el original guardado ya no está disponible en este dispositivo.",
     "command.media.panel.toggle": "Barra lateral de medios",
     "media.layout.automaticWidth": "Anchura automática del panel",
+    "media.layout.columnsFrom": "Mostrar columnas a partir de este ancho del panel",
     "media.layout.keepActionsBelow": "Mantener las acciones visibles por debajo de esta altura del panel",
     "media.layout.panel": "Barra lateral de medios",
     "media.layout.panelSide.left": "Barra lateral de medios a la izquierda",

@@ -7629,6 +7629,7 @@
     "reader.media.activation.missing": "Não foi possível abrir a mídia: o original salvo não está mais disponível neste dispositivo.",
     "command.media.panel.toggle": "Barra lateral de mídia",
     "media.layout.automaticWidth": "Largura automática do painel",
+    "media.layout.columnsFrom": "Mostrar colunas a partir desta largura do painel",
     "media.layout.keepActionsBelow": "Manter ações visíveis abaixo desta altura do painel",
     "media.layout.panel": "Barra lateral de mídia",
     "media.layout.panelSide.left": "Barra lateral de mídia à esquerda",

@@ -7494,6 +7494,7 @@
     "reader.media.activation.missing": "无法打开媒体：本地已保存的原始文件已不可用。",
     "command.media.panel.toggle": "媒体侧栏",
     "media.layout.automaticWidth": "自动调整停靠栏宽度",
+    "media.layout.columnsFrom": "停靠栏达到此宽度时分栏显示",
     "media.layout.keepActionsBelow": "停靠栏高度低于此值时始终显示操作",
     "media.layout.panel": "媒体侧栏",
     "media.layout.panelSide.left": "媒体侧栏在左侧",

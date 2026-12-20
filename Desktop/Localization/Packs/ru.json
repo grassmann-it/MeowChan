@@ -7676,6 +7676,7 @@
     "reader.media.activation.missing": "Не удалось открыть медиафайл: сохранённый оригинал больше недоступен на этом устройстве.",
     "command.media.panel.toggle": "Боковая панель медиа",
     "media.layout.automaticWidth": "Автоматическая ширина панели",
+    "media.layout.columnsFrom": "Показывать столбцы при ширине панели от",
     "media.layout.keepActionsBelow": "Всегда показывать действия при высоте панели меньше указанной",
     "media.layout.panel": "Боковая панель медиа",
     "media.layout.panelSide.left": "Боковая панель медиа слева",

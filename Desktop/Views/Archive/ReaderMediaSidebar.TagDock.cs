@@ -114,7 +114,7 @@ internal sealed partial class ReaderMediaSidebar
         if (_tagDock == null || _keepInlineEditor || !UsesCompactStage && (!_isBottomDock || !HorizontalInfoAvailable)
             || _tagsSection is not { IsEffectivelyVisible: true } section || !AutoTagDockAvailable()) return false;
         MediaTagDockPreferences limits = TagDockPreferences;
-        double height = UsesCompactStage ? (_sectionLayout?.Bounds.Height ?? 0) * 0.45
+        double height = UsesCompactStage && _sections?.Horizontal != true ? (_sectionLayout?.Bounds.Height ?? 0) * 0.45
             : (_sections?.Bounds.Height ?? 0) - section.Header.Bounds.Height;
         if (!_horizontalMediaTagEdit && height < limits.InlineHeight) return false;
         _horizontalMediaTagEdit = true;

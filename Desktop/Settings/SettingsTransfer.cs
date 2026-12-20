@@ -381,6 +381,7 @@ public static class SettingsTransfer
             InspectorMediaInfoWidth = source.InspectorMediaInfoWidth,
             InspectorCompactThumbnailBelow = source.InspectorCompactThumbnailBelow,
             MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent,
+            MediaDockColumnsFrom = source.MediaDockColumnsFrom,
             MediaDockKeepActionsBelow = source.MediaDockKeepActionsBelow,
             InspectorMediaStrip = source.InspectorMediaStrip,
             InspectorQuoteLines = source.InspectorQuoteLines,
@@ -1167,6 +1168,8 @@ public static class SettingsTransfer
         nameof(Config.PageHeaderTitleMinWidth) => rawValue is >= Config.PageHeaderTitleMinWidthMinimum and <= Config.PageHeaderTitleMinWidthMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.MediaPanelAutoWidthPercent) => rawValue is >= Config.MediaPanelAutoWidthPercentMinimum and <= Config.MediaPanelAutoWidthPercentMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.MediaDockColumnsFrom) => rawValue is >= Config.MediaDockColumnsFromMinimum and <= Config.MediaDockColumnsFromMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.MediaDockKeepActionsBelow) => rawValue is >= Config.MediaDockKeepActionsBelowMinimum and <= Config.MediaDockKeepActionsBelowMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,

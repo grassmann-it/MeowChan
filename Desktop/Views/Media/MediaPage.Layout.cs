@@ -427,6 +427,7 @@ public sealed partial class MediaPage
 
     private bool ApplyHandleLockState(bool restoreGridFocus)
     {
+        _panel?.SetPictureSplitLocked(_layoutLocked);
         bool unlocked = !_layoutLocked;
         bool handleFocusLost = !unlocked && (_tagHandle.IsFocused || _panelHandle.IsFocused);
         _tagHandle.IsEnabled = unlocked;

@@ -35,6 +35,7 @@ internal sealed partial class ReaderMediaSidebar
 
     internal void UseResponsiveMediaPicture() => _image.StretchDirection = StretchDirection.Both;
 
+    internal void SetPictureSplitLocked(bool locked) => _sectionLayout?.SetPictureSplitLocked(locked);
     internal void HoldMediaSideGeometry() => _sectionLayout?.HoldSideGeometry();
     internal void ReleaseMediaSideGeometry() => _sectionLayout?.ReleaseSideGeometry();
     internal void ResumeMediaSideGeometry() => _sectionLayout?.ResumeSideGeometry();
@@ -231,7 +232,7 @@ internal sealed partial class ReaderMediaSidebar
     private void UpdateCompactTransportInset()
     {
         double bottom = UseCompactStageOverlay ? DockStageMetrics.CompactBandHeight : 0;
-        if (UseCompactStageOverlay && _sections is { IsVisible: true } sections)
+        if (UseCompactStageOverlay && _sections is { IsVisible: true, Horizontal: false } sections)
             bottom += sections.Bounds.Height;
         _videoRow.Margin = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, WorkspaceMetrics.Space8 + bottom);
     }

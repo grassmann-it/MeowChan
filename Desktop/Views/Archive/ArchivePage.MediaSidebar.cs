@@ -708,6 +708,7 @@ public partial class ArchivePage
         }
         if (_mediaSidebar is not { } sidebar || _mediaSidebarSplitter is not { } splitter) return;
         bool focusLost = !shown && _mediaSidebarShown && (sidebar.IsKeyboardFocusWithin || splitter.IsFocused);
+        sidebar.SetPictureSplitLocked(media.SidebarLayoutLocked);
         splitter.IsEnabled = !media.SidebarLayoutLocked;
         splitter.IsVisible = shown && !media.SidebarLayoutLocked;
         sidebar.ConfigureInfo(media);

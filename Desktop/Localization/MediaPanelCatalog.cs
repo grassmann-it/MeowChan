@@ -11,6 +11,7 @@ internal static class MediaPanelCatalog
     {
         ("command.media.panel.toggle", "Media sidebar", "Medienleiste"),
         ("media.layout.automaticWidth", "Automatic dock width", "Automatische Dockbreite"),
+        ("media.layout.columnsFrom", "Show columns from this dock width", "Spalten ab dieser Dockbreite anzeigen"),
         ("media.layout.keepActionsBelow", "Keep actions visible below this dock height", "Aktionen unter dieser Dockhöhe sichtbar lassen"),
         ("media.layout.panel", "Media sidebar", "Medienleiste"),
         ("media.layout.panel.collapsed", "Hidden while the page is narrower than {0} DIP. Your choice stays.", "Ausgeblendet, solange die Seite schmaler als {0} DIP ist. Deine Wahl bleibt erhalten."),

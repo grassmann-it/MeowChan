@@ -96,6 +96,7 @@ public sealed class SettingsTransferTests
     {
         Config source = new() { MediaPanelAutoWidthPercent = 47, InspectorMediaInfoWidth = 390 };
         source.MediaDockKeepActionsBelow = 224;
+        source.MediaDockColumnsFrom = 1800;
         source.TagDock = source.TagDock with { InlineHeight = 208, MaximumStage = 620 };
         Config copy = new();
         copy.CopySettingsFieldsFrom(source.Clone());
@@ -107,6 +108,10 @@ public sealed class SettingsTransferTests
         portable[nameof(Config.MediaDockKeepActionsBelow)] = Config.MediaDockKeepActionsBelowMaximum + 1;
         Assert.Equal(SettingsImportError.OutOfRange, SettingsTransfer.TryImport(portable.ToJsonString()).Error);
         portable[nameof(Config.MediaDockKeepActionsBelow)] = 224;
+        Assert.Equal(1800, imported.MediaDockColumnsFrom);
+        portable[nameof(Config.MediaDockColumnsFrom)] = Config.MediaDockColumnsFromMaximum + 1;
+        Assert.Equal(SettingsImportError.OutOfRange, SettingsTransfer.TryImport(portable.ToJsonString()).Error);
+        portable[nameof(Config.MediaDockColumnsFrom)] = 1800;
         Assert.Equal(390, imported.InspectorMediaInfoWidth);
         Assert.Equal(208, imported.TagDock.InlineHeight);
         Assert.Equal(620, imported.TagDock.MaximumStage);

@@ -149,14 +149,14 @@ internal sealed class MediaInfoSection : StackPanel
         return Header.DesiredSize.Width;
     }
 
-    internal void ArrangeTab(Rect bounds, Size size)
+    internal void ArrangeTab(Rect bounds, Rect slot)
     {
         if (_tabBounds != bounds)
         {
             _tabBounds = bounds;
             InvalidateArrange();
         }
-        Arrange(new Rect(size));
+        Arrange(slot);
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -397,6 +397,8 @@ internal sealed class MediaInfoSections : Panel
     private bool _automatic, _protected, _loading;
 
     private bool _compactOverlay;
+    private int _wideClosed;
+    private bool _wideFacts;
     private double _compactDrawerBudget;
     private double _compactDrawerHeight;
     private bool _inCompactLayoutMeasure;
@@ -516,7 +518,8 @@ internal sealed class MediaInfoSections : Panel
 
     internal bool CloseDrawer()
     {
-        if (!HasOpenDrawer || _sections.FirstOrDefault(section => section.IsVisible && section.Expanded) is not { } open)
+        if (!HasOpenDrawer || _sections.FirstOrDefault(section => section.IsVisible && section.Expanded
+            && (!Horizontal || section.IsKeyboardFocusWithin)) is not { } open)
             return false;
         Select(open, false);
         return true;
@@ -529,6 +532,16 @@ internal sealed class MediaInfoSections : Panel
             if (expanded && (!section.HasContent || _protected || _loading))
             {
                 section.Restore(false);
+                return;
+            }
+            if (Horizontal)
+            {
+                // Wide columns can be closed independently. Keep the narrow drawer selection intact.
+                if (section.Kind is MediaInfoSectionKind.File or MediaInfoSectionKind.Facts)
+                    _wideFacts = expanded && section.Kind == MediaInfoSectionKind.Facts;
+                if (expanded) _wideClosed &= ~SectionBit(section);
+                else _wideClosed |= SectionBit(section);
+                PresentSections();
                 return;
             }
             if (_automatic)
@@ -613,14 +626,24 @@ internal sealed class MediaInfoSections : Panel
     {
         foreach (var section in _sections)
         {
-            section.SetFixedHeading(Horizontal);
+            section.SetFixedHeading(Horizontal && !CompactTabs);
             if (UsingAutomatic && !CompactTabs) continue;
             section.SetAutomaticBody(false);
-            section.Restore(InfoVisible && (Horizontal || !_useHorizontalPreference && OpenSection == section.Kind));
+            bool open = Horizontal ? !CompactTabs || WideColumnOpen(section)
+                : !_useHorizontalPreference && OpenSection == section.Kind;
+            section.Restore(InfoVisible && open);
         }
         InvalidateMeasure();
         PresentationChanged?.Invoke();
     }
+
+    private bool WideColumnOpen(MediaInfoSection section) =>
+        (_wideClosed & SectionBit(section)) == 0 && (section.Kind switch
+        {
+            MediaInfoSectionKind.File => !_wideFacts,
+            MediaInfoSectionKind.Facts => _wideFacts,
+            _ => true
+        });
 
     internal double MeasureDrawer(double width, double bodyBudget, double autoBudget)
     {
@@ -751,6 +774,12 @@ internal sealed class MediaInfoSections : Panel
         {
             if (_horizontal == value) return;
             _horizontal = value;
+            if (value && CompactTabs)
+            {
+                _wideClosed = 0;
+                _wideFacts = OpenSection == MediaInfoSectionKind.Facts;
+                foreach (var section in _sections) section.LimitBody(double.PositiveInfinity);
+            }
             PresentSections();
             InvalidateMeasure();
         }
@@ -823,7 +852,7 @@ internal sealed class MediaInfoSections : Panel
     }
 
     private double ColumnWidth(double width) => Horizontal
-        ? Math.Min(DockStageMetrics.InfoColumnMaximum, Math.Max(0, width - (_columnCount - 1) * WorkspaceMetrics.Space16) / _columnCount)
+        ? Math.Max(0, width - (_columnCount - 1) * WorkspaceMetrics.Space16) / _columnCount
         : width;
 
     protected override Size MeasureOverride(Size availableSize)
@@ -831,7 +860,7 @@ internal sealed class MediaInfoSections : Panel
         if (CompactTabs)
         {
             bool replanDrawer = false;
-            if (!_inCompactLayoutMeasure && InfoVisible && !_protected && !_loading)
+            if (!Horizontal && !_inCompactLayoutMeasure && InfoVisible && !_protected && !_loading)
             {
                 MediaInfoSection? open = _sections.FirstOrDefault(section => section.IsVisible && section.Expanded && section.HasContent);
                 if (open != null)
@@ -840,7 +869,10 @@ internal sealed class MediaInfoSections : Panel
                     replanDrawer = Math.Abs(desired - _compactDrawerHeight) > 0.5;
                 }
             }
-            double tabRowWidth = availableSize.Width;
+            // File and Facts are two views of the last column.
+            if (Horizontal)
+                _columnCount = Math.Max(1, _sections.Count(s => s.IsVisible && s.Kind != MediaInfoSectionKind.Facts));
+            double tabRowWidth = ColumnWidth(availableSize.Width);
             double remaining = tabRowWidth;
             bool gapPending = false;
             for (int i = 0; i < _sections.Length; i++)
@@ -849,14 +881,15 @@ internal sealed class MediaInfoSections : Panel
                 _tabWidths[i] = section.IsVisible ? section.MeasureTab(tabRowWidth) : 0;
                 if (section.IsVisible)
                 {
-                    if (gapPending) remaining -= DockStageMetrics.TabGap;
+                    if (Horizontal && section.Kind != MediaInfoSectionKind.Facts) remaining = tabRowWidth;
+                    else if (gapPending) remaining -= DockStageMetrics.TabGap;
                     remaining -= _tabWidths[i];
                     gapPending = true;
                 }
-                section.Measure(availableSize);
+                section.Measure(new Size(tabRowWidth, availableSize.Height));
             }
             _tabSummary?.Measure(new Size(Math.Max(0, remaining), DockStageMetrics.TabHeight));
-            _tabSurface!.Measure(new Size(tabRowWidth, DockStageMetrics.TabHeight));
+            _tabSurface!.Measure(new Size(availableSize.Width, DockStageMetrics.TabHeight));
             _drawerSurface!.Measure(availableSize);
             if (replanDrawer && _compactReplanAttempts < 3)
             {
@@ -906,22 +939,30 @@ internal sealed class MediaInfoSections : Panel
             _compactReplanAttempts = 0;
             double tabHeight = Math.Min(finalSize.Height, TabStripHeight);
             double drawerHeight = finalSize.Height - tabHeight;
-            int visibleTabs = _sections.Count(section => section.IsVisible);
-            double totalWidth = _tabWidths.Sum() + DockStageMetrics.TabGap * Math.Max(0, visibleTabs - 1);
-            double tabScale = totalWidth > finalSize.Width ? finalSize.Width / totalWidth : 1;
-            double x = 0;
             _drawerSurface!.Arrange(new Rect(0, 0, finalSize.Width, drawerHeight));
             _tabSurface!.Arrange(new Rect(0, drawerHeight, finalSize.Width, tabHeight));
+            double column = ColumnWidth(finalSize.Width);
+            double totalWidth = _tabWidths.Sum() + DockStageMetrics.TabGap * Math.Max(0, _sections.Count(s => s.IsVisible) - 1);
+            double tabScale = !Horizontal && totalWidth > finalSize.Width ? finalSize.Width / totalWidth : 1;
+            double columnLeft = 0;
+            double x = 0;
             bool gapPending = false;
             for (int i = 0; i < _sections.Length; i++)
             {
-                if (!_sections[i].IsVisible) continue;
-                if (gapPending) x += DockStageMetrics.TabGap * tabScale;
-                double length = _tabWidths[i] * tabScale;
-                _sections[i].ArrangeTab(new Rect(x, drawerHeight, length, tabHeight), finalSize);
+                var section = _sections[i];
+                if (!section.IsVisible) continue;
+                if (Horizontal && gapPending && section.Kind != MediaInfoSectionKind.Facts)
+                {
+                    columnLeft += column + WorkspaceMetrics.Space16;
+                    x = 0;
+                }
+                else if (gapPending) x += DockStageMetrics.TabGap * tabScale;
+                double length = Math.Min(_tabWidths[i] * tabScale, Math.Max(0, column - x));
+                section.ArrangeTab(new Rect(x, drawerHeight, length, tabHeight), new Rect(columnLeft, 0, column, finalSize.Height));
                 x += length;
                 gapPending = true;
             }
+            x += columnLeft;
             _tabSummary?.Arrange(new Rect(x, drawerHeight, Math.Max(0, finalSize.Width - x), tabHeight));
             return finalSize;
         }

@@ -84,6 +84,60 @@ public sealed class ArchiveBottomDockTests
         }
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WideDockWithoutPostSplitsSpaceBetweenTagsAndFile(bool overlay) => OnDispatcher(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using RenderTargetBitmap bitmap = new(new PixelSize(320, 180));
+        ReaderMediaSidebar sidebar = new();
+        sidebar.ConfigureInfo(ReaderMediaPreferences.Default with { UseMediaControlsOverlay = overlay });
+        MediaStageBar bar = sidebar.AttachStageBar("Wide", sections: true);
+        sidebar.SetDockPlacement(true, 1920);
+        Window window = new() { Content = sidebar, Width = 1920, Height = 340 };
+        try
+        {
+            window.Show();
+            sidebar.Describe("#7", "portrait.png", "320 × 180", true, mediumKey: "portrait");
+            sidebar.SetImageVerification(true);
+            sidebar.SetTags(["alpha", "beta"], null);
+            sidebar.SetSectionTagTarget(() => true, null);
+            sidebar.ShowPicture(bitmap, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity, "portrait", bitmap.PixelSize);
+            ContextGestures.Settle(window);
+            MediaStageLayout stage = Assert.IsType<MediaStageLayout>(bar.Parent);
+            foreach (int width in new[] { 1920, 2560 })
+            {
+                window.PlatformImpl!.Resize(new Size(width, 340), WindowResizeReason.User);
+                ContextGestures.Settle(window);
+                DockStageMetricsTests.AssertWideColumns(stage, withPost: false);
+                Assert.True(sidebar.Card.Bounds.Width < stage.Sections.Bounds.Left);
+                Assert.True(stage.Sections.Bounds.Bottom <= bar.Bounds.Top);
+            }
+            var file = stage.Sections.Sections.Single(s => s.Kind == MediaInfoSectionKind.File);
+            var facts = stage.Sections.Sections.Single(s => s.Kind == MediaInfoSectionKind.Facts);
+            ContextGestures.Click(facts.Header);
+            ContextGestures.Settle(window);
+            Assert.True(facts.Expanded);
+            Assert.False(file.Expanded);
+            Assert.Equal(file.Bounds, facts.Bounds);
+            Assert.True(stage.Sections.Sections.Single(s => s.Kind == MediaInfoSectionKind.Tags).Expanded);
+            foreach (int width in new[] { 1599, 1600 })
+            {
+                window.PlatformImpl!.Resize(new Size(width, 340), WindowResizeReason.User);
+                ContextGestures.Settle(window);
+                Assert.Equal(width == 1600, stage.Sections.Horizontal);
+                Assert.Equal(width == 1600, file.Expanded);
+                Assert.False(facts.Expanded);
+            }
+        }
+        finally
+        {
+            window.Close();
+            sidebar.ReleasePicture();
+        }
+    });
+
     internal static ArchivedThreadView View(int count, int firstPost = 100, bool attachMedia = true) => new(
         new ArchiveThreadSummary(new ResourceId("4chan", "g", firstPost.ToString()), $"https://boards.4chan.org/g/thread/{firstPost}", "", "",
             ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, count, 7),
