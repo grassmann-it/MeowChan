@@ -541,6 +541,12 @@ public sealed class DownloadsBooruWatcherTests
                 "unconfirmed rules produced no available findings");
             Assert.False(notice.IsEffectivelyVisible);
             Assert.False(History(session, watcher).HasVisited);
+            window.Width = 1920;
+            await BooruTestSupport.WaitAsync(() => window.FindControl<Grid>("InspectorLayout")!.Bounds.Width >= 560,
+                "a wide inspector without findings");
+            Assert.True(window.FindControl<ComboBox>("DownloadsWatcherStateFilter")!.IsEffectivelyVisible);
+            Assert.False(window.FindControl<Panel>("DownloadsWatcherStateFilterHost")!.Children.OfType<WorkspaceSegments>().Single().IsVisible);
+            window.Width = 1440;
 
             tabs.SelectedItem = info;
             await BooruTestSupport.WaitAsync(() => window.FindControl<ScrollViewer>("DownloadsWatcherInspector")!.IsEffectivelyVisible,

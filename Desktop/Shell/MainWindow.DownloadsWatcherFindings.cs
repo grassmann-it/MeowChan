@@ -29,7 +29,7 @@ namespace MeowChan;
 public partial class MainWindow
 {
     internal enum FindingFilter { All, Saved, Pending, Other, Found, Cancelled, Unavailable }
-    private sealed class FindingSegments() : WorkspaceSegments(4, equalWidth: true)
+    private sealed class FindingSegments() : WorkspaceSegments(4)
     {
         private readonly TrimTipTextBlock _menuLabel = new();
 
@@ -54,7 +54,8 @@ public partial class MainWindow
 
     private readonly CountedPopupOption[] _findingFilterOptions =
         Enum.GetValues<FindingFilter>().Select(_ => new CountedPopupOption()).ToArray();
-    private readonly FindingSegments _findingSegments = new();
+    private readonly FindingSegments _findingSegments = new() { HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left };
+    private bool _hasWatcherFindingChoices;
     private ContextMenuHost? _findingOtherMenu;
     private readonly HashSet<BooruPostKey> _withdrawnWatcherFindings = [];
     private readonly Dictionary<BooruPostKey, (string? Asset, string? Path, GalleryEntry? Entry, BooruPreviewTreatment Treatment)> _watcherPreviews = new();
@@ -88,6 +89,7 @@ public partial class MainWindow
             if (!_isClosing) LayoutWatcherFindingGrid();
         });
         DownloadsWatcherTileViewport.SizeChanged += (_, _) => resizeFindings.Request();
+        DownloadsWatcherStateFilterHost.SizeChanged += (_, _) => resizeFindings.Request();
         DownloadsWatcherResultsBody.SizeChanged += (_, _) => resizeFindings.Request();
         DownloadsWatcherNewArrivals.Click += (_, _) =>
         {
@@ -150,9 +152,25 @@ public partial class MainWindow
     {
         if (!DownloadsWatcherResultsBody.IsVisible) return;
         bool compact = _downloadsDetailsAtBottom && DetailsDockRules.Density(DownloadsWatcherResultsBody.Bounds.Height) == DetailsDockDensity.Line;
-        bool wide = InspectorLayout.Bounds.Width >= 560 && !compact;
+        bool wide = _hasWatcherFindingChoices && InspectorLayout.Bounds.Width >= 560 && !compact;
+        if (wide)
+        {
+            double required = 0;
+            foreach (Control segment in _findingSegments.Children)
+            {
+                segment.Measure(Size.Infinity);
+                required += segment.DesiredSize.Width;
+            }
+            wide = required <= DownloadsWatcherStateFilterHost.Bounds.Width;
+        }
+        bool transferFocus = wide ? DownloadsWatcherStateFilter.IsKeyboardFocusWithin : _findingSegments.IsKeyboardFocusWithin;
         _findingSegments.IsVisible = wide;
         DownloadsWatcherStateFilter.IsVisible = !wide;
+        if (transferFocus)
+        {
+            if (wide) _findingSegments.Children[_findingSegments.SelectedIndex].Focus();
+            else DownloadsWatcherStateFilter.Focus();
+        }
         var grid = DownloadsWatcherResultsBody;
         var firstWidth = compact ? GridLength.Auto : new GridLength(0);
         if (grid.ColumnDefinitions[0].Width != firstWidth) grid.ColumnDefinitions[0].Width = firstWidth;
@@ -351,12 +369,14 @@ public partial class MainWindow
             return;
         }
 
-        LayoutWatcherFindingGrid();
         var rows = RenderDownloadsWatcherVisit(target, findings, watcher);
         var visible = rows.Where(row => !_withdrawnWatcherFindings.Contains(row.Post) && MatchesFindingFilter(row, _findingFilter)
             && (_watcherReportPosts is null || _watcherReportPosts.Contains(row.Post.PostId))).ToArray();
         Span<int> counts = stackalloc int[(int)FindingFilter.Unavailable + 1];
         int? selectedRawCount = CountWatcherFindings(findings?.Rows, _withdrawnWatcherFindings, _findingFilter, counts);
+        // Keep the compact selector while loading or when even All is empty.
+        // An empty filtered subset must still allow switching to another category.
+        _hasWatcherFindingChoices = selectedRawCount.HasValue && counts[(int)FindingFilter.All] > 0;
         _switchingFindingFilter = true;
         try
         {
@@ -379,6 +399,7 @@ public partial class MainWindow
             DownloadsWatcherStateFilter.SelectedIndex = (int)_findingFilter;
         }
         finally { _switchingFindingFilter = false; }
+        LayoutWatcherFindingGrid();
         DownloadsWatcherReportFilter.IsVisible = _watcherReportPosts is not null;
         DownloadsWatcherReportFilter.Content = Texts.T("downloads.watcher.details.fromCheck") + " ×";
         AutomationProperties.SetName(DownloadsWatcherStateFilter, Texts.T("downloads.watcher.filter"));
