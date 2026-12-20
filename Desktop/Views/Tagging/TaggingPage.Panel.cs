@@ -59,6 +59,7 @@ public sealed partial class TaggingPage
     private CancellationTokenSource? _panelFollowDelay;
     private Action? _cancelPanelLoading;
     private TaggingQueueRow? _panelRow, _panelWanted;
+    private TagQueueKey? _queuedPanelCursor;
     private bool _panelEnabled = true, _panelTooNarrow, _panelCollapsedByHeight, _panelAtBottom, _panelFollowsPosted, _panelCursorPending, _panelResizePending;
     private MediaSidebarPlacement _panelPlacement = MediaSidebarPlacement.Auto;
     private bool _panelLayoutLocked;
@@ -203,6 +204,7 @@ public sealed partial class TaggingPage
     {
         if (_queueWork.Ended || _tagBusy) return;
         bool opening = !PanelEnabled;
+        _widePanelLayout?.FinishWindowResize();
         SetPanelChoices(_useWidePanel ? null : opening,
             WideSidebarRule.ClosedAfterToggle(_useWidePanel, _panelInfo.TaggingPagePanelClosedWide, opening));
     }
@@ -699,6 +701,9 @@ public sealed partial class TaggingPage
         if (_rendering || _tagBusy || !IsPanelShown) return;
         _panelResizePending |= resize;
         _panelCursorPending |= !resize;
+        // A rating refresh rebinds the rows and restores the cursor. By the time the
+        // input post runs, focus may already have moved to that file's tag editor.
+        if (!resize) _queuedPanelCursor = FocusedResultKey();
         if (_panelFollowsPosted) return;
         _panelFollowsPosted = true;
         Dispatcher.UIThread.Post(FollowPanel, DispatcherPriority.Input);
@@ -709,12 +714,14 @@ public sealed partial class TaggingPage
         _panelFollowsPosted = false;
         bool resizing = _panelResizePending;
         bool followCursor = _panelCursorPending;
+        TagQueueKey? cursor = _queuedPanelCursor;
         _panelResizePending = _panelCursorPending = false;
+        _queuedPanelCursor = null;
         if ((!resizing && !followCursor) || _rendering || _tagBusy || !IsPanelShown) return;
 
         TaggingQueueRow? pending = RowForPanel(_panelWanted?.Key);
         TaggingQueueRow? wanted = followCursor
-            ? RowForPanel(FocusedResultKey()) ?? (_panelThrottle.Pending ? pending : null) ?? PanelCursor()
+            ? RowForPanel(FocusedResultKey() ?? cursor) ?? (_panelThrottle.Pending ? pending : null) ?? PanelCursor()
             : pending ?? RowForPanel(_panelRow?.Key) ?? PanelCursor();
         if (!resizing && wanted?.Key == _panelWanted?.Key && wanted?.Key == _panelRow?.Key) return;
         if (wanted?.Key != _panelWanted?.Key)
@@ -790,6 +797,7 @@ public sealed partial class TaggingPage
         _panelMediaKey = null;
         _panelFileAvailable = null;
         _panelResizePending = _panelCursorPending = false;
+        _queuedPanelCursor = null;
         _taggingPanel?.InvalidateTagEditor();
         ResetPanelLocalPreview();
         OfferPanelVideo(null);

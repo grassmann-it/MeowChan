@@ -88,6 +88,16 @@ internal sealed class WideSidebarLayout
         }, TimeSpan.FromMilliseconds(InspectorVideoPosters.ResizeDelayMilliseconds));
     }
 
+    // A click after a native resize can arrive before the quiet timer expires. Apply the
+    // current width before saving the choice, still respecting split drags and overlays.
+    internal void FinishWindowResize()
+    {
+        if (_resize == null) return;
+        _resize.Dispose();
+        _resize = null;
+        Evaluate();
+    }
+
     private bool Paused => _dragging || _resize != null || _page.GetValue(CoveredProperty)
         || _window?.WindowState == WindowState.FullScreen;
 

@@ -1112,10 +1112,11 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         if (width == 1920)
         {
             bool panelEnabled = tagging.PanelToggle.IsChecked == true;
-            tagging.RestorePanelEnabled(false);
+            if (panelEnabled) tagging.TogglePanel();
             try
             {
                 Layout(window, $"clip audit ({width} DIP, {language}): Tagging · Seitenleiste zu");
+                Assert.False(tagging.IsPanelShown);
                 Assert.False(tagging.SelectionMoreButton.IsEffectivelyVisible);
                 Assert.All(actions, action =>
                 {
@@ -1124,7 +1125,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 });
                 audit(window, "Tagging", "Warteschlange · Seitenleiste zu");
             }
-            finally { tagging.RestorePanelEnabled(panelEnabled); }
+            finally { if (panelEnabled) tagging.TogglePanel(); }
         }
         Assert.True(tagging.SelectKey(queueItem.Key));
         Layout(window, $"clip audit ({width} DIP, {language}): Tagging · Auswahl");

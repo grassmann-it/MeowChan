@@ -511,10 +511,20 @@ public sealed class TaggingPagePanelTests
         if (fixture.FindOrDefault<Control>(fixture.Panel, "ReaderMediaSidebarInfoBar") != null)
         {
             fixture.Click(fixture.Star());
-            await fixture.WaitAsync(() => fixture.Session.GetMediaRating(key) == null, "clear the active star");
+            await fixture.WaitAsync(() => fixture.Session.GetMediaRating(key) == null && fixture.Star().IsChecked == false,
+                "clear the active star");
+            if (!grid) await WaitForRatingRowAsync(null, "cleared star");
             fixture.Click(fixture.Star());
-            await fixture.WaitAsync(() => fixture.Session.GetMediaRating(key) == 3, "restore the third star");
+            // The session publishes before the stage has finished applying the rating.
+            await fixture.WaitAsync(() => fixture.Session.GetMediaRating(key) == 3 && fixture.Star().IsChecked == true,
+                "restore the third star");
+            Assert.Equal(4, fixture.FocusedNumber());
         }
+        if (!grid) await WaitForRatingRowAsync("3", "third star before opening the editor");
+        // This fixture starts with an expanded tag dock. Wait for its bound editor,
+        // not just the space that could host it, before testing the focus shortcut.
+        await fixture.WaitAsync(() => fixture.InlineEditor is { Session.Ready: true, Input.IsEffectivelyEnabled: true },
+            "the expanded tag dock bound to the rated file");
 
         QuickTagSurface editor = await fixture.OpenInlineEditorAsync();
         await fixture.ShowsAsync(4);
