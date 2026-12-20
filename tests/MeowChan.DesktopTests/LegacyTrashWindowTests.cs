@@ -220,6 +220,7 @@ public sealed class LegacyTrashWindowTests
         {
             Task shown = dialog.ShowDialog(owner);
             await BooruTestSupport.WaitAsync(() => Find<TextBlock>(dialog, "LegacyTrashEmpty").IsVisible, "empty recycle bin");
+            Assert.Equal(new Size(640, 400), dialog.ClientSize);
             Assert.Equal(Texts.T("legacyTrash.title"), dialog.Title);
             Assert.False(Find<Button>(dialog, "LegacyTrashRestore").IsVisible);
             Assert.False(Find<Button>(dialog, "LegacyTrashReturn").IsVisible);

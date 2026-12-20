@@ -29,6 +29,8 @@ internal sealed record MediaAlbumOpenRequest(SavedMediaAlbum Album, MediaAlbumMe
 [SuppressMessage("Design", "CA1001", Justification = "Each member read disposes its own cancellation source. Closing the window cancels the last read.")]
 internal sealed class MediaAlbumsDialog : Window
 {
+    private readonly DialogContentSize _contentSize = new();
+    private readonly MediaTileAppearance _tileAppearance;
     private enum Edit { None, Create, Rename, Delete }
 
     private readonly MediaAlbumStore _store;
@@ -93,6 +95,7 @@ internal sealed class MediaAlbumsDialog : Window
         (_store, _selection, _resolve, _lifetime) = (store, selection.ToArray(), resolve, lifetime);
         _membershipOnly = membershipOnly;
         MediaTileAppearance appearance = tileAppearance ?? MediaTileMetrics.Standard;
+        _tileAppearance = appearance;
         _albums.ItemTemplate = new FuncDataTemplate<SavedMediaAlbum>((album, _) =>
         {
             if (album == null) return Label(null);
@@ -489,7 +492,22 @@ internal sealed class MediaAlbumsDialog : Window
             _albums.SelectedItem = albums.FirstOrDefault(album => album.Id == id) ?? albums.FirstOrDefault();
         }
         finally { _updatingAlbums = false; }
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => FitAlbumLists(snapshot), Avalonia.Threading.DispatcherPriority.Loaded);
         await ResolveMembersAsync(member, fallback);
+    }
+
+    private void FitAlbumLists(MediaAlbumSnapshot snapshot)
+    {
+        if (_closed || !ReferenceEquals(snapshot, _snapshot)) return;
+        // Allow room for the largest album so selection changes never resize the dialog.
+        double columns = Math.Max(1, Math.Floor(_members.Bounds.Width / _tileAppearance.CellWidth));
+        double rows = snapshot.Albums.Count == 0 ? 0 : Math.Ceiling(snapshot.Albums.Max(a => a.Members.Count) / columns);
+        double membersHeight = rows * (_tileAppearance.PreviewHeight + MediaTileMetrics.NameLine + _tileAppearance.Gap);
+        double listHeight = snapshot.Albums.Count * (48 + WorkspaceMetrics.Space12);
+        double shortHeight = WorkspaceMetrics.DialogPreferredSize(DialogSize.M).Height;
+        double chrome = ClientSize.Height - Math.Min(_albums.Bounds.Height, _members.Bounds.Height);
+        double target = snapshot.Albums.Count == 0 ? shortHeight : Math.Max(shortHeight, chrome + Math.Max(listHeight, membersHeight));
+        _contentSize.Update(this, target < WorkspaceMetrics.DialogPreferredSize(DialogSize.L).Height, new Size(ClientSize.Width, target));
     }
 
     private async Task ResolveMembersAsync(MediaAlbumMemberKey? member = null, int fallback = 0)

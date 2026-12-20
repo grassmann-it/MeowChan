@@ -100,3 +100,34 @@ internal static class DialogWindow
         return WindowChrome.WrapContent(window, KindFor(modal), captionName);
     }
 }
+
+/// <summary>Apply a compact size once per content transition, preserving the previous list size across reloads.</summary>
+internal sealed class DialogContentSize
+{
+    private Size? _listSize;
+    private double _listMinimum;
+
+    internal void Update(Window window, bool compact, Size target)
+    {
+        if (compact == _listSize.HasValue || window.WindowState != WindowState.Normal) return;
+        Size current = window.ClientSize;
+        if (current.Width <= 0 || current.Height <= 0) return;
+        if (compact)
+        {
+            _listSize = current;
+            _listMinimum = window.MinHeight;
+            window.MinHeight = Math.Min(window.MinHeight, WorkspaceMetrics.DialogMinimumSize(DialogSize.M).Height);
+            target = new Size(Math.Min(target.Width, current.Width), Math.Min(target.Height, current.Height));
+        }
+        else
+        {
+            target = _listSize!.Value;
+            _listSize = null;
+            window.MinHeight = _listMinimum;
+        }
+        DialogFit.Apply(window, target);
+    }
+
+    internal void Empty(Window window, bool empty) => Update(window, empty,
+        new Size(WorkspaceMetrics.DialogPreferredSize(DialogSize.M).Width, WorkspaceMetrics.DialogMinimumSize(DialogSize.L).Height));
+}

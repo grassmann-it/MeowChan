@@ -21,6 +21,7 @@ namespace MeowChan;
 [SuppressMessage("Design", "CA1001", Justification = "Closed disposes the row menu at the end of the window lifetime.")]
 internal sealed class MediaCollectionsDialog : Window
 {
+    private readonly DialogContentSize _contentSize = new();
     private enum Edit { None, Save, Rename, Replace, Delete }
 
     private readonly MediaCollectionStore _store;
@@ -389,6 +390,7 @@ internal sealed class MediaCollectionsDialog : Window
         bool browsing = _edit == Edit.None;
         bool ready = !_busy && !_lifetime.IsCancellationRequested && _snapshot is not null;
         bool empty = browsing && _snapshot is not null && _list.ItemCount == 0;
+        if (ready) _contentSize.Empty(this, empty);
         _editor.IsVisible = !browsing;
         _comparison.IsVisible = _edit == Edit.Replace;
         _empty.IsVisible = empty;

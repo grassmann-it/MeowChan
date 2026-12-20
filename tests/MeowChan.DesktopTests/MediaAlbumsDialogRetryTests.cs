@@ -114,6 +114,7 @@ public sealed class MediaAlbumsDialogRetryTests : IDisposable
                 await BooruTestSupport.WaitAsync(
                     () => dialog.LoadedAlbums is { Count: 1 } && !reload.IsVisible && open.IsEnabled,
                     "recovered album list and actions");
+            await BooruTestSupport.WaitAsync(() => dialog.ClientSize.Height == 520, "one album and one thumbnail fit the shorter dialog");
 
                 Assert.Equal(2, attempts);
                 Assert.True(dialog.IsVisible);

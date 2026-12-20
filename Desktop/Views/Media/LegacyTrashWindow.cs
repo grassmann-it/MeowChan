@@ -26,6 +26,7 @@ namespace MeowChan.Desktop;
 
 internal sealed partial class LegacyTrashWindow : Window, IDisposable
 {
+    private readonly DialogContentSize _contentSize = new();
     internal sealed record Actions(
         Func<CancellationToken, Task<IReadOnlyList<LegacyTrashEntry>>> Read,
         Func<CancellationToken, Task<IReadOnlyList<LegacyTrashEntry>>> Recover,
@@ -574,6 +575,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
         Guid? previous = (_entries.SelectedItem as LegacyTrashEntry)?.Id ?? _selectionBeforeRefresh;
         _shown = visible.Where(row => row.Phase != LegacyTrashPhase.Purged).OrderByDescending(row => row.DeletedAt).ToArray();
         _loaded = true;
+        _contentSize.Empty(this, _shown.Count == 0 && _pending.ItemCount == 0);
         InvalidatePreview();
         _entries.ItemsSource = _shown;
         _entries.SelectedItem = _shown.FirstOrDefault(entry => entry.Id == previous) ?? _shown.FirstOrDefault();
