@@ -110,15 +110,16 @@ public sealed class PrefixedComboBox : ComboBox
             _owner = owner;
             _prefix[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
             AutomationProperties.SetAccessibilityView(_prefix, AccessibilityView.Raw);
-            _prefixContent = owner.PrefixIcon is { } icon
-                ? new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = WorkspaceMetrics.IconTextGap,
-                    ClipToBounds = true,
-                    Children = { Commands.CommandBindings.IconFromKey(icon, deferMask: true), _prefix }
-                }
-                : _prefix;
+            if (owner.PrefixIcon is { } icon)
+            {
+                // The caption must also receive zero width when the prefix yields to the value.
+                // A horizontal stack would arrange it at its full width inside a zero-width slot.
+                Control glyph = Commands.CommandBindings.IconFromKey(icon, deferMask: true);
+                glyph.Margin = new Thickness(0, 0, WorkspaceMetrics.IconTextGap, 0);
+                DockPanel.SetDock(glyph, Dock.Left);
+                _prefixContent = new DockPanel { ClipToBounds = true, Children = { glyph, _prefix } };
+            }
+            else _prefixContent = _prefix;
             Children.Add(_prefixContent);
             Children.Add(_value);
             DataContextChanged += (_, _) => Refresh();
