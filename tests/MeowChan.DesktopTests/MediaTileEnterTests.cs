@@ -180,21 +180,10 @@ public sealed class MediaTileEnterTests
     });
 
     [Fact]
-    public void TheMediaPanelWithoutSelectionShowsTheQuietSharedStateUntilATileIsSelected() => BooruComponentDispatcher.Run(() =>
-    {
-        using IDisposable platform = BooruReviewTestPlatform.Enter();
-        using Fixture fixture = new();
-        MediaPage page = new(_ => throw new InvalidOperationException("The tile Enter fixture must not open archive data."))
+    public void TheMediaPanelWithoutSelectionShowsTheQuietSharedStateUntilATileIsSelected() =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
         {
-            IsAvailable = true,
-            TileThumbnailDecoder = (_, _) => Task.FromResult<Bitmap?>(null)
-        };
-        page.RestoreLayout(page.PageLayout with { Panel = true });
-        Window window = new() { Content = page, Width = 1600, Height = 800 };
-        try
-        {
-            window.Show();
-            page.ShowSnapshotForTests(new MediaLibrarySnapshot(fixture.Entries, [], [], complete: true));
+            page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
             page.Grid.SelectedIndex = -1;
             ContextGestures.Settle(window);
             Assert.Equal(-1, page.Grid.SelectedIndex);
@@ -212,10 +201,10 @@ public sealed class MediaTileEnterTests
             ContextGestures.Click(first);
             ContextGestures.Settle(window);
             Assert.Equal(0, page.Grid.SelectedIndex);
+            await BooruTestSupport.WaitAsync(() => page.PanelRow?.Index == 0 && panel.CanUseMediaActions
+                && panel.Load.ShownKey == panel.DescribedMediumKey, "the first verified picture in the panel");
             Assert.False(empty.IsEffectivelyVisible);
-        }
-        finally { page.EndLifetime(); window.Close(); }
-    });
+        });
 
     [Fact]
     public void TheFocusedPanelFrameOnlyOpensItsMediumThroughTheGalleryBinding() => Run(fixture =>
@@ -426,7 +415,8 @@ public sealed class MediaTileEnterTests
             {
                 // The panel borrows the fixture's picture until the page releases it.
                 _panelPicture ??= new WriteableBitmap(new PixelSize(8, 8), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
-                panel.ShowPicture(_panelPicture, static _ => { }, playable: false, double.PositiveInfinity, double.PositiveInfinity);
+                panel.ShowPicture(_panelPicture, static _ => { }, playable: false, double.PositiveInfinity, double.PositiveInfinity,
+                    panel.DescribedMediumKey, _panelPicture.PixelSize);
             }
             // Stand in for a verified decode. Editing the dock's tags also requires that its picture is exposed.
             panel.SetImageVerification(true);

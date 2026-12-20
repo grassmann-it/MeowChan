@@ -218,6 +218,10 @@ public sealed class MediaSimilarCommandTests : IDisposable
         Assert.Same(fixture.Entries[1], Assert.Single(found));
 
         found.Clear();
+        // Selection updates the live panel too. Display a different row again to distinguish the two routes.
+        fixture.ShowPanelOn(2);
+        Assert.Same(panel, fixture.PanelView);
+        Assert.Equal(1, fixture.Grid.SelectedIndex);
         fixture.Press(panel.Frame, Key.F8);
         Assert.True(fixture.LastHandled);
         Assert.Same(fixture.Entries[2], Assert.Single(found));

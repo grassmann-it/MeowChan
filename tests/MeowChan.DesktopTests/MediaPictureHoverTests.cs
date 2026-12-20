@@ -170,7 +170,7 @@ public sealed class MediaPictureHoverTests
             await gallery.ShowAsync(entries[0], default);
             AssertPictureSurvivesHover(window, gallery.GetVisualDescendants().OfType<Image>().Single(image => image.Name == "GalleryImage"), SKColors.Cyan);
 
-            post.Configure(null, () => (320, 4), null);
+            post.Configure(new ThumbnailDecodeGate(ThumbnailDecodeGate.InspectorPostMediaSlots), () => (320, 4), null);
             post.SetDecodePaused(true);
             window.Content = post;
             ContextGestures.Settle(window);
