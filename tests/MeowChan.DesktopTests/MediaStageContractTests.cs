@@ -648,6 +648,9 @@ public sealed class MediaStageContractTests
             OpenGallery = (_, _) => Task.CompletedTask
         };
         page.ConfigurePanel(ReaderInlineVideoOptions.Default with { SidebarAutoplay = false }, new());
+        // Exercise the drawer even at 1916 DIP. The default wide columns are checked after each horizontal pass.
+        var drawerPreferences = ReaderMediaPreferences.Default with { MediaDockColumnsFrom = Config.MediaDockColumnsFromMaximum };
+        page.ConfigurePanelInfo(drawerPreferences);
         page.RestorePanelSections(new() { InfoVisible = true, AutoExpand = false });
         page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = panelSize, TagList = false }, save: false);
         Window window = new() { Content = page, Width = 1916, Height = 1035, Classes = { MotionPolicy.OffClass } };
@@ -800,6 +803,19 @@ public sealed class MediaStageContractTests
                     Assert.True(expanded == (dock.Replies.IsEffectivelyVisible && dock.Replies.IsAttachedToVisualTree()),
                         $"{state}: replies visible {dock.Replies.IsEffectivelyVisible}, attached {dock.Replies.IsAttachedToVisualTree()}");
                     if (!video && preference.HasValue) Capture(window, $"media-{state}");
+                }
+                if (bottom)
+                {
+                    page.ConfigurePanelInfo(ReaderMediaPreferences.Default);
+                    ContextGestures.Settle(window);
+                    var layout = Assert.IsType<MediaStageLayout>(dock.Child);
+                    Assert.True(layout.Sections.Horizontal);
+                    Assert.True(dock.IsExpanded);
+                    Assert.True(Bounds(panel.Card, panel).Right < Bounds(layout.Sections, panel).Left);
+                    Assert.Equal(panel.Bounds.Width, bar.Bounds.Width, 0.5);
+                    page.ConfigurePanelInfo(drawerPreferences);
+                    ContextGestures.Settle(window);
+                    Assert.False(layout.Sections.Horizontal);
                 }
             }
         }
