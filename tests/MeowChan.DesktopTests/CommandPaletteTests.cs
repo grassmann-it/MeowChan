@@ -105,8 +105,12 @@ public sealed class CommandPaletteTests : IDisposable
         const string settings = "navigation.settings";
         search.Text = settings;
         bool IsSettings(ListBoxItem item) => item.Content is CommandPaletteDialog.Entry { Id: settings };
-        await BooruTestSupport.WaitAsync(() => palette.GetVisualDescendants().OfType<ListBoxItem>().Any(IsSettings),
-            "the realized navigation.settings result");
+        // The unfiltered virtualized list can already contain the Settings row.
+        // Wait for TextChanged to replace that list before capturing the tab stop.
+        await BooruTestSupport.WaitAsync(() => results.SelectedItem is CommandPaletteDialog.Entry { Id: settings }
+            && results.ContainerFromIndex(results.SelectedIndex) is ListBoxItem item && IsSettings(item),
+            "the filtered and selected navigation.settings result");
+        ContextGestures.Settle(palette);
         ListBoxItem result = Assert.Single(palette.GetVisualDescendants().OfType<ListBoxItem>(),
             IsSettings);
         Assert.Equal(CommandPaletteDialog.AccessibleName(Assert.IsType<CommandPaletteDialog.Entry>(result.Content)),
@@ -128,7 +132,10 @@ public sealed class CommandPaletteTests : IDisposable
             var opened = window.OwnedWindows.OfType<LegacyTrashWindow>().Single(dialog => dialog.IsVisible);
             window.PlatformImpl!.Deactivated?.Invoke();
             opened.PlatformImpl!.Activated?.Invoke();
+            await BooruTestSupport.WaitAsync(() => opened.GetVisualDescendants().OfType<Button>()
+                .Any(button => button.Name == "LegacyTrashClose" && button.IsEffectivelyEnabled), "Trash to finish loading");
             opened.Close();
+            await BooruTestSupport.WaitAsync(() => !opened.IsVisible, "Trash to close");
             await Dispatcher.UIThread.InvokeAsync(() => window.PlatformImpl!.Activated?.Invoke(),
                 DispatcherPriority.ApplicationIdle);
             await BooruTestSupport.WaitAsync(() => window.IsActive && window.CanExecuteShellPowerCommand(window, Key.None),

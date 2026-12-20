@@ -129,6 +129,8 @@ public sealed class ViewFlyoutTests
             var tokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Light, new(ShapeScale: scale)).Tokens!;
             window.Resources[DesignTokenKeys.ShapeRadiusOverlay] = (tokens.Shape with { OverlayDip = 8 * scale }).Overlay;
             window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
             Open();
             var presenter = Assert.IsType<FlyoutPresenter>(view.Surface.FindAncestorOfType<FlyoutPresenter>());
             Assert.Equal(new CornerRadius(radius), presenter.CornerRadius);
@@ -159,11 +161,12 @@ public sealed class ViewFlyoutTests
 
         void Open()
         {
-            Assert.True(previous.Focus());
+            Assert.True(previous.Focus(NavigationMethod.Tab));
             view.Show(anchor);
             ContextGestures.Settle(window);
             Assert.Same(previous, savedFocus.GetValue(view));
-            Assert.True(view.Surface.IsKeyboardFocusWithin);
+            BooruComponentDispatcher.WaitUntil(() => view.IsOpen && view.Surface.IsKeyboardFocusWithin,
+                "focus to enter the opened view flyout");
         }
     });
 }

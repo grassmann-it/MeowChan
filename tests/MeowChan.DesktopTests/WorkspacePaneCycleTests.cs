@@ -22,9 +22,14 @@ public sealed class WorkspacePaneCycleTests
             if (!page.IsPanelShown) page.TogglePanelByShortcut();
             await BooruTestSupport.WaitAsync(() => page.Panel?.IsEffectivelyVisible == true, "the Media stage");
             ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+            await BooruTestSupport.WaitAsync(() => stage.CanUseMediaActions && stage.Load.ShownKey == stage.DescribedMediumKey,
+                "the initial selection to finish decoding");
+            await page.PanelTask;
             var tile = Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(0));
             Assert.True(tile.Focus());
             page.Grid.SelectedIndex = -1;
+            Layout(window);
+            await page.PanelTask;
             stage.ShowNoMedia("Empty fixture");
             Layout(window);
             Assert.Null(stage.SectionFocusTarget);
