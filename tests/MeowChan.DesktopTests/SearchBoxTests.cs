@@ -155,6 +155,7 @@ public sealed class SearchBoxTests : IDisposable
         box.Text = "abc";
         Assert.True(box.ClearButton.IsVisible);
         Assert.Equal("Clear input", AutomationProperties.GetName(box.ClearButton));
+        Assert.Equal((24d, 24d), (box.ClearButton.Width, box.ClearButton.Height));
         Assert.Equal("Clear input (Esc)", ToolTip.GetTip(box.ClearButton));
         box.ClearButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(string.Empty, box.Text ?? string.Empty);
