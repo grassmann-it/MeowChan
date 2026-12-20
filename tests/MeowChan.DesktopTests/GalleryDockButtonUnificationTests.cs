@@ -62,6 +62,13 @@ public sealed class GalleryDockButtonUnificationTests
         }
 
         Assert.False(FindLogical<Button>(viewer, "GalleryFavorite").IsEffectivelyVisible);
+        if (width == 1380)
+        {
+            foreach (string name in new[] { "GalleryFit", "GalleryActual", "GalleryToggleContext" })
+                Assert.True(Assert.IsType<GalleryToolbarActionContent>(FindVisual<Button>(viewer, name).Content).ShowLabel);
+            Assert.IsType<string>(viewer.ModeViewButton.Content);
+            Assert.IsType<string>(viewer.ModeTagButton.Content);
+        }
         Button favorite = Assert.Single(viewer.OverflowItems, button =>
             button.Tag is GalleryViewer.OverflowItem { Id: "favorites.toggle" });
         Assert.True(favorite.IsVisible && favorite.IsEnabled);

@@ -89,8 +89,6 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
 {
     /// <summary>From this viewer width on, every tool the view offers fits on the bar.</summary>
     internal const double WideWidth = 1280;
-    /// <summary>At this width the zoom group can sit alongside both destination actions.</summary>
-    internal const double DirectZoomWithDestinationsWidth = 1440;
     /// <summary>Single source of truth: below this width the labelled controls show only their icons and two tools leave the bar (forwarded by <see cref="GalleryViewer.CompactToolbarWidth"/>).</summary>
     internal const double CompactWidth = 1100;
     /// <summary>Single source of truth: below this width every tool with a menu row leaves the bar (apart from an active slideshow's toggle) and the side panel overlays the picture (forwarded by <see cref="GalleryViewer.CompactPostWidth"/>).</summary>
@@ -121,8 +119,9 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
     internal static int OverflowStage(double width) =>
         width <= 0 || width >= WideWidth ? 0 : width >= CompactWidth ? 1 : width >= NarrowWidth ? 2 : width >= TinyWidth ? 3 : 4;
 
-    internal static bool UseIcons(double width, ToolbarLayoutSet layouts) =>
-        layouts.For(ToolbarCustomizer.GalleryBarKey).Labels == ToolbarLabels.Icons || width > 0 && width < CompactWidth;
+    internal static bool UseIcons(double width, ToolbarLayoutSet layouts, bool panelOpen = false) =>
+        layouts.For(ToolbarCustomizer.GalleryBarKey).Labels == ToolbarLabels.Icons
+        || width > 0 && width < (panelOpen ? NarrowWidth : CompactWidth);
 
     /// <summary>
     /// The overflow table of S2 for the movable tools: the first stage at which the tool is under "More" in <paramref name="view"/> (the tool
@@ -254,8 +253,8 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
             .Take(slots).ToArray();
         bool toolsToggle = bar && (!tag || input.MediaFocus);
         bool toolsToggleOnBar = toolsToggle && stage < 2;
-        bool zoomOnBar = bar && tools && stage < 3
-            && (!input.HasDestinations || input.Width <= 0 || input.Width >= DirectZoomWithDestinationsWidth);
+        // Zoom shares the leading edge with the mode switch, independent of trailing destinations.
+        bool zoomOnBar = bar && tools && stage < 3;
         bool modeSwitch = bar && ViewOffers("gallery.mode", tag || input.TagAvailable) && (tag || !input.MediaFocus);
         bool favorite = bar && (tools || tag && !input.MediaFocus && (!input.PanelOpen || !input.PanelDecisions));
         bool tagInput = bar && tag && !input.Walk && input.TagInputClosed;
@@ -288,7 +287,7 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
             Zoom = zoomOnBar,
             ActualSize = zoomOnBar,
             // S2 stage 2: below CompactWidth the mode switch shows its icons (eye | tag) instead of its words.
-            ModeIcons = UseIcons(input.Width, input.ToolbarLayout),
+            ModeIcons = UseIcons(input.Width, input.ToolbarLayout, input.PanelOpen),
             PanelToggle = bar && !tagInput,
             CollectionOffered = bar && !input.MediaFocus,
             MoveToTrash = bar && input.CanMoveToTrash,

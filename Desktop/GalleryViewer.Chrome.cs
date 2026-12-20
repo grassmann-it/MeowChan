@@ -506,7 +506,10 @@ internal sealed partial class GalleryViewer
     {
         foreach (Button? button in new[] { _fit, _actual, _contextToggle, _tagInputButton, _favorite, _tagsButton, _helpButton, _readPosts, _slideshowToggle })
             if (button?.Content is GalleryToolbarActionContent content)
+            {
                 content.AllowLabel = !_compactToolbar;
+                if (button == _fit || button == _actual) content.ShowLabel = content.AllowLabel;
+            }
     }
 
     private void LayOutControls(GalleryChromePlan plan)

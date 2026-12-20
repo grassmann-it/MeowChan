@@ -38,7 +38,8 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
         _labelRegion = right;
         _labelsDirty = false;
         ILogical[] descendants = right.GetSelfAndLogicalDescendants().ToArray();
-        _labels = descendants.OfType<GalleryToolbarActionContent>().ToArray();
+        _labels = descendants.OfType<GalleryToolbarActionContent>()
+            .OrderByDescending(label => label.FindLogicalAncestorOfType<Button>()?.Name == "GalleryToggleContext").ToArray();
         foreach (ILogical node in descendants)
         {
             if (node is Panel panel)
