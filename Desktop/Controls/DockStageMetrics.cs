@@ -124,7 +124,8 @@ internal static class DockStageMetrics
 }
 
 /// <summary>Arranges dock chrome against the fitted media without requesting space from it.</summary>
-internal sealed class DockPictureChrome(System.Func<double?> aspect, bool bottomBand = false, bool fillPicture = false) : Decorator
+internal sealed class DockPictureChrome(System.Func<double?> aspect, bool bottomBand = false, bool fillPicture = false,
+    Control? fittedFrame = null) : Decorator
 {
     private Rect Picture(Size size) => aspect() is { } ratio ? DockStageMetrics.Fit(size, ratio) : new Rect(size);
 
@@ -133,7 +134,7 @@ internal sealed class DockPictureChrome(System.Func<double?> aspect, bool bottom
         if (Child is { } child)
         {
             double width = bottomBand && double.IsFinite(availableSize.Width) && double.IsFinite(availableSize.Height)
-                ? System.Math.Max(0, Picture(availableSize).Width - 2 * WorkspaceMetrics.Space8) : availableSize.Width;
+                ? Picture(availableSize).Width : availableSize.Width;
             child.Measure(new Size(width, availableSize.Height));
         }
         return default;
@@ -142,14 +143,28 @@ internal sealed class DockPictureChrome(System.Func<double?> aspect, bool bottom
     protected override Size ArrangeOverride(Size finalSize)
     {
         if (Child is not { } child) return finalSize;
-        Rect picture = Picture(finalSize);
+        // The video frame in the same grid cell already has pixel-aligned edges.
+        Rect picture = fittedFrame is { Bounds.Width: > 0, Bounds.Height: > 0 } ? fittedFrame.Bounds : Picture(finalSize);
         double inset = WorkspaceMetrics.Space8;
         double height = child.DesiredSize.Height;
-        Rect bounds = fillPicture ? picture : bottomBand
-            ? new Rect(picture.Left + inset, System.Math.Max(picture.Top, picture.Bottom - inset - height),
-                System.Math.Max(0, picture.Width - 2 * inset), height)
-            : new Rect(System.Math.Max(picture.Left, picture.Right - inset - child.DesiredSize.Width),
-                picture.Top + inset, child.DesiredSize.Width, height);
+        Rect bounds;
+        if (fillPicture) bounds = picture;
+        else if (bottomBand)
+        {
+            // The child margin includes the transport inset and any reserved overlay footer.
+            // A shared footer needs both insets. Only a standalone bar can give up the upper gap.
+            double required = child.Margin.Bottom > inset ? height : height - child.Margin.Top;
+            double top = finalSize.Height - picture.Bottom >= required
+                ? Math.Min(picture.Bottom, finalSize.Height - height)
+                : Math.Max(picture.Top, picture.Bottom - height);
+            bounds = new Rect(picture.Left, top, picture.Width, height);
+        }
+        else
+        {
+            double top = picture.Top >= height + inset ? picture.Top - height - inset : picture.Top + inset;
+            bounds = new Rect(Math.Max(picture.Left, picture.Right - inset - child.DesiredSize.Width),
+                top, child.DesiredSize.Width, height);
+        }
         child.Arrange(bounds);
         return finalSize;
     }

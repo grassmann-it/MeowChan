@@ -761,6 +761,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         }
         if (_videoFrame.Aspect == aspect) return;
         _videoFrame.Aspect = aspect;
+        _stageTransport?.InvalidateMeasure();
         _image.HorizontalAlignment = aspect.HasValue ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
         _image.VerticalAlignment = aspect.HasValue ? VerticalAlignment.Stretch : VerticalAlignment.Center;
         _videoFrame.InvalidateMeasure();

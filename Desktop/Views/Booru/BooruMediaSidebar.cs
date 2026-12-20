@@ -92,7 +92,7 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
     private bool _previewAnimated, _localAnimation;
     private string? _previewKind;
     private Control? _openPlaybackIcon;
-    private readonly StackPanel _videoTransport = new() { Classes = { "dock-stage-transport" } };
+    private readonly StackPanel _videoTransport = new() { Margin = new Thickness(WorkspaceMetrics.Space8), Classes = { "dock-stage-transport" } };
     private readonly Panel _previewFrame = new() { Background = Brushes.Transparent };
     private BooruInlinePlayback? _playback;
     private bool _playbackSuspended;

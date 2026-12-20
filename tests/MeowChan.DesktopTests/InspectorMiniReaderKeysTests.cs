@@ -2163,10 +2163,18 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Rect transport = BoundsIn(bar, stageHost);
         Assert.True(new Rect(stageHost.Bounds.Size).Inflate(1).Contains(transport));
         Rect picture = BoundsIn(stage.Frame, stageHost);
-        Assert.True(picture.Contains(transport));
         MediaStageLayout layout = Assert.Single(stageHost.GetVisualDescendants().OfType<MediaStageLayout>());
         Assert.True(layout.IsCompactDock && layout.IsOverlay);
-        Assert.Equal(DockStageMetrics.CompactFooterHeight + 8, picture.Bottom - transport.Bottom, 0);
+        if (placement == ThreadPreviewPlacement.Right)
+        {
+            Assert.True(transport.Top > picture.Bottom);
+            Assert.Equal(8, transport.Top - picture.Bottom, 0);
+        }
+        else
+        {
+            Assert.True(picture.Contains(transport));
+            Assert.Equal(DockStageMetrics.CompactFooterHeight + 8, picture.Bottom - transport.Bottom, 0);
+        }
         Assert.Equal(DockStageMetrics.TabHeight, layout.Sections.Bounds.Height, 0);
         Assert.True(transport.Bottom <= BoundsIn(layout.Sections, stageHost).Top - 8);
         Assert.Equal(8, transport.Left - picture.Left, 0);

@@ -17,7 +17,7 @@ namespace MeowChan.Desktop;
 internal sealed partial class ReaderMediaSidebar
 {
     private bool _dockStage, _dockStageHeader;
-    private DockPictureChrome? _stageInfo, _stageFocus;
+    private DockPictureChrome? _stageInfo, _stageFocus, _stageTransport;
     private OverlayLayer? _stageHeaderLayer;
     internal bool UsesCompactStage => _sectionLayout?.IsCompactDock == true;
     private bool UseCompactStageOverlay => UsesCompactStage && _infoPreferences.UseMediaControlsOverlay && !_postWithoutMedia
@@ -132,7 +132,16 @@ internal sealed partial class ReaderMediaSidebar
         _videoRow.VerticalAlignment = VerticalAlignment.Bottom;
         _videoRow.Margin = new Thickness(WorkspaceMetrics.Space8);
         _videoRow.ZIndex = 3;
-        _frame.Children.Add(_videoRow);
+        if (_videoFrame == null) _frame.Children.Add(_videoRow);
+        else
+        {
+            // The fitted video frame clips its children to the picture. Its sibling can use the letterbox.
+            _stageTransport = new DockPictureChrome(() => _videoFrame.Aspect, bottomBand: true, fittedFrame: _frame)
+            {
+                Child = _videoRow, ZIndex = 3
+            };
+            _card.Children.Add(_stageTransport);
+        }
         _videoRow.PropertyChanged += (_, e) =>
         {
             if (e.Property == IsVisibleProperty) _sectionLayout?.InvalidateMeasure();
