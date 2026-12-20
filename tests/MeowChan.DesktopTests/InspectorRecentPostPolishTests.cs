@@ -405,10 +405,13 @@ public sealed class InspectorRecentPostPolishTests
             Assert.Equal(0, work[ScrollWorkProbe.Phase.ThumbnailRequest].Calls);
 
             list.SetReplies(second.Id, new InspectorReplyList([new(first.Id, "#" + first.Id) { Metadata = first.Metadata, Excerpt = first.Excerpt }], 0));
-            double heightWithReplies = RowHeight();
+            ContextGestures.Settle(window);
+            StackPanel replies = Assert.Single(row.GetVisualDescendants().OfType<StackPanel>(), part => part.Name == "RecentPostReplies");
+            Assert.True(replies.IsEffectivelyVisible && replies.Bounds.Height > 0);
+            Assert.True(replies.TranslatePoint(new Point(0, replies.Bounds.Height), row)!.Value.Y <= row.Bounds.Height);
             list.SetReplies(second.Id, new InspectorReplyList([], 0));
             double shortHeight = RowHeight();
-            Assert.True(heightWithReplies > shortHeight);
+            Assert.False(replies.IsEffectivelyVisible);
 
             list.PreviewAllowed = _ => false;
             list.SetThumbnails(new Dictionary<string, IReadOnlyList<GalleryEntry>>(entries));

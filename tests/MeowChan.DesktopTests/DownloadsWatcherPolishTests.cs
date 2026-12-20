@@ -327,7 +327,9 @@ public sealed class DownloadsWatcherPolishTests
         TextBlock label = status.LabelControl;
         double initialWidth = AssertStatus();
         Control actionRow = fixture.Find<Control>("InspectorActionRow");
-        Assert.All(controls.Skip(1).Take(5), action =>
+        Control headerButtons = fixture.Find<Control>("InspectorHeaderButtons");
+        Assert.True(BoundsIn(headerButtons, fixture.Window).Inflate(.5).Contains(BoundsIn(controls[1], fixture.Window)));
+        Assert.All(controls.Skip(2).Take(4), action =>
             Assert.True(BoundsIn(actionRow, fixture.Window).Inflate(.5).Contains(BoundsIn(action, fixture.Window)),
                 $"{action.Name} is outside the {actionRow.Bounds.Width:0.#} DIP action row."));
         string? initialStatus = label.Text;
