@@ -277,11 +277,65 @@ public sealed class RulesOverviewTests
             review.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ContextGestures.Settle(window);
             Assert.True(page.FindControl<WrapPanel>("RulePreviewBlocked")!.IsEffectivelyVisible);
-            foreach (string name in new[] { "RuleEffectiveTypes", "RuleEffectiveSize", "RuleTypesOrigin", "RuleSizeOrigin" })
+            foreach (string name in new[] { "RuleEffectiveTypes", "RuleEffectiveSize", "RuleTypesOrigin", "RuleSizeOrigin",
+                "RuleEffectiveStatus", "RuleEffectiveFilter", "RuleFilterOrigin" })
                 Assert.False(page.FindControl<TextBlock>(name)!.IsEffectivelyVisible);
 
             TextBlock FindChip(string text) => Assert.Single(settings.GetVisualDescendants().OfType<TextBlock>(),
                 chip => chip.Classes.Contains("chip-label") && chip.IsEffectivelyVisible && chip.Text == text);
+        }
+        finally
+        {
+            window.Close();
+            BooruComponentDispatcher.Wait(page.DisposeAsync().AsTask());
+        }
+    });
+
+    [Fact]
+    public void ReviewShowsDraftStatusAndTheFilterThatWillApplyWithItsOrigin() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaRuleScope board = MediaRuleScope.ForBoard("4chan", "g");
+        MediaRuleSet rules = new("r1", new[]
+        {
+            new MediaRule(MediaRuleScope.ForSource("4chan")) { ImageFilter = new(MediaImageFilterMode.Plugin, "meowchan.example", "blur", "1") },
+            new MediaRule(board) { ImageFilter = MediaImageFilterRule.Disabled }
+        });
+        RulesPage page = new(() => rules, (_, _) => throw new InvalidOperationException()) { IsAvailable = true };
+        Window window = new() { Content = page, Width = 1200, Height = 880 };
+        try
+        {
+            window.Show();
+            page.EditScope(MediaRuleScope.Global);
+            CheckReview(true, Texts.T("plugins.filterDisabled"), Texts.T("rules.builtin"));
+
+            page.EditScope(MediaRuleScope.ForBoard("4chan", "a"));
+            string source = Texts.T("rules.source") + " · 4chan";
+            CheckReview(true, "blur", source);
+
+            page.EditScope(board);
+            CheckReview(true, Texts.T("plugins.filterDisabled"), Texts.T("rules.board") + " · 4chan/g");
+            Assert.True(page.ShowWizardStep(RuleWizardStep.Settings));
+            page.RuleEnabled = false;
+            CheckReview(false, "blur", source);
+
+            void CheckReview(bool active, string filter, string origin)
+            {
+                Assert.True(page.ShowWizardStep(RuleWizardStep.Review));
+                ContextGestures.Settle(window);
+                CheckText("RuleEffectiveStatus", Texts.T(active ? "rules.overview.active" : "rules.overview.disabled"));
+                CheckText("RuleEffectiveFilter", filter);
+                CheckText("RuleFilterOrigin", Texts.T("rules.origin", origin));
+                Assert.Equal(!active, page.FindControl<TextBlock>("RuleDisabledHint")!.IsEffectivelyVisible);
+                if (!active) CheckText("RuleDisabledHint", Texts.T("rules.enabledHint"));
+            }
+
+            void CheckText(string name, string expected)
+            {
+                TextBlock block = page.FindControl<TextBlock>(name)!;
+                Assert.True(block.IsEffectivelyVisible, name);
+                Assert.Equal(expected, block.Text);
+            }
         }
         finally
         {
