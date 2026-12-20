@@ -133,23 +133,32 @@ internal static class DialogWindow
 internal sealed class DialogContentSize
 {
     private Size? _listSize;
+    private Size _compactSize;
     private double _listMinimum;
 
     internal void Update(Window window, bool compact, Size target)
     {
-        if (compact == _listSize.HasValue || window.WindowState != WindowState.Normal) return;
+        if (window.WindowState != WindowState.Normal || (!compact && !_listSize.HasValue)) return;
         Size current = window.ClientSize;
         if (current.Width <= 0 || current.Height <= 0) return;
+        bool resized = _listSize.HasValue && current != _compactSize;
         if (compact)
         {
-            _listSize = current;
-            _listMinimum = window.MinHeight;
-            window.MinHeight = Math.Min(window.MinHeight, WorkspaceMetrics.DialogMinimumSize(DialogSize.M).Height);
-            target = new Size(Math.Min(target.Width, current.Width), Math.Min(target.Height, current.Height));
+            if (resized) return;
+            if (!_listSize.HasValue)
+            {
+                _listSize = current;
+                _listMinimum = window.MinHeight;
+                window.MinHeight = Math.Min(window.MinHeight, WorkspaceMetrics.DialogMinimumSize(DialogSize.M).Height);
+            }
+            Size limit = _listSize.Value;
+            target = new Size(Math.Min(target.Width, limit.Width), Math.Min(target.Height, limit.Height));
+            _compactSize = target;
+            if (target == current) return;
         }
         else
         {
-            target = _listSize!.Value;
+            target = resized ? current : _listSize!.Value;
             _listSize = null;
             window.MinHeight = _listMinimum;
         }

@@ -32,6 +32,35 @@ public sealed class DialogPlacementRuleTests
         Assert.Equal(offers, DialogWindow.OffersMaximize(size, modal, heightToContent));
 
     [Fact]
+    public void ShortListsCanGrowAndRespectManualResizing() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Window dialog = DialogWindow.Create("List", DialogSize.L, modal: false);
+        DialogContentSize sizing = new();
+        dialog.Show();
+        try
+        {
+            foreach (double height in new[] { 520d, 580d })
+            {
+                sizing.Update(dialog, true, new Size(760, height));
+                ContextGestures.Settle(dialog);
+                Assert.Equal(height, dialog.ClientSize.Height);
+            }
+            sizing.Update(dialog, false, default);
+            ContextGestures.Settle(dialog);
+            Assert.Equal(WorkspaceMetrics.DialogPreferredSize(DialogSize.L), dialog.ClientSize);
+            sizing.Empty(dialog, true);
+            ContextGestures.Settle(dialog);
+            dialog.Height = 500;
+            ContextGestures.Settle(dialog);
+            sizing.Empty(dialog, true);
+            ContextGestures.Settle(dialog);
+            Assert.Equal(500d, dialog.ClientSize.Height);
+        }
+        finally { dialog.Close(); }
+    });
+
+    [Fact]
     public void ModalScrimCoversOnlyTheOwnerUntilClose() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
