@@ -125,13 +125,17 @@ public partial class MainWindow
 
     private static void FitInspectorCardActions(StackPanel panel, double width)
     {
-        Button[] buttons = panel.Children.OfType<Button>().Where(button => button.IsVisible).ToArray();
-        double needed = Math.Max(0, buttons.Length - 1) * panel.Spacing
-            + buttons.Sum(button => button.Content is IconLabel label ? Math.Max(28, label.WidthForLabel(true) + 10) : 28);
+        // The archive action keeps its localized string as Content. Its template
+        // supplies the same IconLabel as the other actions.
+        var actions = panel.Children.OfType<Button>().Where(button => button.IsVisible)
+            .Select(button => (Button: button, Label: button.Content as IconLabel
+                ?? button.GetVisualDescendants().OfType<IconLabel>().FirstOrDefault())).ToArray();
+        double needed = Math.Max(0, actions.Length - 1) * panel.Spacing
+            + actions.Sum(action => action.Label is { } label ? Math.Max(28, label.WidthForLabel(true) + 10) : 28);
         bool labels = needed <= width;
-        foreach (Button button in buttons)
+        foreach (var (button, label) in actions)
         {
-            if (button.Content is IconLabel label) label.ShowLabel = labels;
+            if (label != null) label.ShowLabel = labels;
             button.Width = labels ? double.NaN : 28;
         }
     }

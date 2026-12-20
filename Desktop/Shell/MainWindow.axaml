@@ -1191,7 +1191,7 @@
                                                 </controls:MinLineWrapPanel>
                                                 <StackPanel x:Name="InspectorInfoActions" Orientation="Horizontal" Grid.Row="1" Spacing="8" VerticalAlignment="Center" IsVisible="False">
                                                     <Button x:Name="InspectorInfoGallery" Classes="subtle inspector-info-button inspector-info-card-action" Click="OnInspectorInfoActionClick" />
-                                                    <Button x:Name="InspectorInfoArchive" Classes="subtle inspector-info-button inspector-info-card-action settings-action-text" Click="OnInspectorInfoActionClick" />
+                                                    <Button x:Name="InspectorInfoArchive" Classes="subtle inspector-info-button inspector-info-card-action" Click="OnInspectorInfoActionClick" />
                                                     <Button x:Name="InspectorInfoExport" Classes="subtle inspector-info-button inspector-info-card-action" Click="OnInspectorInfoActionClick" />
                                                 </StackPanel>
                                               </Grid>

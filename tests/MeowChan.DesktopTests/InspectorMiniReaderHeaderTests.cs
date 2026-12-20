@@ -12,6 +12,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -530,7 +531,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Border inspector = fixture.Find<Border>("WorkspaceInspector");
         Grid host = fixture.Find<Grid>("WorkspaceContentGrid");
         host.ColumnDefinitions[2].Width = new GridLength(width + inspector.Bounds.Width - layout.Bounds.Width);
-        fixture.Layout();
+        ContextGestures.Settle(window);
         Assert.Equal(width, layout.Bounds.Width, 0);
 
         InlineLinkText title = fixture.Find<InlineLinkText>("InspectorThreadTitleLink");
@@ -565,7 +566,8 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.True(new Rect(layout.Bounds.Size).Inflate(0.5).Contains(In(control)));
         });
         Assert.True(source.IsEffectivelyVisible);
-        Assert.All(OriginLinks(source), link => Assert.False(link.IsTrimmed));
+        Assert.All(OriginLinks(source), link => Assert.False(link.IsTrimmed,
+            $"Link {link.Text} in {link.Bounds}, origin {source.Bounds}, title {title.Bounds}, status {statusControl.Bounds}"));
         Assert.True(source.Bounds.Width > 0);
         Assert.InRange(Math.Abs(In(source).Center.Y - In(statusButton).Center.Y), 0, 2);
         Control favorite = fixture.Find<Control>("InspectorThreadFavorite");
@@ -1314,15 +1316,23 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.Same(rightHost, inspector.Parent);
             Assert.Equal(bottom ? 2 : 0, Grid.GetRow(inspector));
             double chrome = inspector.Bounds.Width - layout.Bounds.Width;
-            foreach (int width in new[] { 324, 783, 784, 1203, 1204, 1740 })
+            // Exercise the current breakpoints from below. Only the bottom dock can exceed 1200 DIP.
+            int maximum = bottom ? 1740 : (int)(Config.DownloadsInspectorDockWidthMaximum - chrome);
+            int two = DownloadsInfoLayoutSettings.TwoColumnsWidthDefault;
+            int wide = DownloadsInfoLayoutSettings.ThreeColumnsWidthDefault;
+            foreach (int width in new[] { 324, two - 1, two, wide - 1, wide, maximum })
             {
                 if (bottom) inspector.Width = width + chrome;
                 else rightHost.ColumnDefinitions[2].Width = new GridLength(width + chrome);
-                int columns = width >= DownloadsInfoLayoutSettings.TwoColumnsWidthDefault ? 2 : 1;
+                int columns = width >= two ? 2 : 1;
+                // SizeChanged queues the card layout at Background. Wait through that
+                // pass even when the previous and current widths both use one column.
+                window.UpdateLayout();
+                await Dispatcher.UIThread.InvokeAsync(() => window.UpdateLayout(), DispatcherPriority.ApplicationIdle);
                 await BooruTestSupport.WaitAsync(() =>
                 {
-                    fixture.Layout();
-                    return grid.IsArrangeValid && grid.ColumnDefinitions.Count == columns
+                    ContextGestures.Settle(window);
+                    return grid.IsArrangeValid && actions.IsArrangeValid && grid.ColumnDefinitions.Count == columns
                         && (Math.Abs(layout.Bounds.Width - width) < 0.5);
                 }, $"the arranged Info content at {width} DIP ({(bottom ? "bottom" : "right")} dock)");
                 Assert.Equal(width, layout.Bounds.Width, 0);
@@ -1367,7 +1377,14 @@ public sealed class InspectorMiniReaderHeaderTests
                     Assert.True(button.IsEffectivelyVisible);
                     Assert.InRange(Math.Abs(At(button).Y - At(actions.Children[0]).Y), 0, 1);
                     Assert.Equal(28, button.Bounds.Height, 1);
-                    if (metricsCard.Bounds.Width <= 324) Assert.Equal(28, button.Bounds.Width, 1);
+                    IconLabel face = Assert.Single(button.GetVisualDescendants().OfType<IconLabel>());
+                    Assert.True(face.IconSlot.IsEffectivelyVisible && face.IconSlot.Bounds.Width > 0);
+                    if (metricsCard.Bounds.Width <= 324)
+                    {
+                        Assert.False(face.ShowLabel);
+                        Assert.Equal(28, button.Bounds.Width, 1);
+                    }
+                    else Assert.True(face.ShowLabel);
                     Assert.True(At(button).X + button.Bounds.Width <= At(actions).X + actions.Bounds.Width + 1);
                 });
 
