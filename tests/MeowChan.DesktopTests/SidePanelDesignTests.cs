@@ -164,21 +164,28 @@ public sealed class SidePanelDesignTests
             Near(line.Bottom + 12, In(children[i + 1], frame).Top);
         }
         Assert.True(heading.IsEffectivelyVisible);
-        Near(left, In(heading, frame).Left);
+        // The Post segment nests both bodies inside disclosures. The tag editor is flat.
+        double bodyLeft = sections.Tags is MediaInfoSection ? left + WorkspaceMetrics.Space12 : left;
+        Near(bodyLeft, In(heading, frame).Left);
         Assert.Contains("workspace-meta", heading.Classes);
         Assert.Equal(FontWeight.SemiBold, heading.FontWeight);
-        MediaFactGrid facts = Assert.Single(sections.Info!.GetVisualDescendants().OfType<MediaFactGrid>());
-        Near(left, In(facts, frame).Left);
+        MediaFactGrid facts = Assert.Single(sections.Info!.GetVisualDescendants().OfType<MediaFactGrid>(),
+            grid => grid.Name == "GalleryPostFacts");
+        Near(bodyLeft, In(facts, frame).Left);
         for (int i = 0; i < facts.Children.Count; i += 2)
         {
-            TextBlock label = (TextBlock)facts.Children[i], value = (TextBlock)facts.Children[i + 1];
+            TextBlock label = Assert.IsType<TextBlock>(facts.Children[i]);
+            Control cell = facts.Children[i + 1];
+            // The hash shares its cell with the copy action.
+            TextBlock value = cell as TextBlock ?? Assert.Single(cell.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                text => text.Name == "ReaderMediaSidebarHash");
             Near(12, label.FontSize);
             Near(12, value.FontSize);
             Assert.Equal(FontWeight.Normal, value.FontWeight);
             Assert.Equal(frame.FindResource(frame.ActualThemeVariant, "Workspace.Muted"), label.Foreground);
             Assert.Equal(frame.FindResource(frame.ActualThemeVariant, "Workspace.Text"), value.Foreground);
-            if (right - left < WorkspaceMetrics.MediaFactStackWidth) Near(label.Bounds.Left, value.Bounds.Left);
-            else Assert.True(value.Bounds.Left > label.Bounds.Right);
+            if (facts.Bounds.Width < WorkspaceMetrics.MediaFactStackWidth) Near(label.Bounds.Left, cell.Bounds.Left);
+            else Assert.True(cell.Bounds.Left > label.Bounds.Right);
         }
         Button[] actions = sections.Actions!.GetVisualDescendants().OfType<Button>()
             .Where(button => button.IsEffectivelyVisible)
@@ -215,16 +222,16 @@ public sealed class SidePanelDesignTests
                 Rect previous = In(actions[i - 1], frame);
                 if (i == 1 && filled && actions[i].Parent == actions[i - 1].Parent)
                 {
-                    if (right - left < WorkspaceMetrics.MediaFactStackWidth)
+                    if (contentRight - left < WorkspaceMetrics.MediaFactStackWidth)
                     {
                         Near(previous.Bottom + 8, button.Top);
-                        Near(right, previous.Right);
-                        Near(right, button.Right);
+                        Near(contentRight, previous.Right);
+                        Near(contentRight, button.Right);
                     }
                     else
                     {
                         Near(previous.Top, button.Top);
-                        Near(right, button.Right);
+                        Near(contentRight, button.Right);
                         Near(previous.Width, button.Width);
                     }
                 }
@@ -298,7 +305,7 @@ public sealed class SidePanelDesignTests
                     {
                         Rect input = In(editor.Input, frame);
                         Near(left, input.Left);
-                        Near(right, input.Right);
+                        Near(In(sections, frame).Right, input.Right);
                         Near(32, input.Height);
                         Near(In(editor.Title, frame).Bottom + 4, input.Top);
                     }
@@ -355,6 +362,7 @@ public sealed class SidePanelDesignTests
         ReaderMediaSidebar panel = new(keepInlineEditor: true) { DecisionKeyContext = host, BorderThickness = new Thickness(1, 0),
             OpenTagsAsync = (anchor, _) => { editorAnchor = anchor; return Task.CompletedTask; } };
         using Bitmap picture = new(SamplePicture());
+        panel.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarAutoHide = false });
         panel.Describe("No. 22490087", "evening.jpg", "1920×1080", true, new(2, 64, false), 2300000, "sample");
         panel.ConfigureRating(() => true, () => 3, _ => Task.CompletedTask);
         panel.ConfigureFavorite(() => true, () => false, () => Task.CompletedTask);
