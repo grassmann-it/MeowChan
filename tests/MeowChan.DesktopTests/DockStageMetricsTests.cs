@@ -30,6 +30,23 @@ namespace MeowChan.DesktopTests;
 public sealed class DockStageMetricsTests
 {
     [Theory]
+    [InlineData(960)]
+    [InlineData(1920)]
+    public void HorizontalRatingBarSharesTheStageEdgesWithoutAnInfoColumn(int width) =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            Border picture = new();
+            MediaStageBar bar = new("HorizontalRating");
+            bar.EnableRating();
+            MediaStageLayout stage = new(picture, bar) { Horizontal = true, Obscured = false };
+            ReaderMediaSidebarLayoutTests.Layout(stage, new Size(width, 340));
+            Assert.Equal(picture.Bounds.Left, bar.Bounds.Left);
+            Assert.Equal(picture.Bounds.Right, bar.Bounds.Right);
+            Assert.Equal(picture.Bounds.Bottom, bar.Bounds.Top);
+            Assert.Equal(width, bar.Bounds.Width);
+        });
+
+    [Theory]
     [InlineData(960, 700, 152)]
     [InlineData(1380, 860, 232)]
     [InlineData(1920, 1040, 292)]

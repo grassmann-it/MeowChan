@@ -572,10 +572,9 @@ internal sealed class MediaStageLayout : Panel
             else
                 height = available;
             if (editorShown && !sectionsShown) editor = free - height;
-            double width = Horizontal ? Math.Min(size.Width, 640) : size.Width;
             double y = _overlay ? Math.Max(0, height - band) : height;
             double detailsStart = _overlay ? height : height + band;
-            return (new Rect(0, 0, size.Width, height), new Rect((size.Width - width) / 2, y, width, band),
+            return (new Rect(0, 0, size.Width, height), new Rect(0, y, size.Width, band),
                 new Rect(0, detailsStart + editor, size.Width, Math.Max(0, free - height - editor)), default,
                 new Rect(0, detailsStart, size.Width, editor));
         }
