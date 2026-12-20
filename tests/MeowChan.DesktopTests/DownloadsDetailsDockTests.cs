@@ -13,6 +13,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
+using MeowChan.Persistence;
 using Semi.Avalonia.DataGrid;
 using static MeowChan.DesktopTests.DownloadWindowFixture;
 
@@ -458,6 +459,36 @@ public sealed class DownloadsDetailsDockTests
             }
             return Task.CompletedTask;
         });
+
+    [Fact]
+    public void HalfHeightDockKeepsReadingSpaceBelowAStorageWarning() => RunWithGrid(fixture =>
+    {
+        Config config = fixture.Window.SessionHost.Config;
+        Assert.Equal(140, config.DownloadsInfoLayout.NoticeReadingHeight);
+        Assert.Equal(72, (config.DownloadsInfoLayout with { NoticeReadingHeight = 1 }).NoticeReadingHeight);
+        Assert.Equal(320, (config.DownloadsInfoLayout with { NoticeReadingHeight = 999 }).NoticeReadingHeight);
+        config.DownloadsDetailsDockSize = DetailsDockSize.Half;
+        fixture.Window.PlatformImpl!.Resize(new Size(960, 700), WindowResizeReason.Application);
+        fixture.ShowThreads([Thread(1, status: MediaWorkStatus.NeedsIntervention), Thread(2)]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.SelectInspectorTab("InspectorInfoTab");
+        fixture.Layout();
+        fixture.Layout();
+        var body = fixture.Find<ScrollViewer>("InspectorInfoBody");
+        var notice = fixture.Find<Control>("InspectorInfoNotice");
+        Assert.True(notice.IsEffectivelyVisible && notice.Bounds.Height > 0);
+        double after = notice.TranslatePoint(new Point(0, notice.Bounds.Height), body)!.Value.Y
+            + fixture.Find<StackPanel>("InspectorInfoContent").Spacing;
+        Assert.True(body.Bounds.Height - after >= config.DownloadsInfoLayout.NoticeReadingHeight - 1);
+        Assert.True(fixture.Threads.Bounds.Height >= fixture.Threads.ColumnHeaderHeight
+            + config.DownloadsDetailsListRows * fixture.Threads.RowHeight - 1);
+        fixture.Select(2);
+        fixture.Layout();
+        Assert.False(notice.IsEffectivelyVisible);
+        Assert.Equal(DetailsDockSize.Half, config.DownloadsDetailsDockSize);
+        return Task.CompletedTask;
+    });
 
     [Theory]
     [InlineData(800, 600, DetailsDockSize.Compact)]

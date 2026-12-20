@@ -37,6 +37,13 @@ public partial class MainWindow
             _downloadsDetailsLastExpanded = _config.DownloadsDetailsDockSize;
         DownloadsIntakeSection.SizeChanged += (_, e) => { if (e.HeightChanged) QueueWorkspaceLayout(); };
         DownloadsResultsHeader.SizeChanged += (_, e) => { if (e.HeightChanged) QueueWorkspaceLayout(); };
+        InspectorInfoNotice.SizeChanged += (_, e) => { if (e.HeightChanged && _downloadsDetailsAtBottom) QueueWorkspaceLayout(); };
+        InspectorInfoNotice.PropertyChanged += NoticeVisibilityChanged;
+        InspectorInfoBody.PropertyChanged += NoticeVisibilityChanged;
+        void NoticeVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (_downloadsDetailsAtBottom && e.Property == Visual.IsVisibleProperty) QueueWorkspaceLayout();
+        }
         DownloadsDetailsGrip.AllowShiftDrag = true;
         DownloadsDetailsGrip.ResizeStarted = () => _downloadsDetailsDragOrigin = _downloadsDetailsFit.Height;
         DownloadsDetailsGrip.ResizeMoved = delta =>
@@ -74,6 +81,17 @@ public partial class MainWindow
     {
         DetailsDockFit fit = DetailsDockRules.Fit(wish.Size, wish.Height, fullHeight, available, listMinimum);
         if (fit.ListHidden) return fit with { Height = Math.Max(0, fit.Height - intakeAboveList) };
+        // A warning and its actions share the Info scroll area. Enlarge only the automatic
+        // half-height preset, respecting both the configured row count and explicit drag sizes.
+        if (fit.Effective == DetailsDockSize.Half && _downloadsDetailsDrag == null && !IsDownloadsWatcherTab
+            && InspectorInfoBody.IsVisible && InspectorInfoNotice.IsVisible && InspectorInfoNotice.Bounds.Height > 0)
+        {
+            RowDefinitions rows = InspectorLayout.RowDefinitions;
+            double chrome = DetailsDockRules.Grip + rows[0].ActualHeight + rows[1].ActualHeight + rows[2].ActualHeight;
+            double notice = InspectorInfoContent.Margin.Top + InspectorInfoNotice.Bounds.Height + InspectorInfoContent.Spacing;
+            double minimum = Math.Min(available - listMinimum, chrome + notice + _config.DownloadsInfoLayout.NoticeReadingHeight);
+            if (fit.Height < minimum) fit = fit with { Height = minimum };
+        }
         if (keepContent)
         {
             double minimum = Math.Min(DownloadsActivePreviewMinimumHeight(bottom: true), available - listMinimum);

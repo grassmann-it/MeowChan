@@ -25,6 +25,7 @@
     "settings.downloads.info.threeColumnsWidth": "在首帖旁显示回复的宽度",
     "settings.downloads.info.twoColumnsWidth": "信息区块并排显示的宽度",
     "settings.downloads.info.watchHeight": "达到此高度时展开监视",
+    "settings.downloads.info.noticeReadingHeight": "半高面板中提示下方的最小阅读高度",
     "settings.mediaPrivacy.enabled": "模糊本地媒体预览",
     "settings.mediaPrivacy.hint": "在预览上移动指针可短暂显示清晰画面。图库中已打开的图片仍保持清晰。",
     "settings.mediaPrivacy.areas": "受保护的区域",

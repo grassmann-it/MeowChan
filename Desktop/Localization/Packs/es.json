@@ -26,6 +26,7 @@
     "settings.downloads.info.threeColumnsWidth": "Ancho para respuestas junto a la publicación inicial",
     "settings.downloads.info.twoColumnsWidth": "Ancho para las secciones de información en paralelo",
     "settings.downloads.info.watchHeight": "Abrir el seguimiento a partir de esta altura",
+    "settings.downloads.info.noticeReadingHeight": "Altura mínima de lectura bajo los avisos en el panel a media altura",
     "settings.mediaPrivacy.enabled": "Difuminar las vistas previas de medios locales",
     "settings.mediaPrivacy.hint": "Mueve el puntero sobre una vista previa para revelarla brevemente. La imagen abierta en la galería permanece nítida.",
     "settings.mediaPrivacy.areas": "Áreas protegidas",

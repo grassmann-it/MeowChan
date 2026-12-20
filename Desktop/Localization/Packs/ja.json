@@ -25,6 +25,7 @@
     "settings.downloads.info.threeColumnsWidth": "最初の投稿の横に返信を表示する幅",
     "settings.downloads.info.twoColumnsWidth": "情報セクションを横に並べる幅",
     "settings.downloads.info.watchHeight": "監視を開く最小の高さ",
+    "settings.downloads.info.noticeReadingHeight": "高さが半分のドックで通知の下に確保する最小の表示高さ",
     "settings.mediaPrivacy.enabled": "ローカルメディアのプレビューをぼかす",
     "settings.mediaPrivacy.hint": "プレビュー上でポインターを動かすと、一時的にくっきり表示されます。ギャラリーで開いている画像はぼかされません。",
     "settings.mediaPrivacy.areas": "保護する場所",

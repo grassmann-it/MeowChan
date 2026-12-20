@@ -27,6 +27,7 @@
     "settings.downloads.info.threeColumnsWidth": "Szerokość dla odpowiedzi obok pierwszego postu",
     "settings.downloads.info.twoColumnsWidth": "Szerokość sekcji informacji obok siebie",
     "settings.downloads.info.watchHeight": "Otwórz obserwację od tej wysokości",
+    "settings.downloads.info.noticeReadingHeight": "Minimalna wysokość tekstu pod powiadomieniami w panelu o połowie wysokości",
     "settings.mediaPrivacy.enabled": "Rozmywaj podglądy lokalnych multimediów",
     "settings.mediaPrivacy.hint": "Porusz wskaźnikiem nad podglądem, aby na chwilę go odsłonić. Obraz otwarty w galerii pozostaje ostry.",
     "settings.mediaPrivacy.areas": "Chronione obszary",

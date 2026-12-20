@@ -26,6 +26,7 @@
     "settings.downloads.info.threeColumnsWidth": "Largeur pour les réponses à côté du message initial",
     "settings.downloads.info.twoColumnsWidth": "Largeur des sections d’information côte à côte",
     "settings.downloads.info.watchHeight": "Ouvrir le suivi à partir de cette hauteur",
+    "settings.downloads.info.noticeReadingHeight": "Hauteur de lecture minimale sous les avis dans le panneau à mi-hauteur",
     "settings.mediaPrivacy.enabled": "Flouter les aperçus des médias locaux",
     "settings.mediaPrivacy.hint": "Déplacez le pointeur sur un aperçu pour l’afficher brièvement. L’image ouverte dans la galerie reste nette.",
     "settings.mediaPrivacy.areas": "Zones protégées",

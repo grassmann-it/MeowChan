@@ -27,6 +27,7 @@
     "settings.downloads.info.threeColumnsWidth": "Šířka pro odpovědi vedle úvodního příspěvku",
     "settings.downloads.info.twoColumnsWidth": "Šířka informačních sekcí vedle sebe",
     "settings.downloads.info.watchHeight": "Otevřít sledování od této výšky",
+    "settings.downloads.info.noticeReadingHeight": "Minimální výška pro čtení pod oznámeními v panelu s poloviční výškou",
     "settings.mediaPrivacy.enabled": "Rozmazat náhledy místních médií",
     "settings.mediaPrivacy.hint": "Pohybem ukazatele nad náhledem ho na chvíli odkryjete. Otevřený obrázek v galerii zůstane ostrý.",
     "settings.mediaPrivacy.areas": "Chráněné oblasti",

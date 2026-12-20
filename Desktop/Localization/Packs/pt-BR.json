@@ -26,6 +26,7 @@
     "settings.downloads.info.threeColumnsWidth": "Largura para respostas ao lado da publicação inicial",
     "settings.downloads.info.twoColumnsWidth": "Largura para seções de informações lado a lado",
     "settings.downloads.info.watchHeight": "Abrir monitoramento a partir desta altura",
+    "settings.downloads.info.noticeReadingHeight": "Altura mínima de leitura abaixo dos avisos no painel com metade da altura",
     "settings.mediaPrivacy.enabled": "Desfocar prévias de mídias locais",
     "settings.mediaPrivacy.hint": "Mova o ponteiro sobre uma prévia para revelá-la por um momento. A imagem aberta na galeria permanece nítida.",
     "settings.mediaPrivacy.areas": "Áreas protegidas",

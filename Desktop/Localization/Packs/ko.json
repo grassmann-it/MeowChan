@@ -25,6 +25,7 @@
     "settings.downloads.info.threeColumnsWidth": "첫 게시물 옆에 답글을 표시할 너비",
     "settings.downloads.info.twoColumnsWidth": "정보 섹션을 나란히 표시할 너비",
     "settings.downloads.info.watchHeight": "이 높이부터 감시 열기",
+    "settings.downloads.info.noticeReadingHeight": "절반 높이 패널에서 알림 아래에 확보할 최소 읽기 높이",
     "settings.mediaPrivacy.enabled": "로컬 미디어 미리보기 흐리게 표시",
     "settings.mediaPrivacy.hint": "미리보기 위에서 포인터를 움직이면 잠시 선명하게 표시됩니다. 갤러리에서 열어 둔 이미지는 선명하게 유지됩니다.",
     "settings.mediaPrivacy.areas": "보호할 영역",

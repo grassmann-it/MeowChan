@@ -27,6 +27,7 @@
     "settings.downloads.info.threeColumnsWidth": "Ширина для ответов рядом с первым сообщением",
     "settings.downloads.info.twoColumnsWidth": "Ширина для разделов сведений рядом",
     "settings.downloads.info.watchHeight": "Открывать наблюдение с этой высоты",
+    "settings.downloads.info.noticeReadingHeight": "Минимальная высота области чтения под уведомлениями в панели на половину высоты",
     "settings.mediaPrivacy.enabled": "Размывать миниатюры локальных медиафайлов",
     "settings.mediaPrivacy.hint": "Подвигайте указателем над миниатюрой, чтобы ненадолго увидеть её чётко. Открытое в галерее изображение остаётся чётким.",
     "settings.mediaPrivacy.areas": "Защищённые разделы",
