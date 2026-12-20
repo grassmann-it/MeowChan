@@ -178,14 +178,14 @@ public sealed class SettingsCategoryNavigationTests
             {
                 ContextGestures.Click(shortcutsButton);
                 Settle(window);
-                AssertSynced(editor, "settings.shortcuts");
+                AssertSynced(editor, "settings.shortcuts", headingVisible: false);
 
                 ContextGestures.Click(interfaceButton);
                 Settle(window);
                 AssertSynced(editor, "settings.interface");
                 ToggleProvider(shortcutsButton).Toggle();
                 Settle(window);
-                AssertSynced(editor, "settings.shortcuts");
+                AssertSynced(editor, "settings.shortcuts", headingVisible: false);
                 ContextGestures.Click(interfaceButton);
                 Settle(window);
                 AssertSynced(editor, "settings.interface");
@@ -279,7 +279,7 @@ public sealed class SettingsCategoryNavigationTests
         Assert.IsAssignableFrom<IToggleProvider>(
             ControlAutomationPeer.CreatePeerForElement(button)!.GetProvider<IToggleProvider>());
 
-    private static void AssertSynced(SettingsEditor editor, string expectedId)
+    private static void AssertSynced(SettingsEditor editor, string expectedId, bool headingVisible = true)
     {
         ToggleButton[] buttons = editor.FindControl<StackPanel>("SettingsCategoryLinks")!
             .Children.OfType<ToggleButton>().ToArray();
@@ -303,7 +303,7 @@ public sealed class SettingsCategoryNavigationTests
         {
             Assert.Empty(visibleHeaders);
             ShortcutEditor shortcuts = editor.FindControl<ShortcutEditor>("ShortcutsEditor")!;
-            Assert.True(shortcuts.SectionHeading.IsEffectivelyVisible);
+            Assert.Equal(headingVisible, shortcuts.SectionHeading.IsEffectivelyVisible);
         }
         else
         {

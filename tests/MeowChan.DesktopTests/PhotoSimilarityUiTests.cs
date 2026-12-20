@@ -1624,6 +1624,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 "similarity progress or results after opting in");
 
             Assert.True(host.Config.PhotoHashEnabled);
+            Assert.True(editor.RevealSetting(SettingsFieldId.PhotoHashEnabled));
             Assert.True(ByName<ToggleSwitch>(editor, SettingsFieldId.InputName(SettingsFieldId.PhotoHashEnabled)).IsChecked == true);
             Assert.Equal((decimal)host.Config.RecheckTimer + 1, editor.RecheckTimer);
             Assert.False(host.Config.PhotoHashVideoPostersEnabled);
