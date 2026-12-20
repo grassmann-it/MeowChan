@@ -12,6 +12,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Views.Shortcuts;
 using MeowChan.DesktopSmoke;
 using MeowChan.Favorites;
@@ -174,12 +175,15 @@ public sealed class OtherLanguagesLayoutAndTextTests : IDisposable
         finally { window.Close(); }
     });
 
-    [Fact]
-    public void QuickSettingsPopover_TabsAndChoiceEditorsFitWithoutTruncationInAllTwelveLanguages() => BooruComponentDispatcher.Run(async () =>
+    [Theory]
+    [InlineData(100)]
+    [InlineData(150)]
+    public void QuickSettingsPopover_TabsAndChoiceEditorsFitWithoutTruncationInAllTwelveLanguages(int textPercent) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Config config = new()
         {
+            UiTextPercent = textPercent,
             ReaderMediaSidebar = true,
             ReaderTextlessLargeImages = true,
             ReaderFocusedMediaEnlarge = true,
@@ -193,6 +197,9 @@ public sealed class OtherLanguagesLayoutAndTextTests : IDisposable
         };
         using QuickSettingsSurface surface = new(QuickSettingsSurfaces.Get(QuickSettingsSurfaces.Reader), host, "TestQuickSettings");
         Window window = new() { Content = surface, Width = 420, Height = 960 };
+        if (textPercent != 100)
+            DesignTokenRuntime.WriteResources(Assert.IsType<ResourceDictionary>(window.Resources),
+                ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!);
         try
         {
             window.Show();
@@ -228,6 +235,11 @@ public sealed class OtherLanguagesLayoutAndTextTests : IDisposable
                         {
                             combo.SelectedItem = item;
                             ContextGestures.Settle(window);
+                            TextBlock selected = Assert.Single(combo.GetVisualDescendants().OfType<TextBlock>(),
+                                text => text.IsEffectivelyVisible && text.Text == item.Label);
+                            Assert.True(selected.Bounds.Width > 0 && selected.Bounds.Height > 0);
+                            Assert.Equal(TextWrapping.Wrap, selected.TextWrapping);
+                            if (textPercent > 100) Assert.True(selected.FontSize > 13, $"Unscaled choice {field.Id}: {selected.FontSize}");
                             IReadOnlyList<ControlTextFitFinding> choiceFindings = ControlTextFitCheck.Inspect(combo);
                             Assert.True(choiceFindings.Count == 0,
                                 FormatFindings($"QuickSettingsSurface {field.Id} option '{item.Label}' ({language})", choiceFindings));

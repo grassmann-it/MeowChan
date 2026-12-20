@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -46,8 +47,6 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
     private const double DefaultNumericEditorWidth = 144;
     private const double DefaultSliderEditorWidth = 168;
     private const double MaxEditorShare = 0.60;
-    // Left selector padding (12) + icon-text gap (6) + chevron slot (14) + right spacer (12) + border/rounding headroom (6).
-    private const double ComboBoxChromeWidth = WorkspaceMetrics.Space12 + WorkspaceMetrics.IconTextGap + WorkspaceMetrics.ChevronNormal + WorkspaceMetrics.Space12 + 6;
     private const double TabHorizontalChromeWidth = 2 * WorkspaceMetrics.Space8 + 2;
     private const double DefaultBodySize = 13;
 
@@ -96,6 +95,34 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
     internal sealed record ChoiceItem(string Value, string Label)
     {
         public override string ToString() => Label;
+    }
+
+    private sealed class ChoiceLabel : TextBlock
+    {
+        private double _wrapWidth;
+
+        protected override Type StyleKeyOverride => typeof(TextBlock);
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            _wrapWidth = availableSize.Width;
+            Size measured = base.MeasureOverride(availableSize);
+            // A wrapped line can fit its glyphs while the break space still projects
+            // past the edge. Reserve the actual trailing advance for that font.
+            if (TextLayout.WidthIncludingTrailingWhitespace <= _wrapWidth || TextLayout.TextLines.Count < 2)
+                return measured;
+            double trailing = TextLayout.TextLines.Max(line => line.WidthIncludingTrailingWhitespace - line.Width);
+            if (trailing <= 0 || trailing >= _wrapWidth) return measured;
+            _wrapWidth -= trailing;
+            Size wrapped = base.MeasureOverride(availableSize.WithWidth(_wrapWidth));
+            return new Size(availableSize.Width, wrapped.Height);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            base.ArrangeOverride(finalSize.WithWidth(Math.Min(finalSize.Width, _wrapWidth)));
+            return finalSize;
+        }
     }
 
     internal QuickSettingsSurface(QuickSettingsSpec spec, QuickSettingsHost host, string name = "QuickSettings", QuickSettingsApplier? applier = null,
@@ -344,7 +371,8 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
             string title = Texts.T(tab.TitleKey);
             ToggleButton button = new()
             {
-                Content = title, Name = _name + "Tab" + PascalCase(tab.Id), Classes = { "segment" }, Tag = tab.Id,
+                Content = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center },
+                Name = _name + "Tab" + PascalCase(tab.Id), Classes = { "segment" }, Tag = tab.Id,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
                 Padding = new Thickness(8, 4), IsChecked = tab.Id == _activeTab
             };
@@ -575,6 +603,11 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
                 ComboBox box = new()
                 {
                     HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    // The template measures the selection in the space left by the glyph and padding.
+                    // Let the row grow if the actual font or viewport differs from the preferred column sizing.
+                    SelectionBoxItemTemplate = new FuncDataTemplate<ChoiceItem>((item, _) =>
+                        new ChoiceLabel { Text = item?.Label, TextWrapping = TextWrapping.Wrap }),
                     ItemsSource = choice.Choices.Select(option => new ChoiceItem(option.Value, option.Label)).ToArray()
                 };
                 box.SelectionChanged += (_, _) => { if (box.SelectedItem is ChoiceItem item) Edited(field, item.Value); };
@@ -692,7 +725,7 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
     /// Computes the editor column width from the field's longest option, capped at 60 % of the row.
     /// When the longest option still needs more room (or would break a label word), the label stands above a full-width editor.
     /// </summary>
-    internal static EditorRowSizing ComputeEditorRowSizing(QuickSettingField field, string label, bool indented,
+    private EditorRowSizing ComputeEditorRowSizing(QuickSettingField field, string label, bool indented,
         Func<string, double> measureText, Config? config = null)
     {
         double rowWidth = indented ? CardRowWidth - ConditionalIndent : CardRowWidth;
@@ -714,7 +747,14 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
                     double width = measureText(unlisted);
                     if (width > maxText) maxText = width;
                 }
-                needed = Math.Max(MinChoiceEditorWidth, Math.Ceiling(maxText + ComboBoxChromeWidth));
+                // Match SelectorGrid and SelectorGlyph in ComboBox.axaml. Until the theme is
+                // available, give the choice its own row instead of guessing its insets.
+                if (!this.TryFindResource("ComboBoxSelectorDefaultPadding", ActualThemeVariant, out var inset) || inset is not Thickness padding
+                    || !this.TryFindResource("Workspace.Layout.Space.IconText", ActualThemeVariant, out var space) || space is not double gap
+                    || !this.TryFindResource("Workspace.Icon.Slot.Chevron", ActualThemeVariant, out var slot) || slot is not double glyph
+                    || !this.TryFindResource("Workspace.Space.12", ActualThemeVariant, out var end) || end is not double spacer)
+                    return new EditorRowSizing(rowWidth, Stacked: true);
+                needed = Math.Max(MinChoiceEditorWidth, Math.Ceiling(maxText + padding.Left + padding.Right + gap + glyph + spacer));
                 break;
             }
             case QuickIntegerField { AsSlider: true }:
