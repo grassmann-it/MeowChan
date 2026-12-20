@@ -43,10 +43,6 @@ public sealed class QuickTagScrollFlowTests
             Application app = TokenApplication.Bind();
             app.Styles.Insert(0, new SemiTheme());
             app.Styles.Insert(1, new UrsaSemiTheme());
-            app.Styles.Add(new Style(selector => selector.OfType<Button>().Class(WorkspaceChips.SourceButton))
-            {
-                Setters = { new Setter(Layoutable.WidthProperty, 96d), new Setter(Layoutable.HeightProperty, 28d) }
-            });
             Texts.Initialize(); Texts.SetLanguage("en");
             using TempDirectory temp = new();
             using ProfileLease lease = ProfileLease.Acquire(temp.Path);
@@ -81,6 +77,12 @@ public sealed class QuickTagScrollFlowTests
             GallerySidePanel? panel = host == "panel" ? new GallerySidePanel(new PanelCloseButton("Close"))
                 { TagContent = surface, Segment = GallerySidePanelSegment.Tags } : null;
             Root root = new() { Child = popover?.Frame ?? (Control?)panel ?? surface };
+            // The standalone logical root does not inherit application styles.
+            // Four 52 DIP chips with three 8 DIP gaps fit in the narrow panel.
+            root.Styles.Add(new Style(selector => selector.OfType<Button>().Class(WorkspaceChips.SourceButton))
+            {
+                Setters = { new Setter(Layoutable.WidthProperty, 52d), new Setter(Layoutable.HeightProperty, 28d) }
+            });
             ScrollViewer scroll = popover == null ? Assert.IsType<ScrollViewer>(surface.Content)
                 : Assert.Single(Assert.IsType<Grid>(surface.Content).Children.OfType<ScrollViewer>());
             // The popover delegates its bounded viewport to the reusable surface, as does the gallery panel: never two active owners.
@@ -128,7 +130,11 @@ public sealed class QuickTagScrollFlowTests
                 bool capped = host != "panel";
                 int shownBefore = surface.Shown.Count;
                 if (capped) Assert.InRange(surface.SuggestionButtons.Select(button => button.TranslatePoint(default, surface)!.Value.Y).Distinct().Count(), 1, QuickTagSurface.FlowSuggestionRows);
-                else Assert.Equal(width == 280 ? 16 : 18, surface.Shown.Count);
+                else
+                {
+                    Assert.All(surface.SuggestionButtons, chip => Assert.Equal(52, chip.Bounds.Width));
+                    Assert.Equal(width == 280 ? 16 : 18, surface.Shown.Count);
+                }
                 Assert.True(scroll.Extent.Height > scroll.Viewport.Height * 2, $"extent={scroll.Extent}; viewport={scroll.Viewport}; scroll={scroll.Bounds}; presenter={presenter.Bounds}; presenterExtent={presenter.Extent}; presenterViewport={presenter.Viewport}; content={contentSize(scroll)}");
                 // Ignore the input's closed autocomplete template; neither tag block has an inner viewport.
                 Grid content = Assert.IsType<Grid>(scroll.Content);
