@@ -248,12 +248,12 @@ public partial class ArchivePage
         ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("nav.archive"));
         bool Ready() => _available && !_ended && !_busy && !IsReaderDialogOpen;
         void Add(string id, Action execute, Func<bool>? eligible = null, string? reason = null,
-            Func<int>? count = null, Func<string>? actionLabel = null)
+            Func<int>? count = null, Func<string>? actionLabel = null, ContextMenuBuilder? group = null)
         {
             string Label() => ArchiveMenuLabels.Action(actionLabel?.Invoke() ?? CommandCatalog.Label(id), ids.Length, count?.Invoke());
             bool Enabled() => Ready() && (eligible?.Invoke() ?? true);
             string? Reason() => !Ready() ? Texts.T("archive.command.busy") : !Enabled() ? reason : null;
-            builder.Command(id, execute, Enabled(), Reason(), Label(), availableWhen: Enabled, reasonWhen: Reason, labelWhen: Label,
+            (group ?? builder).Command(id, execute, Enabled(), Reason(), Label(), availableWhen: Enabled, reasonWhen: Reason, labelWhen: Label,
                 dangerous: id == "watch.remove", keyContext: "archive");
             disabledReasons.Add(() => !Enabled() && Reason() is string why ? CommandCatalog.Label(id) + ": " + why : null);
         }
@@ -293,29 +293,36 @@ public partial class ArchivePage
             AddThreadTagFilterItems(tagsMenu, lead.Summary.Id);
             builder.Section().Submenu("media.sections.tags", Texts.T("media.sections.tags"), tagsMenu.ToModel(), icon: "tag");
         }
-        builder.Section();
-        Add("export.open-html-dialog", async () => await OpenExportForThreadsAsync(ids, origin, offerResults: true), count: () => ids.Length);
+        ContextMenuBuilder export = new();
+        Add("export.open-html-dialog", async () => await OpenExportForThreadsAsync(ids, origin, offerResults: true), count: () => ids.Length, group: export);
         if (ids.Length == 1)
             Add("export.open-urltext-dialog", async () => await OpenExportForThreadsAsync(new[] { ids[0] }, origin, offerResults: true, format: ExportFormat.LinkList),
-                () => CanOpenUrlTextExport, Texts.T("urltext.export.error.busy"));
-        Add("selection.copy-links", async () => { if (CopySelectedUrls != null) await CopySelectedUrls(urls); }, count: () => urls.Length);
+                () => CanOpenUrlTextExport, Texts.T("urltext.export.error.busy"), group: export);
+        Add("selection.copy-links", async () => { if (CopySelectedUrls != null) await CopySelectedUrls(urls); }, count: () => urls.Length, group: export);
+        builder.Section().Submenu("archive.menu.export", Texts.T("archive.exportStart"), export.ToModel(),
+            icon: CommandCatalog.Get("export.open-html-dialog").Icon);
+        ContextMenuBuilder locations = new();
         Add("location.open-folder", () => RunArchiveLeadAction(lead, "folder"),
-            () => !string.IsNullOrWhiteSpace(lead.Summary.MediaDirectory), Texts.T("archive.command.noFolder"));
+            () => !string.IsNullOrWhiteSpace(lead.Summary.MediaDirectory), Texts.T("archive.command.noFolder"), group: locations);
         Add("location.open-source", () => RunArchiveLeadAction(lead, "browser"),
-            () => !string.IsNullOrWhiteSpace(lead.Summary.Url), Texts.T("archive.command.noSource"));
+            () => !string.IsNullOrWhiteSpace(lead.Summary.Url), Texts.T("archive.command.noSource"), group: locations);
         Uri? thirdPartyArchive = OpenThirdPartyArchive is { } openArchive
-            ? ThirdPartyThreadArchiveMenu.Add(builder, lead.Summary.Id, openArchive, Ready)
+            ? ThirdPartyThreadArchiveMenu.Add(locations, lead.Summary.Id, openArchive, Ready)
             : null;
-        builder.Section();
+        builder.Submenu("archive.menu.open", Texts.T("reader.link.open"), locations.ToModel(), icon: "folder");
+        ContextMenuBuilder watch = new();
         if (watched)
         {
             Add("watch.check", async () => await CheckArchiveTargetsAsync(ids, false),
-                () => CheckSelectedWatches != null && EligibleArchiveWatches(ids, false).Length > 0, Texts.T("archive.command.noCheck"), count: () => EligibleArchiveWatches(ids, false).Length);
+                () => CheckSelectedWatches != null && EligibleArchiveWatches(ids, false).Length > 0, Texts.T("archive.command.noCheck"), count: () => EligibleArchiveWatches(ids, false).Length, group: watch);
             Add("watch.retry-media", async () => await CheckArchiveTargetsAsync(ids, true),
-                () => CheckSelectedWatches != null && EligibleArchiveWatches(ids, true).Length > 0, Texts.T("archive.command.noRetry"), count: () => EligibleArchiveWatches(ids, true).Length);
+                () => CheckSelectedWatches != null && EligibleArchiveWatches(ids, true).Length > 0, Texts.T("archive.command.noRetry"), count: () => EligibleArchiveWatches(ids, true).Length, group: watch);
         }
         Add("rules.edit-scope", () => RunArchiveLeadAction(lead, "rules"),
-            () => CanRemoveWatch?.Invoke(lead.Summary.Id) == true && SelectionLeadAction != null, Texts.T("archive.command.noWatch"));
+            () => CanRemoveWatch?.Invoke(lead.Summary.Id) == true && SelectionLeadAction != null, Texts.T("archive.command.noWatch"),
+            group: watched ? watch : builder);
+        if (watched) builder.Submenu("archive.menu.watch", Texts.T("detail.infoWatch"), watch.ToModel(),
+            icon: CommandCatalog.Get("watch.check").Icon);
 
         string explanation = string.Empty;
         MenuItem unavailable = new() { Header = Texts.T("archive.command.unavailable"), Icon = CommandBindings.Icon("thread.details") };
@@ -348,6 +355,25 @@ public partial class ArchivePage
         menu.ItemsSource = items;
         AutomationProperties.SetName(menu, Texts.T("nav.archive"));
         ThirdPartyThreadArchiveMenu.Present(menu, thirdPartyArchive);
+        foreach (var submenu in menu.Items.OfType<MenuItem>())
+        {
+            string? key = submenu.Tag switch
+            {
+                "archive.menu.export" => "archive.exportStart",
+                "archive.menu.open" => "reader.link.open",
+                "archive.menu.watch" => "detail.infoWatch",
+                "media.sections.tags" => "media.sections.tags",
+                _ => null
+            };
+            if (key == null) continue;
+            CommandBindings.ObservePresentation(submenu, () =>
+            {
+                string label = Texts.T(key);
+                if (AutomationProperties.GetName(submenu) == label) return;
+                submenu.Header = CommandBindings.LiteralMenuHeader(label);
+                AutomationProperties.SetName(submenu, label);
+            });
+        }
         MenuItem? tags = MediaMenuBuilder.MenuItems(menu).FirstOrDefault(item => Equals(item.Tag, "thread.tags"));
         if (tags != null)
         {

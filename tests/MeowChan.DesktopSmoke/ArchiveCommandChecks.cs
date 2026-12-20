@@ -6,6 +6,7 @@ using MeowChan.Desktop.Commands;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -27,7 +28,7 @@ internal static class ArchiveCommandChecks
             string[] copied = Array.Empty<string>();
             page.CanCheckWatch = id => id == rows[0].Summary.Id;
             page.CanRetryWatch = id => id == rows[1].Summary.Id;
-            page.CanRemoveWatch = _ => false;
+            page.CanRemoveWatch = id => id == rows[1].Summary.Id;
             page.CheckSelectedWatches = (ids, retry) => { checkedIds = ids.ToArray(); return Task.CompletedTask; };
             page.CopySelectedUrls = urls => { copied = urls.ToArray(); return Task.CompletedTask; };
             // Establish the lead explicitly after the native menu-layout matrix.
@@ -41,20 +42,24 @@ internal static class ArchiveCommandChecks
             table.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
             await Program.WaitUntilAsync(() => menu.IsOpen);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            MenuItem[] items = menu.Items.OfType<MenuItem>().Where(item => item.Tag is string).ToArray();
+            MenuItem[] items = MediaMenuBuilder.MenuItems(menu).ToArray();
             // Fable §1 Z2 places the third-party action directly after the source on this /g/ fixture.
             Require(items.Select(AutomationProperties.GetAutomationId).SequenceEqual(new[]
             {
-                "thread.favorite-toggle", "thread.read", "gallery.open", "thread.details", "thread.show-in-media",
-                "export.open-html-dialog", "selection.copy-links",
-                "location.open-folder", "location.open-source", "location.open-third-party-archive",
-                "watch.check", "watch.retry-media", "rules.edit-scope", "watch.remove"
+                "note:0", "gallery.open", "thread.favorite-toggle", "thread.details", "thread.show-in-media",
+                "archive.menu.export", "export.open-html-dialog", "selection.copy-links",
+                "archive.menu.open", "location.open-folder", "location.open-source", "location.open-third-party-archive",
+                "archive.menu.watch", "watch.check", "watch.retry-media", "rules.edit-scope", "archive.command.unavailable", "watch.remove"
             }), "Archive context menu action order differs from the common thread menu: " + string.Join(", ", items.Select(item => item.Tag)));
             MenuItem Find(string id) => items.Single(item => (string)item.Tag! == id);
-            Require(Find("thread.read").Command?.CanExecute(null) == false, "Archive batch selection offered the single-thread reader action.");
+            Require(!items.Any(item => Equals(item.Tag, "thread.read")), "Archive batch selection offered the single-thread reader action.");
             Require(Find("thread.details").Command?.CanExecute(null) == true, "Archive without watch has no local metadata details.");
             Require(menu.Items.OfType<MenuItem>().Any(item => Equals(item.Header, Texts.T("archive.command.unavailable")) && item.IsEnabled),
                 "Unavailable archive commands have no keyboard-accessible explanation.");
+            Require(Find("archive.menu.watch").Items.OfType<MenuItem>().Select(item => item.Tag as string)
+                .SequenceEqual(new[] { "watch.check", "watch.retry-media", "rules.edit-scope" }), "Watch commands escaped their group.");
+            page.CanRemoveWatch = _ => false;
+            await Program.WaitUntilAsync(() => !Find("watch.remove").IsEnabled);
             Require(Equals(Find("export.open-html-dialog").Header, Texts.Count("archive.command.batchCount", 2, CommandCatalog.Label("export.open-html-dialog"), 2)) &&
                 Equals(Find("watch.check").Header, Texts.Count("archive.command.batchCount", 1, CommandCatalog.Label("watch.check"), 1)) &&
                 Equals(Find("watch.remove").Header, Texts.Count("archive.command.batchCount", 0, CommandCatalog.Label("watch.remove"), 0)),
@@ -86,10 +91,14 @@ internal static class ArchiveCommandChecks
             table.SelectedItems.Clear(); table.SelectedItems.Add(replacement);
             await Program.WaitUntilAsync(() => !page.IsBusy);
             await Program.WaitUntilAsync(() => Find("gallery.open").Header!.ToString()!.StartsWith(CommandCatalog.Label("gallery.open"), StringComparison.Ordinal));
+            Require(Equals(Find("archive.menu.export").Header, Texts.T("archive.exportStart"))
+                && Equals(Find("archive.menu.open").Header, Texts.T("reader.link.open"))
+                && Equals(Find("archive.menu.watch").Header, Texts.T("detail.infoWatch")),
+                "Archive submenu headers did not follow the language change.");
             await ArchiveMenuLayoutChecks.CheckBoundsAsync(menu, "de-live-language-frozen-selection");
-            Require(menu.IsOpen && Find("gallery.open").IsFocused && items.All(menu.Items.Contains),
+            Require(menu.IsOpen && Find("gallery.open").IsFocused && MediaMenuBuilder.MenuItems(menu).SequenceEqual(items),
                 "Resizing the open archive menu replaced its commands or lost keyboard focus.");
-            Require(!menu.Items.OfType<MenuItem>().Any(item => Equals(item.Tag, "archive.delete-permanently")),
+            Require(!MediaMenuBuilder.MenuItems(menu).Any(item => Equals(item.Tag, "archive.delete-permanently")),
                 "The archive context menu offered permanent deletion.");
             Find("selection.copy-links").Command!.Execute(null);
             Require(copied.SequenceEqual(rows.Take(2).Select(row => row.Summary.Url)), "Open archive menu retargeted copied links after refresh.");
