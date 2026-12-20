@@ -72,7 +72,9 @@ internal static class DockFlyoutPlacement
         FitFrame(plan);
         flyout.Popup.ShouldUseOverlayLayer = true;
         flyout.Placement = PlacementMode.Custom;
-        ApplyPositioner(plan);
+        // Avalonia copies the callback to the popup when opening. Keep that callback
+        // bound to the live plan across dock changes.
+        flyout.CustomPopupPlacementCallback = placement => Locate(placement, plan);
         flyout.Opened += OnOpened;
         flyout.Closed += OnClosed;
         return true;
@@ -84,6 +86,7 @@ internal static class DockFlyoutPlacement
             region.LayoutUpdated -= OnLayoutUpdated;
             flyout.Opened -= OnOpened;
             flyout.Closed -= OnClosed;
+            flyout.Popup.ClearValue(Popup.PlacementRectProperty);
         }
 
         void OnLayoutUpdated(object? sender, EventArgs e)
@@ -98,7 +101,9 @@ internal static class DockFlyoutPlacement
                 if (next == plan) return;
                 plan = next;
                 FitFrame(plan);
-                ApplyPositioner(plan);
+                // A dock can move without changing the button's local bounds or the
+                // popup's size. Publish the new anchor to trigger host positioning too.
+                flyout.Popup.PlacementRect = new Rect(plan.Origin(frame.Bounds.Size), default(Size));
             }, DispatcherPriority.Loaded);
         }
 
@@ -107,8 +112,6 @@ internal static class DockFlyoutPlacement
             frame.Width = Math.Min(width, current.Area.Width);
             frame.MaxHeight = Math.Min(current.Height, current.Area.Height * maximumShare / 100);
         }
-
-        void ApplyPositioner(Plan current) => flyout.CustomPopupPlacementCallback = placement => Locate(placement, current);
     }
 
     private static void Locate(CustomPopupPlacement placement, Plan plan)

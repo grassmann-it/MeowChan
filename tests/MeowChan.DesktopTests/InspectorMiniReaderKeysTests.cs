@@ -3329,9 +3329,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             cycles.AssertNoCycles("Narrow Downloads rating flyout");
             return;
         }
+        await open.MetadataTask;
         Assert.True(window.TryRunDownloadsDockPlacement(bottom ? MediaPanelKeys.PlacementRightCommandId : MediaPanelKeys.PlacementBottomCommandId));
         downloads.Layout();
         downloads.Layout();
+        // The overlay host moves the open popup on the render tick after the dock's layout.
+        ContextGestures.CommitRender(window);
         Assert.Equal(bottom ? 0 : 2, Grid.GetRow(inspector));
         Assert.Same(open, QuickTagPopover.Current);
         Assert.True(open.IsOpen && open.Surface?.IsKeyboardFocusWithin == true);
