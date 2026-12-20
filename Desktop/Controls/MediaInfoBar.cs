@@ -270,10 +270,32 @@ internal sealed class MediaInfoBar : Grid
         return panel;
     }
 
+    internal static Button MoreTagsButton(string name, Action show)
+    {
+        Button button = new()
+        {
+            Name = name, Height = 24, MinHeight = 24, MinWidth = 24,
+            Classes = { WorkspaceChips.Chip, WorkspaceChips.Compact, "tnum" },
+            Padding = new Thickness(WorkspaceMetrics.Space8, 0), BorderThickness = new Thickness(1),
+            [!TemplatedControl.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.ControlBorder")
+        };
+        AutomationProperties.SetAutomationId(button, name);
+        button.SetValue(TextElement.FontFeaturesProperty, FontFeatureCollection.Parse("tnum"));
+        button.Click += (_, _) => show();
+        return button;
+    }
+
+    internal static void PresentMoreTags(Button button, int hidden)
+    {
+        string action = Texts.T("media.sidebar.showAllTags");
+        button.Content = "+" + hidden.ToString(Texts.Culture);
+        ToolTip.SetTip(button, action);
+        AutomationProperties.SetName(button, button.Content + " · " + action);
+    }
+
     private sealed class TagLine : StackPanel
     {
-        private readonly Button _rest = new() { Name = "ReaderMediaSidebarMoreTags", Height = 24, MinHeight = 0, MinWidth = 0,
-            Classes = { WorkspaceChips.Chip, WorkspaceChips.Compact, "tnum" }, Padding = new Thickness(WorkspaceMetrics.Space8, 0) };
+        private readonly Button _rest;
         private readonly DeferredLayoutUpdate _layoutUpdate;
         private double _measuredWidth = double.NaN, _fittedWidth = double.NaN;
 
@@ -284,16 +306,12 @@ internal sealed class MediaInfoBar : Grid
         {
             _chipCreated = chipCreated;
             _layoutUpdate = new(FitTags);
-            AutomationProperties.SetAutomationId(_rest, _rest.Name);
+            _rest = MoreTagsButton("ReaderMediaSidebarMoreTags", showAllTags);
             _rest.Focusable = _rest.IsTabStop = false;
-            // The overflow counter ("+2") writes its digits in one column, like the tag count beside it: the
-            // button's content is a plain string, so the tnum class alone would not reach its text.
-            _rest.SetValue(TextElement.FontFeaturesProperty, FontFeatureCollection.Parse("tnum"));
             Children.Add(_rest);
             Height = 24;
             Orientation = Orientation.Horizontal;
             Spacing = WorkspaceMetrics.Space8;
-            _rest.Click += (_, _) => showAllTags();
         }
 
         internal void SetTags(IReadOnlyList<string>? tags)
@@ -357,8 +375,7 @@ internal sealed class MediaInfoBar : Grid
             }
             for (int i = visible; i < Children.Count - 1; i++) Children[i].IsVisible = false;
             _rest.IsVisible = visible < count;
-            _rest.Content = "+" + (count - visible).ToString(Texts.Culture);
-            AutomationProperties.SetName(_rest, _rest.Content + " · " + Texts.T("media.sidebar.showAllTags"));
+            PresentMoreTags(_rest, count - visible);
         }
     }
 }

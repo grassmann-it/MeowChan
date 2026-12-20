@@ -225,6 +225,12 @@ internal sealed class MediaInfoSection : StackPanel
         return head.DesiredSize.Height;
     }
 
+    internal void SetTagPreviewRoom(double bodyHeight)
+    {
+        if (_content is MediaStageTagPreview preview)
+            preview.SetRoom(Math.Max(0, bodyHeight - _body.Padding.Top - _body.Padding.Bottom));
+    }
+
     internal double MeasureBody(double width)
     {
         _automaticBody = true;
@@ -267,6 +273,14 @@ internal sealed class MediaInfoSection : StackPanel
     }
 
     internal void LimitBody(double height) => _bodyViewport.MaxHeight = height;
+
+    internal void ShowAllTags()
+    {
+        if (_content is not MediaStageTagPreview preview) return;
+        if (preview.IsKeyboardFocusWithin) Header.Focus(WorkspaceFocusInput.Current);
+        preview.ShowAll();
+        InvalidateBodyMeasure();
+    }
 
     internal void SetAutomaticBody(bool automatic)
     {
@@ -678,6 +692,7 @@ internal sealed class MediaInfoSections : Panel
             _compactDrawerHeight = 0;
             return 0;
         }
+        open.SetTagPreviewRoom(bodyBudget);
         double height = Math.Min(bodyBudget, open.MeasureBody(width));
         open.LimitBody(height);
         _compactDrawerHeight = height;
@@ -886,6 +901,7 @@ internal sealed class MediaInfoSections : Panel
                     remaining -= _tabWidths[i];
                     gapPending = true;
                 }
+                if (Horizontal) section.SetTagPreviewRoom(availableSize.Height - DockStageMetrics.TabHeight);
                 section.Measure(new Size(tabRowWidth, availableSize.Height));
             }
             _tabSummary?.Measure(new Size(Math.Max(0, remaining), DockStageMetrics.TabHeight));

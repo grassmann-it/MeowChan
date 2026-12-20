@@ -18,6 +18,65 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class MediaTagDockTests
 {
+    [Fact]
+    public void ReadOnlyTagsCountOnlyHiddenBadgesAcrossWidthsAndOpenTheCompleteDrawer() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ReaderMediaSidebar sidebar = new() { ReadTagDockPreferences = () => new() { ReadOnlyTagRows = 5 } };
+            sidebar.ConfigureStageSections(new() { InfoVisible = true, AutoExpand = false, OpenSection = MediaInfoSectionKind.Tags });
+            sidebar.AttachStageBar("TagPreview", sections: true);
+            Window window = new() { Width = 420, Height = 840, Content = sidebar };
+            using RenderTargetBitmap picture = new(new PixelSize(640, 480));
+            try
+            {
+                window.Show();
+                void Show(int count)
+                {
+                    string key = $"picture-{count}";
+                    sidebar.Describe(key, "image.png", "", true, mediumKey: key);
+                    sidebar.SetImageVerification(true);
+                    sidebar.SetTags(Enumerable.Range(1, count).Select(i => $"tag-{i:00}").ToArray(), null);
+                    sidebar.SetSectionTagTarget(() => true, null);
+                    sidebar.ShowPicture(picture, _ => { }, false, 640, 480, key);
+                    ContextGestures.Settle(window);
+                }
+
+                MediaStageTagPreview Preview() => Assert.Single(sidebar.GetVisualDescendants().OfType<MediaStageTagPreview>());
+                static int Visible(MediaStageTagPreview preview) => preview.Children.OfType<Border>().Count(c => c.IsEffectivelyVisible);
+                Show(72);
+                MediaStageTagPreview preview = Preview();
+                Button more = Assert.Single(preview.Children.OfType<Button>());
+                // Three 100 DIP tags plus the shorter disclosure fit each final row, four tags do not.
+                foreach (Border badge in preview.Children.OfType<Border>()) badge.Width = 100;
+                preview.Width = 380;
+                ContextGestures.Settle(window);
+                Assert.Equal(15, Visible(preview));
+                Assert.Equal("+57", more.Content);
+                Assert.True(more.Bounds.Width >= 24 && more.Bounds.Height >= 24);
+                Assert.True(more.Bounds.Bottom <= preview.Bounds.Height);
+                string action = MeowChan.Desktop.Localization.Texts.T("media.sidebar.showAllTags");
+                Assert.Equal(action, ToolTip.GetTip(more));
+                Assert.Equal("+57 · " + action, Avalonia.Automation.AutomationProperties.GetName(more));
+                preview.Width = 280;
+                ContextGestures.Settle(window);
+                Assert.Equal(10, Visible(preview));
+                Assert.Equal("+62", more.Content);
+                more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ContextGestures.Settle(window);
+                Assert.Equal(72, Visible(Preview()));
+                Assert.False(more.IsVisible);
+                Show(15);
+                preview = Preview();
+                foreach (Border badge in preview.Children.OfType<Border>()) badge.Width = 100;
+                preview.Width = 380;
+                ContextGestures.Settle(window);
+                Assert.Equal(15, Visible(preview));
+                Assert.False(Assert.Single(preview.Children.OfType<Button>()).IsVisible);
+            }
+            finally { window.Close(); }
+        });
+
     [Theory]
     [InlineData(279, 89, false)]
     [InlineData(280, 87, false)]

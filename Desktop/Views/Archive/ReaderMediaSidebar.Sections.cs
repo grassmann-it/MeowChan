@@ -472,6 +472,12 @@ internal sealed partial class ReaderMediaSidebar
         int revision = _mediumRevision;
         if (SideTagDockActive && _tagDock is { Expanded: true } && _bottomTagSlot.Content is QuickTagSurface editor)
             return editor.BuildMediaAssignments(() => _mediumRevision == revision && CanExposeStageSections && _tagDock.Expanded);
+        if (UsesCompactStage && names is { Count: > 0 })
+            return new MediaStageTagPreview(names, () => TagDockPreferences.ReadOnlyTagRows, () =>
+            {
+                if (revision == _mediumRevision && CanExposeStageSections && SideTagSourceCurrent
+                    && ReferenceEquals(names, _tags)) ShowAllTags();
+            });
         return BuildReadOnlyStageTags(names, blocked);
     }
 

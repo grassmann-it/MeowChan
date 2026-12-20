@@ -711,8 +711,15 @@ internal sealed partial class ReaderMediaSidebar
 
     private void ShowAllTags()
     {
-        _metadataSlot.ClearValue(HeightProperty);
         if (_tags is not { Count: > 0 }) return;
+        if (UsesCompactStage && _tagsSection is { Expanded: true } section)
+        {
+            _sections!.Select(section, true);
+            section.ShowAllTags();
+            RevealBars();
+            return;
+        }
+        _metadataSlot.ClearValue(HeightProperty);
         _expandedTagsRevision = _mediumRevision;
         _expansionTimer.Stop();
         _hovered = false;

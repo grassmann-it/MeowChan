@@ -46,6 +46,7 @@ internal sealed partial class ReaderMediaSidebar
     internal void RefreshTagDockLayout()
     {
         PresentSideTagDock();
+        _tagsSection?.InvalidateBodyMeasure();
         _sectionLayout?.ResetTagDockFit();
     }
 
