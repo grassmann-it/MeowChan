@@ -1877,6 +1877,9 @@
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" /><Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Padding" Value="15,6,15,2" /><Setter Property="MinHeight" Value="0" /><Setter Property="Focusable" Value="False" />
     </Style>
+    <Style Selector="MenuItem#WorkspaceMenuItem /template/ ContentPresenter#PART_HeaderPresenter">
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
     <Style Selector="MenuItem.menu-group-label /template/ ContentPresenter#PART_HeaderPresenter">
         <Setter Property="Grid.Column" Value="0" /><Setter Property="Grid.ColumnSpan" Value="4" />
     </Style>
@@ -2365,8 +2368,13 @@
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" />
         <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Caption.LineHeight}" />
     </Style>
-    <Style Selector="Button.gallery-back, Button.gallery-back /template/ ContentPresenter#PART_ContentPresenter,
-                     ToggleButton#GalleryGifPlayPause, ToggleButton#GalleryGifPlayPause /template/ ContentPresenter#PART_ContentPresenter,
+    <Style Selector="Button.gallery-back, ToggleButton#GalleryGifPlayPause">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrim}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.MediaOverlayBorder}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Button.gallery-back /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton#GalleryGifPlayPause /template/ ContentPresenter#PART_ContentPresenter,
                      ToggleButton#GalleryGifPlayPause:checked /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrim}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.MediaOverlayBorder}" />
