@@ -84,10 +84,13 @@ public sealed class GalleryFilmstripInteractionTests
         MediaLibraryTileRow[] rows = page.Grid.Items.OfType<MediaLibraryTileRow>().ToArray();
         Assert.Equal(3, rows.Length);
         page.Grid.SelectedItem = rows[1];
-        ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.Panel);
-        await BooruTestSupport.WaitAsync(() => page.PanelRow == rows[1] && sidebar.Shown != null && !sidebar.Load.Awaiting
-            && !sidebar.IsShowingStalePicture && sidebar.Open.IsEffectivelyVisible && sidebar.Open.IsEnabled,
+        // The panel mounts over several dispatcher turns after the grid is ready.
+        await BooruTestSupport.WaitAsync(() => page.Panel is { } panel && page.PanelRow == rows[1]
+            && panel.Shown != null && !panel.Load.Awaiting && !panel.IsShowingStalePicture
+            && panel.Open.IsEffectivelyVisible && panel.Open.IsEnabled,
             "the second Media page tile on stage");
+        ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+        Assert.Same(rows[1], page.PanelRow);
         // The stage toolbar moves when the picture replaces its loading placeholder.
         Settle(main);
         Point openPosition = sidebar.Open.TranslatePoint(new Rect(sidebar.Open.Bounds.Size).Center, main)!.Value;

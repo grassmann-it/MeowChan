@@ -212,8 +212,12 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         TextBlock counts = InMedia<TextBlock>(page, "MediaStatus"), focusText = InMedia<TextBlock>(page, "MediaFocusText");
         // The header row (search, order, view tools, page menu) is the tool row the mode hides; the chip group shows only with chips.
         Control tools = page.ToolbarRow, status = InMedia<Control>(page, "MediaHeaderStatus");
-        Control selection = InMedia<Control>(page, "MediaSelectionRow");
         var selected = Assert.Single(page.SelectedTiles);
+        // The first selection mounts the row and applies its visibility on separate dispatcher turns.
+        await BooruTestSupport.WaitAsync(() => page.GetVisualDescendants().OfType<Control>()
+            .Any(c => c.Name == "MediaSelectionRow" && c.IsEffectivelyVisible), "the first Media selection row");
+        Control selection = InMedia<Control>(page, "MediaSelectionRow");
+        Assert.Equal(selected, Assert.Single(page.SelectedTiles));
         page.Grid.SelectedIndex = -1;
         window.UpdateLayout();
         const string expectedCounts = "1 medium in 1 thread";
