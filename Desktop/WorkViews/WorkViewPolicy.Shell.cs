@@ -15,10 +15,9 @@ public static partial class WorkViewPolicy
         Same("shell.header.net-value", WorkViewPage.Shell, WorkViewKind.Derived, Required),
         // "Network" setting still hides the disk value in every view (IoStatsDisplay.HeaderShowsDiskValue).
         Same("shell.header.disk-value", WorkViewPage.Shell, WorkViewKind.Derived, Required),
-        // Graph rows for the "Auto" header-graph setting; an explicit setting wins (IoStatsDisplay.HeaderShowsDisk).
+        // Auto offers both graphs in every view. Width and explicit settings decide what fits (IoStatsDisplay.ResolveHeaderLayout).
         Same("shell.header.net-graph", WorkViewPage.Shell, WorkViewKind.Derived, Direct),
-        new("shell.header.disk-graph", WorkViewPage.Shell, WorkViewKind.Derived, Hidden, Hidden, Direct,
-            Alternative: "shell.footer.status"),
+        Same("shell.header.disk-graph", WorkViewPage.Shell, WorkViewKind.Derived, Direct),
         // Header elements (plan §1.1). Neutral rows: the tagline, the graph block (values included) and the title-bar buttons are the
         // same in every view. The header graph's own layout (setting and window width) never reads a work view; these rows only
         // register the elements so that a later change of one row is a single edit (WorkViewGate.Apply is already wired).

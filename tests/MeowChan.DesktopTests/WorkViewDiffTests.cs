@@ -182,7 +182,14 @@ public sealed class WorkViewDiffTests
         WorkViewDiffChange section = Change(diff, "settings.group.interface-more");
         Assert.Equal(WorkViewKind.Section, section.Entry.Kind);
         Assert.Equal(WorkViewDiffPlacement.Collapsed, section.ToPlacement);
-        Assert.Equal(WorkViewKind.Derived, Change(diff, "shell.header.disk-graph").Entry.Kind);
+        WorkViewEntry disk = WorkViewPolicy.Get("shell.header.disk-graph");
+        Assert.Equal(WorkViewKind.Derived, disk.Kind);
+        Assert.DoesNotContain(diff.Changes, change => change.Entry.Id == disk.Id);
+        // No derived default currently changes by view. Exercise the transition with a synthetic policy row.
+        WorkViewEntry derived = Row("test.derived", Hidden, Hidden, Direct) with { Kind = WorkViewKind.Derived, Alternative = "shell.footer.status" };
+        DiffSummary reduced = WorkViewPolicy.Diff(WorkView.Advanced, WorkView.Barebones, [derived]);
+        Assert.Same(derived, Change(reduced, derived.Id).Entry);
+        Assert.Equal(WorkViewDiffPlacement.Hidden, Change(reduced, derived.Id).ToPlacement);
         // R6 is not live input to the diff: a default reduction is still listed even if state can raise it at runtime.
         Assert.Equal(Direct, WorkViewPolicy.Resolve(action.Entry.Id, WorkView.Barebones, nonDefaultState: true));
         Assert.Equal(Overflow, action.To);

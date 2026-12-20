@@ -40,6 +40,44 @@ public sealed class WorkViewOverviewTests : IDisposable
     }
 
     [Fact]
+    public void ShellLabelsAreStableAndDistinguishTheSurfacesInEveryLanguage()
+    {
+        foreach (string language in new[] { "en", "de", "es", "fr", "ru", "zh-Hans", "ja", "ko", "pt-BR", "cs", "it", "pl" })
+        {
+            Texts.SetLanguage(language);
+            var shell = WorkViewOverview.Build(id => id.StartsWith("shell.", StringComparison.Ordinal)
+                ? throw new InvalidOperationException("Live shell name requested for " + id) : null)
+                .Where(row => row.Entry.Page == WorkViewPage.Shell).ToDictionary(row => row.Id);
+            Assert.Equal(shell.Count, shell.Values.Select(row => row.Label).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.Equal(Texts.T("settings.headerTagline.label"), shell["shell.header.tagline"].Label);
+            Assert.Equal(Texts.T("stats.headerGraph.label"), shell["shell.header.graph"].Label);
+            Assert.Equal(Texts.T("settings.footer.title") + " · " + Texts.T("shell.mode"), shell["shell.footer.view-switch"].Label);
+            string menu = Texts.T("command.navigation.app-menu") + " · ";
+            Assert.Equal(menu + Texts.T("shell.mode"), shell["shell.appmenu.view-group"].Label);
+            foreach (string action in new[] { "theme", "fullscreen" })
+            {
+                var header = shell["shell.header." + action];
+                string command = CommandCatalog.Label(header.Entry.CommandId!);
+                Assert.Equal(Texts.T("settings.windowMaterial.zone.TitleBar") + " · " + command, header.Label);
+                Assert.Equal(menu + command, shell["shell.appmenu." + action].Label);
+            }
+        }
+    }
+
+    [Fact]
+    public void AutomaticHeaderGraphsAreDirectInEveryView()
+    {
+        var rows = WorkViewOverview.Build();
+        foreach (string id in new[] { "shell.header.net-graph", "shell.header.disk-graph" })
+        {
+            var graph = Assert.Single(rows, row => row.Id == id);
+            Assert.Contains(Texts.T("stats.headerGraph.auto"), graph.Label);
+            Assert.Null(graph.AlternativeLabel);
+            Assert.All(WorkViewSetting.All, view => Assert.Equal("Direct", graph.Cell(view)));
+        }
+    }
+
+    [Fact]
     public void SuppliedAccessibleNameWinsOverHumanizedIdAndMissingOrBlankNamesFallBack()
     {
         var entry = WorkViewPolicy.Get("archive.filters.applied");
