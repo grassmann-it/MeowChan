@@ -35,6 +35,7 @@ public sealed class PrefixedComboBox : ComboBox
 
     /// <summary>The gap between the prefix and the value, in dip (two spaces of the body text).</summary>
     internal const double PrefixGap = 6;
+    internal string? PrefixIcon { get; init; }
 
     protected override Type StyleKeyOverride => typeof(ComboBox);
 
@@ -74,7 +75,8 @@ public sealed class PrefixedComboBox : ComboBox
             if (string.IsNullOrEmpty(Prefix) || !this.IsAttachedToVisualTree()) return 0;
             TextBlock measure = new() { Text = Prefix, FontFamily = FontFamily, FontSize = FontSize, FontStyle = FontStyle, FontStretch = FontStretch };
             measure.Measure(Size.Infinity);
-            return Math.Ceiling(measure.DesiredSize.Width) + PrefixGap;
+            return Math.Ceiling(measure.DesiredSize.Width) + PrefixGap
+                + (PrefixIcon is null ? 0 : WorkspaceMetrics.IconNormal + WorkspaceMetrics.IconTextGap);
         }
     }
 
@@ -98,6 +100,7 @@ public sealed class PrefixedComboBox : ComboBox
     private sealed class SelectionBox : Panel
     {
         private readonly PrefixedComboBox _owner;
+        private readonly Control _prefixContent;
         private readonly TextBlock _prefix = new() { Name = "PrefixedComboPrefix", VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap, ClipToBounds = true };
         private readonly TextBlock _value = new() { Name = "PrefixedComboValue", VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
         private bool _drawn;
@@ -107,7 +110,16 @@ public sealed class PrefixedComboBox : ComboBox
             _owner = owner;
             _prefix[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
             AutomationProperties.SetAccessibilityView(_prefix, AccessibilityView.Raw);
-            Children.Add(_prefix);
+            _prefixContent = owner.PrefixIcon is { } icon
+                ? new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = WorkspaceMetrics.IconTextGap,
+                    ClipToBounds = true,
+                    Children = { Commands.CommandBindings.IconFromKey(icon, deferMask: true), _prefix }
+                }
+                : _prefix;
+            Children.Add(_prefixContent);
             Children.Add(_value);
             DataContextChanged += (_, _) => Refresh();
             Refresh();
@@ -127,28 +139,28 @@ public sealed class PrefixedComboBox : ComboBox
             Size open = new(double.PositiveInfinity, availableSize.Height);
             _value.Measure(open);
             double value = _value.DesiredSize.Width;
-            _prefix.Measure(open);
-            double prefix = _prefix.DesiredSize.Width;
+            _prefixContent.Measure(open);
+            double prefix = _prefixContent.DesiredSize.Width;
             _drawn = Wanted && PrefixFits(availableSize.Width, prefix, value);
-            if (!_drawn) _prefix.Measure(new Size(0, availableSize.Height));
+            if (!_drawn) _prefixContent.Measure(new Size(0, availableSize.Height));
             double width = _drawn ? prefix + PrefixGap + value : value;
             if (double.IsFinite(availableSize.Width) && width > availableSize.Width) _value.Measure(new Size(Math.Max(0, availableSize.Width - (_drawn ? prefix + PrefixGap : 0)), availableSize.Height));
-            double height = Math.Max(_value.DesiredSize.Height, _drawn ? _prefix.DesiredSize.Height : 0);
+            double height = Math.Max(_value.DesiredSize.Height, _drawn ? _prefixContent.DesiredSize.Height : 0);
             return new Size(double.IsFinite(availableSize.Width) ? Math.Min(width, availableSize.Width) : width, height);
         }
 
         protected override Size ArrangeOverride(Size finalSize)
         {
-            double prefix = _prefix.DesiredSize.Width, value = _value.DesiredSize.Width;
+            double prefix = _prefixContent.DesiredSize.Width, value = _value.DesiredSize.Width;
             // A box arranged narrower than it measured (the row ran out of room) drops the prefix before it cuts the value.
             bool drawn = _drawn && PrefixFits(finalSize.Width, prefix, value);
             double x = 0;
             if (drawn)
             {
-                _prefix.Arrange(new Rect(0, 0, prefix, finalSize.Height));
+                _prefixContent.Arrange(new Rect(0, 0, prefix, finalSize.Height));
                 x = prefix + PrefixGap;
             }
-            else _prefix.Arrange(new Rect(0, 0, 0, finalSize.Height));
+            else _prefixContent.Arrange(new Rect(0, 0, 0, finalSize.Height));
             _value.Arrange(new Rect(x, 0, Math.Max(0, finalSize.Width - x), finalSize.Height));
             _owner.PrefixDrawn = drawn;
             return finalSize;

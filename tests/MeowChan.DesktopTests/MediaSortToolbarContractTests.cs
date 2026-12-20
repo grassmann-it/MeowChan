@@ -230,6 +230,13 @@ public sealed class MediaSortToolbarContractTests
                 Assert.Equal("Erfasst", Assert.IsType<MediaPage.SortChoice>(sort.SelectedItem).Label);
                 Assert.Equal(MediaLibrarySortDirection.Reversed, page.SortDirection);
                 Assert.True(direction.IsEffectivelyVisible);
+                if (width == 1920)
+                {
+                    Assert.True(sort.PrefixDrawn);
+                    Assert.Contains(sort.GetVisualDescendants().OfType<Border>(), b => MenuIcons.KeyOf(b) == "list" && b.Bounds.Width > 0);
+                    var search = Assert.Single(toolbar.GetVisualDescendants().OfType<SearchBox>(), child => child.Name == "MediaNameFilter");
+                    Assert.True(search.Bounds.Width > MediaToolbarLayout.SearchMaxWidth);
+                }
                 double criterionRight = sort.TranslatePoint(new Point(sort.Bounds.Width, 0), toolbar)!.Value.X;
                 double directionLeft = direction.TranslatePoint(default, toolbar)!.Value.X;
                 double directionRight = directionLeft + direction.Bounds.Width;
