@@ -40,8 +40,8 @@ public sealed class WorkViewPresenterTests
     public void HiddenToolbarItemsAreOmittedFromBarAndOverflowAndReturnWhenShown()
     {
         Button item = new();
-        WorkViewElement.SetId(item, "shell.header.disk-graph"); // Hidden, Hidden, Direct
-        WorkViewPresenter.ApplyToolBarItem(item, WorkView.Simple);
+        WorkViewElement.SetId(item, "archive.search.scope"); // Hidden, Direct, Direct
+        WorkViewPresenter.ApplyToolBarItem(item, WorkView.Barebones);
         Assert.True(ActionToolBar.GetOmitted(item));
         Assert.Equal(OverflowMode.Always, ToolBar.GetOverflowMode(item));
         WorkViewPresenter.ApplyToolBarItem(item, WorkView.Advanced);

@@ -153,7 +153,8 @@ public sealed class WorkViewDiagnosticsStatisticsTests
         Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], PresenceOf("shell.footer.status"));
         Assert.Null(WorkViewPolicy.Find("shell.footer.diagnostics"));
         Assert.Null(WorkViewPolicy.Find("shell.footer.statistics"));
-        Assert.Equal("shell.footer.status", WorkViewPolicy.Get("shell.header.disk-graph").Alternative);
+        Assert.Equal([Presence.Direct, Presence.Direct, Presence.Direct], PresenceOf("shell.header.disk-graph"));
+        Assert.Null(WorkViewPolicy.Get("shell.header.disk-graph").Alternative);
     }
 
     private static Presence[] PresenceOf(string id) => WorkViewSetting.All.Select(view => WorkViewPolicy.Get(id).For(view)).ToArray();

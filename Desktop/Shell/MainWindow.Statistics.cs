@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Stats;
 using MeowChan.Http;
 
@@ -31,9 +32,14 @@ public partial class MainWindow
         if (ShowStatus(StatusSegment.Diagnostics)) _diagnosticsPage?.ShowStatisticsFailures(sourceId, failures);
     }
 
-    // The display name of a source id for the table; null for ids no provider announces (they show as written).
-    private string? SourceDisplayName(string sourceId) =>
-        _session.GetProviderDescriptors().FirstOrDefault(provider => provider.SourceId == sourceId)?.DisplayName;
+    private string SourceDisplayName(string sourceId) => StatisticsSourceName(sourceId, _session.GetProviderDescriptors());
+
+    // Post-search sources bypass the board registry. The Booru catalog also covers retained rows after a plugin is disabled.
+    internal static string StatisticsSourceName(string sourceId, IReadOnlyList<ProviderDescriptor> providers)
+    {
+        string? name = providers.FirstOrDefault(provider => provider.SourceId == sourceId)?.DisplayName;
+        return string.IsNullOrWhiteSpace(name) || name == sourceId ? BooruText.ProviderName(sourceId) : name;
+    }
 
     /// <summary>The statistics segment of the Status page. False while the window cannot navigate (no restored session, busy editors).</summary>
     internal bool ShowStatistics()

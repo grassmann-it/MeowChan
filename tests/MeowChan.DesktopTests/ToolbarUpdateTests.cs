@@ -31,10 +31,10 @@ public sealed class ToolbarUpdateTests
     public void ApplyToolBarItemReportsWhichValuesChanged()
     {
         Button item = new();
-        WorkViewElement.SetId(item, "shell.header.disk-graph"); // Hidden, Hidden, Direct
-        Assert.True(WorkViewPresenter.ApplyToolBarItem(item, WorkView.Simple, null, false, out bool first));
+        WorkViewElement.SetId(item, "archive.search.scope"); // Hidden, Direct, Direct
+        Assert.True(WorkViewPresenter.ApplyToolBarItem(item, WorkView.Barebones, null, false, out bool first));
         Assert.True(first);
-        Assert.True(WorkViewPresenter.ApplyToolBarItem(item, WorkView.Simple, null, false, out bool again));
+        Assert.True(WorkViewPresenter.ApplyToolBarItem(item, WorkView.Barebones, null, false, out bool again));
         Assert.False(again);
         Assert.True(WorkViewPresenter.ApplyToolBarItem(item, WorkView.Advanced, null, false, out bool back));
         Assert.True(back);

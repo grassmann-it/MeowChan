@@ -42,6 +42,7 @@ public partial class RulesPage
                 foreach (RuleDraft draft in _drafts.Values)
                     if (draft.TemplateUndo != null) { draft.TemplateUndo = null; draft.TemplateUndoInvalidated = true; }
             _pluginProfile = profile; CacheTemplateCompatibility(); _filterRenderedDraft = null; RefreshFilterEditor();
+            Raise(nameof(EffectiveFilterLabel));
         }
         catch (OperationCanceledException) { }
         catch (Exception exception) { if (!_ended) { _operationErrorKey = "rules.loadFailed"; _operationErrorDetail = exception.Message; RaiseAll(); } }

@@ -13,7 +13,7 @@ namespace MeowChan.Desktop.WorkViews;
 /// </summary>
 internal static class WorkViewOverview
 {
-    internal enum LabelSource { Command, RegisteredControl, HumanizedId }
+    internal enum LabelSource { Command, Catalog, RegisteredControl, HumanizedId }
 
     internal sealed record Row(WorkViewEntry Entry, string Label, LabelSource Source, string PageLabel, string? AlternativeLabel)
     {
@@ -61,19 +61,43 @@ internal static class WorkViewOverview
             else if (CommandCatalog.TryGet(entry.Alternative, out _)) alternative = CommandCatalog.Label(entry.Alternative);
             // Never claim a made-up route is real. Existing policy tests enforce reachable alternatives.
         }
-        return new(entry, label.Text, label.Source, PageLabel(entry.Page), alternative);
+        // The same command or view selector can have different guarantees on each surface.
+        string text = entry.Id switch
+        {
+            "shell.header.theme" or "shell.header.fullscreen" => T("settings.windowMaterial.zone.TitleBar") + " · " + label.Text,
+            "shell.appmenu.theme" or "shell.appmenu.fullscreen" or "shell.appmenu.view-group" => T("command.navigation.app-menu") + " · " + label.Text,
+            "shell.footer.view-switch" => T("settings.footer.title") + " · " + label.Text,
+            _ => label.Text
+        };
+        return new(entry, text, label.Source, PageLabel(entry.Page), alternative);
     }
 
     internal static (string Text, LabelSource Source) Label(WorkViewEntry entry, Func<string, string?>? registeredName = null)
     {
         if (entry.CommandId is { } command && CommandCatalog.TryGet(command, out _))
             return (CommandCatalog.Label(command), LabelSource.Command);
+        // The mounted header exposes the current quip and live transfer rates to screen readers.
+        string? title = entry.Id switch
+        {
+            "shell.header.tagline" => T("settings.headerTagline.label"),
+            "shell.header.graph" => T("stats.headerGraph.label"),
+            "shell.header.net-value" => T("settings.titleBar.elements.network"),
+            "shell.header.disk-value" => T("settings.titleBar.elements.disk"),
+            "shell.header.net-graph" => GraphLabel("stats.header.networkTitle"),
+            "shell.header.disk-graph" => GraphLabel("stats.header.diskTitle"),
+            "shell.footer.view-switch" or "shell.appmenu.view-group" => T("shell.mode"),
+            _ => null
+        };
+        if (title != null) return (title, LabelSource.Catalog);
         string? name = registeredName?.Invoke(entry.Id);
         if (!string.IsNullOrWhiteSpace(name)) return (name.Trim(), LabelSource.RegisteredControl);
         string id = entry.Id[(entry.Id.IndexOf('.') + 1)..];
         string human = Humanize(id);
         return (entry.Kind == WorkViewKind.Column ? T("workview.overview.column", human) : human, LabelSource.HumanizedId);
     }
+
+    private static string GraphLabel(string metric) =>
+        T("settings.titleBar.elements.graph") + " · " + T(metric) + " (" + T("stats.headerGraph.auto") + ")";
 
     /// <summary>Literal, case-insensitive all-word filter; ids remain searchable even when labels are translated.</summary>
     internal static bool Matches(Row row, WorkViewPage? page, string? text)

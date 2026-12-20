@@ -324,6 +324,12 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
     public string PreviewTitle => Texts.T("r08d.rules.preview");
     public string DiscardLabel => Texts.T("rules.discard");
     public string SaveLabel => Texts.T("rules.save");
+    public string RuleStatusLabel => Texts.T("detail.status");
+    public string EffectiveStatusLabel => Texts.T(RuleEnabled ? "rules.overview.active" : "rules.overview.disabled");
+    public string ImageFilterLabel => Texts.T("plugins.ruleFilter");
+    public string EffectiveFilterLabel => _preview == null ? string.Empty : _preview.ImageFilter.Mode == MediaImageFilterMode.Plugin
+        ? FilterDisplayName(_preview.ImageFilter) : Texts.T("plugins.filterDisabled");
+    public string FilterOriginLabel => _preview == null ? string.Empty : Texts.T("rules.origin", FormatOrigin(_preview.ImageFilterOrigin));
     public string EffectiveTypesLabel => _preview == null ? string.Empty : _preview.Types.Mode == MediaTypeSelectionMode.All
         ? Texts.T("rules.allTypes") : _preview.Types.Extensions.Count == 0 ? Texts.T("rules.noMedia") : string.Join(", ", _preview.Types.Extensions);
     public string EffectiveSizeLabel => _preview == null ? string.Empty : _preview.SizeLimit.Mode == MediaSizeLimitMode.Unlimited
@@ -929,7 +935,7 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
             return TryReadMegabytes(text, culture, out bytes);
         }
     }
-    private static string FormatOrigin(MediaRuleOrigin origin) => origin.Scope == null ? Texts.T("rules.builtin") : FormatScope(origin.Scope);
+    private static string FormatOrigin(MediaRuleOrigin? origin) => origin?.Scope == null ? Texts.T("rules.builtin") : FormatScope(origin.Scope);
     private static string FormatScope(MediaRuleScope scope) => MeowChan.Desktop.Plugins.PluginGrantPresentation.ScopeLabel(scope);
     private static MediaRule? FindRule(MediaRuleSet set, MediaRuleScope scope) => set.Rules.FirstOrDefault(rule => rule.Scope == scope);
     private static bool RulesEqual(MediaRule? first, MediaRule? second) => ReferenceEquals(first, second) || first != null && second != null
