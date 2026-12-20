@@ -108,14 +108,23 @@ public sealed class TaggingQueueRowLayoutTests
                 Rect preview = BoundsIn(tile.Preview, tile);
                 Rect name = BoundsIn(tile.NameText, tile);
                 Rect groupBounds = BoundsIn(groupLine, tile);
-                MediaTileAppearance media = MediaTileMetrics.For(size, MediaTileCaption.All);
-                Assert.Equal(media.PreviewHeight, preview.Height);
-                Assert.Equal(media.CellWidth, tileItem.Bounds.Width);
-                Assert.Equal(tileItem.Bounds.Height, tile.Bounds.Height);
-                Assert.Equal(8, preview.Top, 1);
-                Assert.Equal(4, name.Top - preview.Bottom, 1);
-                Assert.Equal(4, groupBounds.Top - name.Bottom, 1);
-                Assert.Equal(8, tile.Bounds.Height - groupBounds.Bottom, 1);
+                MediaTilePanel panel = Assert.Single(page.TileGrid.GetVisualDescendants().OfType<MediaTilePanel>());
+                Assert.Equal(MediaTileMetrics.ForTagging(size).CellWidth, panel.ColumnWidth);
+                // The first cell starts at zero. Its far edges snap to the nearest pixel.
+                Assert.Equal(Math.Round(panel.ItemWidth), tileItem.Bounds.Width);
+                Assert.Equal(Math.Round(panel.ItemHeight), tileItem.Bounds.Height);
+                Assert.Equal(Math.Ceiling(MediaTileMetrics.ImageHeight(preview.Width)), preview.Height);
+                Assert.Equal(tile.Bounds.Width - 2 * WorkspaceMetrics.Space4, preview.Width);
+                Assert.True(new Rect(tileItem.Bounds.Size).Contains(BoundsIn(tile, tileItem)));
+                Assert.Equal(WorkspaceMetrics.Space4, preview.Top, 1);
+                Grid grid = Assert.IsType<Grid>(tile.Child);
+                Assert.Equal(WorkspaceMetrics.Space4, grid.RowSpacing);
+                Assert.Equal(new Thickness(WorkspaceMetrics.Space4), grid.Margin);
+                // The fractional preview and caption tracks snap independently at 1x.
+                // Keep the exact grid spacing and allow one pixel between arranged edges.
+                foreach (double gap in new[] { name.Top - preview.Bottom, groupBounds.Top - name.Bottom,
+                    tile.Bounds.Height - groupBounds.Bottom })
+                    Assert.Equal(WorkspaceMetrics.Space4, gap, 1d);
                 if (size != MediaTileSize.Large) Assert.True(page.MediaTileSizeInput.StepBy(1));
             }
         }
