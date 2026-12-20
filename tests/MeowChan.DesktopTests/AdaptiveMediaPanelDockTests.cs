@@ -226,6 +226,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             TaggingPanelDockHeight = 312,
             BooruMediaSidebarPlacement = MediaSidebarPlacement.Right,
             BooruMediaSidebarDockHeight = 264,
+            DownloadsInspectorClosedWide = true,
+            BooruMediaSidebarClosedWide = true,
             BooruMediaStageWidth = 504
         };
         source.Validate();
@@ -256,6 +258,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(MediaSidebarPlacement.Right, candidate.BooruMediaSidebarPlacement);
             Assert.Equal(264, candidate.BooruMediaSidebarDockHeight);
             Assert.Equal(504, candidate.BooruMediaStageWidth);
+            Assert.True(candidate.DownloadsInspectorClosedWide);
+            Assert.True(candidate.BooruMediaSidebarClosedWide);
         }
 
         // Direct view preferences survive a SettingsEditor draft copy untouched.
@@ -270,6 +274,12 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         Assert.Equal(MediaSidebarPlacement.Right, copied.BooruMediaSidebarPlacement);
         Assert.Equal(264, copied.BooruMediaSidebarDockHeight);
         Assert.Equal(504, copied.BooruMediaStageWidth);
+        Assert.True(copied.DownloadsInspectorClosedWide);
+        Assert.True(copied.BooruMediaSidebarClosedWide);
+        settingsDraft.WideSidebarResetRequested = true;
+        copied.CopySettingsFieldsFrom(settingsDraft);
+        Assert.False(copied.DownloadsInspectorClosedWide);
+        Assert.False(copied.BooruMediaSidebarClosedWide);
 
         // Strict import rejects out-of-range heights and unknown placement names.
         Assert.Equal(SettingsImportError.OutOfRange,

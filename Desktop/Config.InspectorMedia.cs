@@ -80,6 +80,9 @@ public partial class Config
     private int _inspectorTileMinimumEdge = InspectorTileMinimumEdgeDefault;
     private int _inspectorTileMaximumEdge = InspectorTileMaximumEdgeDefault;
 
+    [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+    public bool DownloadsInspectorClosedWide { get; set; }
+
     [JsonConverter(typeof(DownloadsInspectorDockWidthConverter))]
     public double? DownloadsInspectorDockWidth
     {
