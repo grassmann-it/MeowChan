@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
 
 namespace MeowChan.Desktop.Controls;
@@ -77,8 +78,35 @@ internal static class DialogWindow
         }
         window.CanMaximize = maximize ?? OffersMaximize(size, modal, heightToContent);
         window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        if (modal) window.ShowInTaskbar = false;
+        if (modal)
+        {
+            window.ShowInTaskbar = false;
+            window.Opened += ShowOwnerScrim;
+        }
         DialogFit.OnOpen(window);
+    }
+
+    private static void ShowOwnerScrim(object? sender, EventArgs e)
+    {
+        if (sender is not Window { Owner: Window { Content: Control content } } dialog
+            || OverlayLayer.GetOverlayLayer(content) is not { } layer) return;
+        Border scrim = new() { Name = "DialogOwnerScrim", IsHitTestVisible = false };
+        void Fit(object? source, SizeChangedEventArgs args)
+        {
+            scrim.Width = args.NewSize.Width;
+            scrim.Height = args.NewSize.Height;
+        }
+        scrim.Width = layer.Bounds.Width;
+        scrim.Height = layer.Bounds.Height;
+        layer.Children.Add(scrim);
+        IDisposable background = scrim.Bind(Border.BackgroundProperty, content.GetResourceObservable("Workspace.Scrim"));
+        layer.SizeChanged += Fit;
+        dialog.Closed += (_, _) =>
+        {
+            layer.SizeChanged -= Fit;
+            layer.Children.Remove(scrim);
+            background.Dispose();
+        };
     }
 
     /// <summary>Puts <paramref name="content"/> below the app caption of the right variant and makes it the window's content.</summary>

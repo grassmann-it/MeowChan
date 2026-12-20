@@ -32,6 +32,27 @@ public sealed class DialogPlacementRuleTests
         Assert.Equal(offers, DialogWindow.OffersMaximize(size, modal, heightToContent));
 
     [Fact]
+    public void ModalScrimCoversOnlyTheOwnerUntilClose() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Window owner = new() { Content = new Grid(), Width = 900, Height = 750 };
+        Window dialog = DialogWindow.Create("List", DialogSize.L, modal: true);
+        owner.Show();
+        try
+        {
+            _ = dialog.ShowDialog(owner);
+            ContextGestures.Settle(owner);
+            Border scrim = Assert.Single(owner.GetVisualDescendants().OfType<Border>(), b => b.Name == "DialogOwnerScrim");
+            Assert.NotNull(scrim.Background);
+            Assert.False(scrim.IsHitTestVisible);
+            Assert.Equal(Assert.IsType<OverlayLayer>(scrim.Parent).Bounds.Size, scrim.Bounds.Size);
+            dialog.Close();
+            Assert.DoesNotContain(scrim, owner.GetVisualDescendants());
+        }
+        finally { owner.Close(); }
+    });
+
+    [Fact]
     public void TheFactoryAppliesTheRuleAndADialogCanDecideForItself() =>
         BooruComponentDispatcher.Run(() =>
         {
