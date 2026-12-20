@@ -109,7 +109,7 @@ internal sealed partial class ReaderMediaSidebar
         _frame.Background = Brushes.Transparent;
         _image.StretchDirection = StretchDirection.DownOnly;
         FocusAdorner = _frame.FocusAdorner = null;
-        _stageFocus = new DockPictureChrome(() => PictureIsStale ? null : PictureOverlayAspect(), fillPicture: true)
+        _stageFocus = new DockPictureChrome(() => PictureIsStale ? null : PictureOverlayAspect(), fillPicture: true, image: _image)
         {
             IsVisible = false, IsHitTestVisible = false, ZIndex = 5,
             Child = new Border
@@ -152,7 +152,7 @@ internal sealed partial class ReaderMediaSidebar
             InfoToggle.Classes.Remove("media-header-action");
             DockStageMetrics.SizeAction(InfoToggle, DockStageMetrics.CompactControl);
             InfoToggle.Classes.Add("dock-stage-info");
-            _stageInfo = new DockPictureChrome(PictureOverlayAspect) { Child = InfoToggle, ZIndex = 4 };
+            _stageInfo = new DockPictureChrome(PictureOverlayAspect, image: _image) { Child = InfoToggle, ZIndex = 4 };
             _frame.Children.Add(_stageInfo);
         }
         UpdateCardRows();

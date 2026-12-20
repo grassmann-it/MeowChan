@@ -606,6 +606,7 @@ public sealed class MediaStageContractTests
         });
 
     [Theory]
+    [InlineData(500, 300, 375, "klein")]
     [InlineData(320, 640, 360, "quer")]
     [InlineData(320, 360, 640, "hoch")]
     [InlineData(320, 640, 360, "video")]
@@ -781,6 +782,7 @@ public sealed class MediaStageContractTests
                     double fitted = Math.Min(field.Width / pictureWidth, field.Height / pictureHeight);
                     if (!video)
                     {
+                        fitted = Math.Min(1, fitted);
                         // A wider dock requests a larger picture without removing the current decode.
                         await BooruTestSupport.WaitAsync(() =>
                         {

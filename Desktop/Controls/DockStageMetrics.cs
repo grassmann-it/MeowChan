@@ -125,9 +125,16 @@ internal static class DockStageMetrics
 
 /// <summary>Arranges dock chrome against the fitted media without requesting space from it.</summary>
 internal sealed class DockPictureChrome(System.Func<double?> aspect, bool bottomBand = false, bool fillPicture = false,
-    Control? fittedFrame = null) : Decorator
+    Image? image = null, Control? fittedFrame = null) : Decorator
 {
-    private Rect Picture(Size size) => aspect() is { } ratio ? DockStageMetrics.Fit(size, ratio) : new Rect(size);
+    private Rect Picture(Size size)
+    {
+        if (aspect() is not { } ratio) return new Rect(size);
+        if (image == null) return DockStageMetrics.Fit(size, ratio);
+        Size limit = new(Math.Min(size.Width, image.MaxWidth), Math.Min(size.Height, image.MaxHeight));
+        Rect fitted = DockStageMetrics.Fit(limit, ratio);
+        return new Rect((size.Width - fitted.Width) / 2, (size.Height - fitted.Height) / 2, fitted.Width, fitted.Height);
+    }
 
     protected override Size MeasureOverride(Size availableSize)
     {

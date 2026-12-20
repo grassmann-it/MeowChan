@@ -1508,8 +1508,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         _release = release;
         _localPicturePublished = true;
         _image.Source = bitmap;
-        _image.MaxWidth = _dockStage ? double.PositiveInfinity : maximumWidth;
-        _image.MaxHeight = _dockStage ? double.PositiveInfinity : maximumHeight;
+        SetPictureLimits(maximumWidth, maximumHeight, playable ? null : source ?? bitmap.PixelSize);
         _image.Opacity = 1;
         _image.IsVisible = true;
         _edge.IsVisible = !_dockStage;
@@ -1543,12 +1542,20 @@ internal sealed partial class ReaderMediaSidebar : Border
         UpdateInfoLayout();
     }
 
+    private void SetPictureLimits(double maximumWidth, double maximumHeight, PixelSize? original)
+    {
+        // A responsive dock may stretch an intermediate decode while the larger one is loading.
+        // Its final size is bounded by the original, independently of gallery zoom preferences.
+        _image.MaxWidth = _dockStage ? original?.Width ?? double.PositiveInfinity : maximumWidth;
+        _image.MaxHeight = _dockStage ? original?.Height ?? double.PositiveInfinity : maximumHeight;
+    }
+
     /// <summary>The largest logical size of the shown picture again (the gallery's fit limit changed while the picture itself still fits).</summary>
     internal void LimitPicture(double maximumWidth, double maximumHeight)
     {
         if (_bitmap == null) return;
-        _image.MaxWidth = _dockStage ? double.PositiveInfinity : maximumWidth;
-        _image.MaxHeight = _dockStage ? double.PositiveInfinity : maximumHeight;
+        SetPictureLimits(maximumWidth, maximumHeight,
+            _pictureKind == MediaBadgeKind.Video ? null : Load.ShownSource ?? _bitmap.PixelSize);
         UpdateInfoLayout();
     }
 
