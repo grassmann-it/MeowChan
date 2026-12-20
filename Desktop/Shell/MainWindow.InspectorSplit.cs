@@ -835,6 +835,10 @@ public partial class MainWindow
         if (index < 0 || index >= InspectorSplitMediaCount || index == _inspectorSplitIndex) return false;
         _inspectorSplitIndex = index;
         RenderInspectorSplitMedia(autoplay);
+        // Paging within one post does not change the selection. The list may
+        // have been scrolled independently since that post was selected.
+        if (InspectorSplitCurrent is { Post: { } post } entry && post.PostId == _inspectorSplitPostId)
+            InspectorRecentList.TryRevealPost(post.PostId, entry.EntryKey);
         return true;
     }
 

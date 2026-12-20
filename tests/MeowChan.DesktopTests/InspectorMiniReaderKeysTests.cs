@@ -437,6 +437,33 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
 
     [Fact]
+    public void PagingWithinOnePostRevealsItsRowWithoutMovingStageFocus() => RunAsync(async (window, downloads, recent) =>
+    {
+        await OpenByKeyboardAsync(window, downloads, recent, downloads.Find<Border>("WorkspaceInspector"));
+        await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the Posts split");
+        recent.MaxHeight = 128;
+        Assert.True(recent.TryRevealPost("104"));
+        await UntilAsync(downloads, () => window.InspectorSplitCurrent?.Post?.PostId == "104"
+            && window.InspectorSplitMediaCount == 3, "the three attachments");
+        Assert.True(window.InspectorSplitMedia.Focus(NavigationMethod.Tab));
+        ScrollViewer scroll = recent.GetVisualDescendants().OfType<ScrollViewer>().First(viewer => viewer.Name == "PART_ScrollViewer");
+        await UntilAsync(downloads, () => recent.ContainerFromIndex(Index(recent, "104")) is ListBoxItem row
+            && FullyShown(row) && scroll.Offset.Y > 0, "the initially revealed post");
+        scroll.Offset = default;
+        await UntilAsync(downloads, () => recent.ContainerFromIndex(Index(recent, "104")) is not ListBoxItem row
+            || !FullyShown(row), "the row scrolled out of view");
+        Press(window, Key.Right);
+        await UntilAsync(downloads, () => window.InspectorSplitPosition == 2
+            && recent.ContainerFromIndex(Index(recent, "104")) is ListBoxItem row && FullyShown(row),
+            "the selected post fully visible or aligned at the top if taller than the viewport");
+        Assert.True(window.InspectorSplitMedia.IsFocused);
+        Assert.Equal("104", window.InspectorSplitCurrent?.Post?.PostId);
+
+        bool FullyShown(ListBoxItem row) => row.TranslatePoint(default, scroll) is { } top
+            && top.Y >= -1 && top.Y + Math.Min(row.Bounds.Height, scroll.Viewport.Height) <= scroll.Viewport.Height + 1;
+    }, configure: config => config.InspectorSplitMode = InspectorSplitMode.On);
+
+    [Fact]
     public void LeftAndRightStepThroughThePostsStageAndUpAndDownFollowTheSelectedPost() => RunAsync(async (window, downloads, recent) =>
     {
         Border panel = downloads.Find<Border>("WorkspaceInspector");
