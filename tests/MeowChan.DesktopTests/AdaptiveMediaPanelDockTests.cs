@@ -900,7 +900,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.True(post.Replies.Bounds.Height > 0, $"Replies {post.Replies.Bounds} in {post.Bounds}, expanded={post.IsExpanded}");
                 Assert.Equal(0, detachCount);
                 Assert.Equal(1, page.PanelVideoController.PlayingCount);
-                Assert.Equal(DockStageMetrics.SectionHeaderHeight, post.Disclosure.Bounds.Height);
+                Assert.Equal(DockStageMetrics.TabHeight, post.Disclosure.Bounds.Height);
                 post.SetExpanded(false);
                 MeasureAt(1440, 900);
                 Assert.False(post.Disclosure.IsEffectivelyVisible);
@@ -914,7 +914,13 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             post.SetExpanded(true);
             MeasureAt(950, 900);
             Assert.True(page.IsPanelAtBottom);
-            Assert.True(post.Replies.TranslatePoint(default, post)!.Value.X > 300);
+            // The compact bottom dock opens a full-width drawer above the action bar.
+            MediaStageLayout bottomStage = Assert.IsType<MediaStageLayout>(post.Child);
+            Assert.True(bottomStage.Sections.HasOpenDrawer);
+            Assert.Equal(bottomStage.Bounds.Width, bottomStage.Sections.Bounds.Width);
+            Assert.True(post.Replies.IsEffectivelyVisible && post.Replies.Bounds.Height > 0);
+            Assert.True(post.Replies.TranslatePoint(new Point(0, post.Replies.Bounds.Height), post)!.Value.Y
+                <= post.StageBar.TranslatePoint(default, post)!.Value.Y);
             Assert.Equal(0, detachCount);
             Assert.Equal(1, page.PanelVideoController.PlayingCount);
             post.SetExpanded(false);
@@ -1275,7 +1281,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.True(page.IsPanelShown && page.IsPanelAtBottom);
             Assert.Same(panel, page.Panel);
             Assert.Equal(336, page.PanelDockHeight);
-            Assert.Equal(336, panel.Bounds.Height + WorkspaceMetrics.Space8, 1);
+            Assert.Equal(336, panel.Bounds.Height + panel.Margin.Bottom, 1);
             Assert.True(grip.IsVisible && !grip.IsEnabled && !grip.Focusable);
             Assert.DoesNotContain(panel.GetVisualDescendants().OfType<QuickTagSurface>(), control => control.IsEffectivelyVisible);
 
@@ -1300,7 +1306,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Empty(savedDock);
             Assert.Equal(MediaSidebarPlacement.Auto, page.PanelPlacement);
             Assert.Equal(336, page.PanelDockHeight);
-            Assert.Equal(336, panel.Bounds.Height + WorkspaceMetrics.Space8, 1);
+            Assert.Equal(336, panel.Bounds.Height + panel.Margin.Bottom, 1);
 
             // Widening back returns to the right side at the exact saved sizes, with reading, flyouts and panel on/off intact.
             MeasureAt(1920, 900);
@@ -2213,7 +2219,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Settle(window, 640, 900);
             Assert.True(view.IsMediaSidebarShown && view.IsMediaSidebarAtBottom);
             Assert.False(sidebar.ShowPreview);
-            Assert.False(sidebar.ShowsSourceTagContent);
+            Assert.True(sidebar.TagsOpen && sidebar.ShowsSourceTagContent);
             BooruGalleryHitsDock postsDock = Assert.Single(view.GetVisualDescendants().OfType<BooruGalleryHitsDock>(),
                 dock => dock.Name == "BooruGalleryHitsDock");
             int postsDetachCount = 0;
@@ -2316,6 +2322,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         ContextGestures.Settle(window);
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         BooruComponentDispatcher.DrainJobs();
+        ContextGestures.CommitRender(window);
         Point start = Assert.IsType<Point>(grip.TranslatePoint(localStart ?? new Rect(grip.Bounds.Size).Center, window));
         // At compact widths a header action may occupy the midpoint. PanelDockDrag
         // reserves buttons and text boxes for clicks. Find a free part of the same row.
