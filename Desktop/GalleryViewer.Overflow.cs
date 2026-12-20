@@ -423,6 +423,7 @@ internal sealed partial class GalleryViewer
     private string? OverflowShortcut(string id) =>
         id switch
         {
+            "window.fullscreen" or "favorites.toggle" => CommandCatalog.ShortcutTooltipDisplay(id, _shortcutContext),
             "gallery.post-overlay-toggle" => Commands.ShortcutHelp.GalleryPostPanelKeys(),
             CommandCatalog.MoveMediaToTrash => CommandCatalog.ShortcutTooltipDisplay(id, TrashKeyContext),
             _ => CommandCatalog.ShortcutDisplay(id)

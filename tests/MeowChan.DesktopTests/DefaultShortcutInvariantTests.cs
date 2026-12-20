@@ -13,7 +13,7 @@ public sealed class DefaultShortcutInvariantTests
     /// counterpart, is listed in F1 for its page, can be rebound and is turned off by the single-key switch.</summary>
     private static readonly string[] SingleKeyCommands =
     {
-        "favorites.toggle", "favorites.add", "favorites.remove",
+        "favorites.toggle", "favorites.add", "favorites.remove", "window.fullscreen",
         "gallery.context-toggle", "gallery.show-in-thread", "gallery.slideshow-toggle",
         "gallery.fit", "gallery.actual-size", "gallery.zoom-in", "gallery.zoom-out", "gallery.filmstrip-toggle",
         "media.details", "media.rating.edit", "viewer.shortcut-help",
@@ -63,6 +63,24 @@ public sealed class DefaultShortcutInvariantTests
             foreach (string command in ids)
                 foreach (Key key in keys)
                     Assert.False(bindings.Matches(new KeyEventArgs { Key = key }, command, context), $"{context}: {key} routes {command}");
+    }
+
+    [Theory, MemberData(nameof(Platforms))]
+    public void GalleryFHasExactlyOneOwnerAndNeverBecomesAGlobalShortcut(ShortcutPlatform platform)
+    {
+        var bindings = EffectiveShortcutBindings.Build(platform: platform);
+        var f = new KeyEventArgs { Key = Key.F };
+        Assert.Equal("window.fullscreen", Assert.Single(CommandCatalog.All,
+            command => bindings.Matches(f, command.Id, "gallery")).Id);
+        Assert.False(bindings.Matches(f, "window.fullscreen"));
+        Assert.False(bindings.Matches(f, "window.fullscreen", "shell"));
+        Assert.Null(EffectiveShortcutBindings.InvalidReason(GalleryShortcutScheme.FullscreenKey, platform));
+        Assert.DoesNotContain(bindings.RequestedGestures["window.fullscreen"], GalleryShortcutScheme.IsFullscreenKey);
+        Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.F11 }, "window.fullscreen", "gallery"));
+        var off = EffectiveShortcutBindings.Build(new ShortcutBindingsSection().WithSingleKeyShortcuts(false), platform);
+        Assert.False(off.Matches(f, "window.fullscreen", "gallery"));
+        Assert.False(off.Matches(f, "favorites.toggle", "reader"));
+        Assert.True(off.Matches(new KeyEventArgs { Key = Key.F11 }, "window.fullscreen", "gallery"));
     }
 
     [Theory, MemberData(nameof(Platforms))]
@@ -130,6 +148,10 @@ public sealed class DefaultShortcutInvariantTests
         var found = CommandCatalog.All.Where(command => EffectiveShortcutBindings.Defaults(command, platform)
             .Any(EffectiveShortcutBindings.IsSingleCharacterKey)).Select(command => command.Id).ToArray();
         Assert.Empty(found.Except(SingleKeyCommands));
+        var bindings = EffectiveShortcutBindings.Build(platform: platform);
+        foreach (var command in CommandCatalog.All.Where(command => bindings.For(command.Id, "gallery")
+            .Any(EffectiveShortcutBindings.IsSingleCharacterKey)))
+            Assert.Contains(command.Id, SingleKeyCommands);
     }
 
     [Theory, MemberData(nameof(Platforms))]

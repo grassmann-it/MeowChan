@@ -34,6 +34,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
     private CancellationTokenSource? _load;
     private InspectorDialogMediaItem? _dismissed;
     private GalleryEntry? _entry;
+    private readonly string _shortcutContext;
     private ArchiveFavoriteButton? _favorite;
     internal Func<GalleryEntry, bool>? IsFavorite { get; set; }
     internal Func<GalleryEntry, Task>? ToggleFavoriteAsync { get; set; }
@@ -50,6 +51,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         _fit = fit;
         _videoController = videoController;
         _openPicture = openPicture;
+        _shortcutContext = shortcutContext;
         _posters = new(gate);
         IsVisible = false;
         ClipToBounds = true;
@@ -94,7 +96,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
     internal void EnableDecisions()
     {
         if (_favorite != null) return;
-        _favorite = new ArchiveFavoriteButton { Name = Name + "Favorite", KeyContext = "gallery" };
+        _favorite = new ArchiveFavoriteButton { Name = Name + "Favorite", KeyContext = _shortcutContext };
         AutomationProperties.SetAutomationId(_favorite, _favorite.Name);
         _bar.Attach(MediaStageSlot.Favorite, _favorite);
         _bar.EnableRating();
@@ -249,7 +251,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         if (_bar.RouteRatingKey(e)) { e.Handled = true; return; }
         if (_favorite is { IsEffectivelyEnabled: true } favorite)
         {
-            if (ShortcutService.Current.Matches(e, "favorites.toggle", "gallery"))
+            if (ShortcutService.Current.Matches(e, "favorites.toggle", _shortcutContext))
             {
                 favorite.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 e.Handled = true;

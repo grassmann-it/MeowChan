@@ -23,7 +23,7 @@ internal enum GalleryBlock { Filmstrip, Tools, Info, Hints }
 /// <summary>Where the filmstrip sits in the gallery (Tom, GL E1: at the bottom of the dock by default; the top stays selectable).</summary>
 internal enum GalleryFilmstripDock { Top, Bottom }
 
-/// <summary>Where the favourite of the shown medium can be changed: the bar's button, the tag panel's decision row (E1), or only by key (F, M, U) while the passive star shows the state.</summary>
+/// <summary>Where the favourite of the shown medium can be changed: the bar's button, the tag panel's decision row (E1), or only by key (M, U) while the passive star shows the state.</summary>
 internal enum GalleryFavoriteSurface { Bar, Panel, KeysOnly }
 
 /// <summary>

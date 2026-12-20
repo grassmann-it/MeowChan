@@ -188,7 +188,10 @@ internal static class MediaMenuBuilder
         if (command != null)
             item = CommandBindings.CreateMenuItem(command, Execute, CanExecute,
                 () => executable ? liveBlockedReason?.Invoke() : entry.Reason ?? MediaMenuReasons.Unavailable,
-                () => entry.Label, entry.CommandId != null && entry.ShowShortcut, keyContext: null,
+                () => entry.Label, entry.CommandId != null && entry.ShowShortcut,
+                keyContext: entry.Action == MediaMenuAction.Favorite
+                    && session.Surface is MediaMenuSurface.Gallery or MediaMenuSurface.NativeVideoOverlay or MediaMenuSurface.GalleryFilmstrip
+                    ? "gallery" : null,
                 state: entry.Action == MediaMenuAction.Favorite ? () => entry.Checked == true ? "marked" : "unmarked" : null);
         else
         {

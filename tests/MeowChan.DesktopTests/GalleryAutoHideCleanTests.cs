@@ -162,16 +162,22 @@ public sealed class GalleryAutoHideCleanTests
     });
 
     [Fact]
-    public void FMAndUWorkWithTheChromeHiddenAndFlashTheBadge()
+    public void ACustomToggleAndMAndUWorkWithTheChromeHiddenAndFlashTheBadge()
     {
-        foreach (Key key in new[] { Key.F, Key.M, Key.U })
+        foreach (Key key in new[] { Key.G, Key.M, Key.U })
         {
             WithGallery(h =>
             {
                 h.Set("_favoriteSelected", key == Key.U);
                 var e = h.Key(key);
-                if (key == Key.F) h.Viewer.RouteFavoriteToggleKey(e);
-                else h.Invoke("RequestFavorite", key == Key.M);
+                ShortcutBindingsSection previous = ShortcutService.CurrentSection;
+                try
+                {
+                    ShortcutService.Publish(new ShortcutBindingsSection().Set("favorites.toggle", [ShortcutGesture.Parse("G")]));
+                    h.Viewer.RouteKeyForTests(e);
+                    Assert.True(e.Handled);
+                }
+                finally { ShortcutService.Publish(previous); }
                 Assert.Single(h.Sets);
                 Assert.Equal(key != Key.U, h.Sets[0].Selected);
                 h.AssertCornerHidden(back: false, badge: true);
@@ -180,19 +186,19 @@ public sealed class GalleryAutoHideCleanTests
     }
 
     [Fact]
-    public void FPressedTwiceWithNoFocusActsTwiceWhenTheKeyUpArrivesAnywhere() => WithGallery(h =>
+    public void ACustomTogglePressedTwiceWithNoFocusActsTwiceWhenTheKeyUpArrivesAnywhere() => WithGallery(h =>
     {
-        h.Viewer.RouteFavoriteToggleKey(h.Key(Key.F));
+        h.Viewer.RouteFavoriteToggleKey(h.Key(Key.G));
         Assert.True(h.Viewer.FavoriteGestureLatched);
         // The held key repeats: swallowed.
-        var repeat = h.Key(Key.F);
+        var repeat = h.Key(Key.G);
         h.Viewer.RouteFavoriteToggleKey(repeat);
         Assert.True(repeat.Handled);
         Assert.Single(h.Sets);
         // The key-up now reaches the viewer through the window-level tunnel handler, whatever had the focus.
-        h.Invoke("OnFavoriteKeyUp", null!, new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.F });
+        h.Invoke("OnFavoriteKeyUp", null!, new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.G });
         Assert.False(h.Viewer.FavoriteGestureLatched);
-        h.Viewer.RouteFavoriteToggleKey(h.Key(Key.F));
+        h.Viewer.RouteFavoriteToggleKey(h.Key(Key.G));
         Assert.Equal(2, h.Sets.Count);
     });
 
@@ -201,7 +207,7 @@ public sealed class GalleryAutoHideCleanTests
     {
         h.WithActiveHost(host =>
         {
-            h.Viewer.RouteFavoriteToggleKey(h.Key(Key.F));
+            h.Viewer.RouteFavoriteToggleKey(h.Key(Key.G));
             Assert.True(h.Viewer.FavoriteGestureLatched);
 
             host.PlatformImpl!.Deactivated?.Invoke();
@@ -209,7 +215,7 @@ public sealed class GalleryAutoHideCleanTests
             Assert.False(h.Viewer.FavoriteGestureLatched);
 
             host.PlatformImpl.Activated?.Invoke();
-            h.Viewer.RouteFavoriteToggleKey(h.Key(Key.F));
+            h.Viewer.RouteFavoriteToggleKey(h.Key(Key.G));
             Assert.True(h.Viewer.FavoriteGestureLatched);
             BooruComponentDispatcher.Wait(ShowNextMedium());
             Assert.False(h.Viewer.FavoriteGestureLatched);

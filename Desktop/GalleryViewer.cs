@@ -701,7 +701,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             _scaleOwner = TopLevel.GetTopLevel(this);
             _viewerInteractionStopped = false;
             if (_scaleOwner != null) _scaleOwner.ScalingChanged += OnScaleOwnerChanged;
-            // The key-up of F must reach the viewer wherever the focus is (or is not): a latch that waits for it would swallow every later F.
+            // A custom favourite toggle needs its key-up even when focus moves away.
             _scaleOwner?.AddHandler(KeyUpEvent, OnFavoriteKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
             if (_scaleOwner is Window hostWindow)
             {
@@ -794,7 +794,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 if (!PresentToolbarAction(button, button.Name, id))
                     CommandBindings.Apply(button, id,
                         iconOnly: IsIconOnly(button.Name) && button.Tag is not OverflowItem,
-                        iconWithLabel: IsIconWithLabel(button.Name) && button.Tag is not OverflowItem);
+                        iconWithLabel: IsIconWithLabel(button.Name) && button.Tag is not OverflowItem, keyContext: _shortcutContext);
             }
             else if (button.Name != null && labels.TryGetValue(button.Name, out string? key))
             { button.Content = Texts.T(key); AutomationProperties.SetName(button, Texts.T(key)); }
@@ -1083,7 +1083,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     }
 
     /// <summary>
-    /// M, U, F, a click or an outside change of the favourite: the badge shows its new state alone for the idle delay while the controls are
+    /// M, U, a click or an outside change of the favourite: the badge shows its new state alone for the idle delay while the controls are
     /// auto-hidden, then hides again.
     /// </summary>
     private void FlashFavoriteBadge()
@@ -1147,7 +1147,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             : new Button { Name = name };
         if (id == null) { button.Content = label; AutomationProperties.SetName(button, label); }
         else if (overflow || !PresentToolbarAction(button, name, id))
-            CommandBindings.Apply(button, id, iconOnly: IsIconOnly(name) && !overflow, iconWithLabel: IsIconWithLabel(name) && !overflow);
+            CommandBindings.Apply(button, id, iconOnly: IsIconOnly(name) && !overflow, iconWithLabel: IsIconWithLabel(name) && !overflow, keyContext: _shortcutContext);
         button.Click += (_, _) => action();
         if (overflow)
         {
@@ -1408,16 +1408,16 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (!_helpOpen) return;
         string[] ids = _helpExpanded
             ? new[] { "gallery.previous", "gallery.next", "gallery.first", "gallery.last", "gallery.tools-toggle", "gallery.fit", "gallery.actual-size", "gallery.zoom-in", "gallery.zoom-out", "favorites.add", "favorites.remove", "favorites.toggle", "gallery.context-toggle", "video.play-pause", "gallery.slideshow-toggle", "gallery.overlay-toggle", "gallery.post-overlay-toggle", "window.fullscreen", "gallery.close" }
-            : new[] { "gallery.previous", "gallery.next", "gallery.first", "gallery.last", "gallery.fit", "favorites.add", "favorites.remove", "gallery.context-toggle", "gallery.slideshow-toggle" };
+            : new[] { "gallery.previous", "gallery.next", "gallery.first", "gallery.last", "gallery.fit", "window.fullscreen", "favorites.add", "favorites.remove", "gallery.context-toggle", "gallery.slideshow-toggle" };
         foreach (string id in ids.Concat(CommandCatalog.All.Where(command => command.IsImplemented
             && command.ExecutionContexts.Contains("gallery") && command.ShortcutDisplay != null).Select(command => command.Id))
-            .Distinct())
+            .Distinct().Where(id => id != "favorites.toggle" || CommandCatalog.ShortcutTooltipDisplay(id, _shortcutContext) != null))
             _helpContent.Children.Add(new TextBlock { Text = id switch
             {
                 "gallery.close" => CommandBindings.Tooltip(id, visibleLabel: CloseLabel),
                 "gallery.post-overlay-toggle" => PostPanelPlacementHelp(),
                 CommandCatalog.MoveMediaToTrash => CommandBindings.Tooltip(id, keyContext: TrashKeyContext),
-                _ => CommandBindings.Tooltip(id, visibleLabel: Commands.ShortcutHelp.ActionLabel(id, _shortcutContext, VideoSteps))
+                _ => CommandBindings.Tooltip(id, visibleLabel: Commands.ShortcutHelp.ActionLabel(id, _shortcutContext, VideoSteps), keyContext: _shortcutContext)
             }, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), TextWrapping = TextWrapping.Wrap });
         AddTaggingHelp();
         _helpContent.Children.Add(new TextBlock { Text = Texts.T(EscapeHelpKey), Classes = { "workspace-help" } });
@@ -1731,7 +1731,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             if (_video == null)
             {
                 _video = new GalleryVideoPlayer(0, forceSoftwareVideo: _booruPlayback, pictureInset: PictureInset)
-                    { VideoDecoding = VideoDecoding ?? new() };
+                    { VideoDecoding = VideoDecoding ?? new(), ShortcutContext = _shortcutContext };
                 if (_booruPlayback)
                 {
                     _video.FitBooruPicture();

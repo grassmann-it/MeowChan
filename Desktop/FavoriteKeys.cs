@@ -12,8 +12,8 @@ internal enum FavoriteKeyAction { None, Add, Remove, Toggle }
 /// <summary>
 /// The favourite keys outside the gallery (pure; Tom's decision of 15.11.2026, defaults revision 20): M adds, U removes and F toggles, uniformly on every
 /// surface that shows or selects a medium (the reader's post with the medium of <see cref="ReaderMediaActivation.Choose"/>, its media sidebar, the archive's
-/// media tiles and list, the Media page's grid and panel). The keys are always read from the bindings. The gallery keeps its own routing (F there asks
-/// before it removes). A selection of several media is written as one decision: add touches only the ones that are no favourites, remove only the ones that
+/// media tiles and list, the Media page's grid and panel). The keys are always read from the bindings. The gallery uses F for fullscreen. A custom toggle there asks
+/// before it removes. A selection of several media is written as one decision: add touches only the ones that are no favourites, remove only the ones that
 /// are, and the toggle removes all when every one is a favourite and otherwise adds the missing ones. A medium whose state is unknown is never written.
 /// </summary>
 internal static class FavoriteKeys

@@ -171,7 +171,7 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 50;
+    public const int DefaultsRevision = 51;
     /// <summary>Command ids that existed in an earlier build and were removed on purpose.
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
@@ -230,7 +230,7 @@ public sealed class EffectiveShortcutBindings
         ["thread.favorite-toggle"] = 2, ["thread.tags"] = 2,
         ["archive.filters-toggle"] = 2, ["board.filters"] = 2, ["media.select-all"] = 2,
         // macOS standards of revision 2 (Defaults(command, MacOS)).
-        ["window.fullscreen"] = 2, ["viewer.shortcut-help"] = 2, ["watch.remove"] = 2,
+        ["viewer.shortcut-help"] = 2, ["watch.remove"] = 2,
         ["thread.details"] = 2, ["watch.check"] = 2, ["watch.retry-media"] = 2, ["archive.previous-page"] = 2,
         ["archive.next-page"] = 2, ["media.return"] = 2,
         // New in revision 2: find next / previous in the large reader.
@@ -364,7 +364,7 @@ public sealed class EffectiveShortcutBindings
         //   The revision is extended rather than raised (20 is not released): the three ids only move here, so a saved binding of another command on M,
         //   Shift+M, U or B still wins over the new key, and a saved binding of one of them (a mute on M, say) stays exactly as it was.
         //   F (favorites.toggle) reaches the archive's media for the first time, so it yields there too.
-        ["favorites.add"] = 20, ["favorites.remove"] = 20, ["favorites.toggle"] = 20, ["video.mute"] = 20,
+        ["favorites.add"] = 20, ["favorites.remove"] = 20, ["video.mute"] = 20,
         // Revision 21 (Tom's decision #132 of 16.11.2026, sweep S3): B is no longer a second default key of "Add favorite" ("einheitlich M und U"; B only
         // survived from revision 13, when M was mute, and made every star tooltip say "F / M / B"). Taking a default away needs no entry here: nothing
         // new can collide with a saved binding. What a saved profile holds stays exactly as it is: a binding saved for "Add favorite" that lists B
@@ -379,13 +379,15 @@ public sealed class EffectiveShortcutBindings
         ["tagging.view"] = 49, ["booru.view"] = 49, ["media.view"] = 49,
         ["gallery.layout-menu"] = 49, ["downloads.view"] = 49, ["reader.quick-settings"] = 49,
         ["booru.source-tags.focus"] = 50, ["media.stage.goto"] = 50,
+        // Revision 51: plain F belongs to fullscreen only in the local gallery.
+        ["window.fullscreen"] = 51, ["favorites.toggle"] = 51,
     };
     public static IReadOnlyCollection<string> YieldingDefaultCommandIds => DefaultChangedInRevision.Keys.ToArray();
     // Commands whose default changed only in the macOS table: on Windows and Linux their gesture is the old stable one
     // and keeps the ordinary symmetric conflict rule.
     private static readonly HashSet<string> MacOnlyDefaultChanges = new(StringComparer.Ordinal)
     {
-        "window.fullscreen", "viewer.shortcut-help", "watch.remove", "thread.details",
+        "viewer.shortcut-help", "watch.remove", "thread.details",
         "watch.check", "watch.retry-media", "archive.previous-page", "archive.next-page", "media.return", "window.minimize", "window.close",
         "booru.preview-privacy", "archive.post-link",
         "tags.quick.suggestion-1", "tags.quick.suggestion-2", "tags.quick.suggestion-3", "tags.quick.suggestion-4",
@@ -410,6 +412,7 @@ public sealed class EffectiveShortcutBindings
     private readonly record struct ContextYield(ShortcutGesture Gesture, IReadOnlyList<string> Contexts);
     private readonly Dictionary<string, List<ContextYield>> _contextYields;
     private readonly IReadOnlySet<string> _overrides;
+    private readonly IReadOnlyList<ShortcutGesture> _galleryFullscreen;
 
     private EffectiveShortcutBindings(ShortcutPlatform platform, Dictionary<string, IReadOnlyList<ShortcutGesture>> gestures,
         List<ShortcutIssue> issues, Dictionary<string, IReadOnlyList<ShortcutGesture>> requested, bool singleKeys,
@@ -419,6 +422,15 @@ public sealed class EffectiveShortcutBindings
         SingleKeyShortcuts = singleKeys;
         _contextYields = contextYields;
         _overrides = overrides;
+        // Keep the gallery alias out of the shell menu and the editable global list. Adding a
+        // shortcut freezes that list as a Replace, which would otherwise make F global.
+        const string fullscreen = "window.fullscreen";
+        _galleryFullscreen = gestures[fullscreen];
+        if (!overrides.Contains(fullscreen))
+        {
+            gestures[fullscreen] = Array.AsReadOnly(gestures[fullscreen].Where(g => !GalleryShortcutScheme.IsFullscreenKey(g)).ToArray());
+            requested[fullscreen] = Array.AsReadOnly(requested[fullscreen].Where(g => !GalleryShortcutScheme.IsFullscreenKey(g)).ToArray());
+        }
         Gestures = new ReadOnlyDictionary<string, IReadOnlyList<ShortcutGesture>>(gestures);
         Issues = issues.AsReadOnly();
         RequestedGestures = new ReadOnlyDictionary<string, IReadOnlyList<ShortcutGesture>>(requested);
@@ -430,6 +442,9 @@ public sealed class EffectiveShortcutBindings
 
     public static ShortcutPlatform CurrentPlatform => OperatingSystem.IsMacOS() ? ShortcutPlatform.MacOS : OperatingSystem.IsWindows() ? ShortcutPlatform.Windows : ShortcutPlatform.Linux;
     public IReadOnlyList<ShortcutGesture> For(string id) => Gestures.TryGetValue(CommandCatalog.CanonicalId(id), out var value) ? value : Array.Empty<ShortcutGesture>();
+    internal IReadOnlyList<ShortcutGesture> For(string id, string? context) =>
+        context == "gallery" && id == "window.fullscreen" ? _galleryFullscreen : For(id);
+
     public string? Display(string id) => For(id).Count == 0 ? null : string.Join(" / ", For(id).Select(g => g.Display(Platform)));
     [ThreadStatic] private static string? _keyContext;
     /// <summary>Tells every <see cref="Matches(KeyEventArgs, string)"/> on this thread, until the scope is disposed, which execution context (see
@@ -459,7 +474,7 @@ public sealed class EffectiveShortcutBindings
             (canonicalId is CommandCatalog.MoveMediaToTrash or CommandCatalog.RestoreFromTrash or CommandCatalog.PurgeTrashSelection
                 or CommandCatalog.EmptyTrash or "tagging.remove" or "watch.remove") && CommandRouter.IsNativeInput(e.Source, e.Key))
             return false;
-        return For(canonicalId).Any(g =>
+        return For(canonicalId, context).Any(g =>
         {
             var resolved = g.Resolve(Platform);
             return resolved.KeyModifiers == e.KeyModifiers && (resolved.Key == e.Key || g.Symbol != null && g.Symbol == e.KeySymbol)
@@ -704,6 +719,8 @@ public sealed class EffectiveShortcutBindings
     {
         var os = platform ?? CurrentPlatform;
         var values = CommandCatalog.All.ToDictionary(c => c.Id, c => Defaults(c, os), StringComparer.Ordinal);
+        // Validate the local alias alongside the shell defaults, before applying the single-key switch and overrides.
+        values["window.fullscreen"] = [.. values["window.fullscreen"], GalleryShortcutScheme.FullscreenKey];
         // Optional accessibility switch (WCAG 2.1.4): standard single-key gestures off. Saved bindings are the user's own and stay.
         bool singleKeys = section?.SingleKeyShortcuts ?? true;
         if (!singleKeys)
@@ -753,12 +770,16 @@ public sealed class EffectiveShortcutBindings
         // This is deliberately NOT a general priority rule: two explicit bindings (or
         // existing conflicts) still receive the ordinary symmetric conflict rejection.
         // A default is per command, not per context. When the saved binding collides in only some of the command's contexts (a saved archive command on F
-        // against favorites.toggle, which also runs in the gallery), the default stays active in the others and records where it gives way.
+        // against favorites.toggle, which also runs in the reader), the default stays active in the others and records where it gives way.
         var contextYields = new Dictionary<string, List<ContextYield>>(StringComparer.Ordinal);
         HashSet<string> allOverrides = section.Overrides.Select(entry => entry.Name).ToHashSet(StringComparer.Ordinal);
         HashSet<string> overrides = section.IsEditable
             ? allOverrides
             : new(StringComparer.Ordinal);
+        // Profiles only store overrides. An explicit toggle (even a frozen list containing F)
+        // keeps its gallery route and the new local fullscreen default yields to it below.
+        if (!overrides.Contains("favorites.toggle"))
+            contextYields["favorites.toggle"] = [new(GalleryShortcutScheme.FullscreenKey, ["gallery"])];
         // The standard Delete key belongs to local files in Media. A user who explicitly assigned a
         // queue shortcut keeps that assignment, with ordinary precedence over the new trash default.
         if (!section.IsEditable || !allOverrides.Contains("tagging.remove"))
@@ -793,7 +814,11 @@ public sealed class EffectiveShortcutBindings
                             if (EquivalentResolved(gesture, resolvedGesture, owner.Gestures[i], owner.Resolved[i])) { equivalent = true; break; }
                         if (!equivalent) continue;
                         own ??= ContextsOf(id, gesture);
-                        if (ContextsOverlap(own, owner.Conflict) || SharesTagPictureResolved(id, owner.Id, resolvedGesture))
+                        // The gallery handles fullscreen before the tagging walk can claim the picture key.
+                        if (id == "window.fullscreen" && GalleryShortcutScheme.IsFullscreenKey(gesture)
+                            && owner.Conflict.Contains(TagKeyScope.WalkContext, StringComparer.Ordinal))
+                            (owners ??= new()).Add((owner.Id, ["gallery"]));
+                        else if (ContextsOverlap(own, owner.Conflict) || SharesTagPictureResolved(id, owner.Id, resolvedGesture))
                             (owners ??= new()).Add((owner.Id, owner.Execution));
                     }
                     if (owners == null) { retained.Add(gesture); continue; }
@@ -901,6 +926,8 @@ public sealed class EffectiveShortcutBindings
         // The contexts in which a gesture competes: those of its command, less the ones where it gave way to a saved binding.
         IReadOnlyList<string> ContextsOf(string id, ShortcutGesture gesture)
         {
+            if (id == "window.fullscreen" && !overrides.Contains(id) && GalleryShortcutScheme.IsFullscreenKey(gesture))
+                return ["gallery"];
             IReadOnlyList<string> contexts = ConflictContexts(id);
             if (!contextYields.TryGetValue(id, out var yields)) return contexts;
             var gone = yields.Where(y => Equivalent(y.Gesture, gesture, os)).SelectMany(y => y.Contexts).ToHashSet(StringComparer.Ordinal);

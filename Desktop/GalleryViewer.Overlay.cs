@@ -758,7 +758,7 @@ internal sealed partial class GalleryViewer
         if (this.IsAttachedToVisualTree()) UpdateLayout();
     }
 
-    // M/U/F and the rating keys act on a picture that shows nothing of it while the controls are auto-hidden: the person sees the change.
+    // M/U and the rating keys act on a picture that shows nothing of it while the controls are auto-hidden: the person sees the change.
     // A rating shows in the info line, so its feedback is the controls as on a mouse move; the favourite needs only its badge.
     private void RevealForRatingFeedback()
     {

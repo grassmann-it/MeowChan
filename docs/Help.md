@@ -1960,9 +1960,10 @@ Alt+Left (Command+Left on macOS) return to the same Media view with its filters,
 order, selection and scroll position. A tile that is no longer shown there is named
 in a note, not replaced by another one. A file without a post offers no jump.
 
-Favorites use the same keys everywhere (gallery, the Reader and its media sidebar, the
-Archive's media and the Media page's grid and panel): **M** adds the medium to the favorites,
-**U** removes it and **F** toggles it. In the gallery **Shift+D** starts or pauses the slideshow.
+In the gallery, the Reader and its media sidebar, Archive and Media, **M** adds a
+favorite and **U** removes it. **F** toggles favorites in the Reader, Archive,
+Media and Tagging. In the gallery **F** toggles window fullscreen and **Shift+D**
+starts or pauses the slideshow.
 In the gallery and on the Media page, **I** opens the media
 details, **R** the rating, **Ctrl+E** the export of the original and **Ctrl+O** the
 file in its folder. In the Reader, **F3** and
@@ -2074,7 +2075,7 @@ On the Media page, click the sidebar picture or **Open in gallery** to enlarge
 the medium in the gallery. Use **Space** to play or pause video in the sidebar.
 
 A double-click on the picture or video **inside the local-media gallery** toggles
-window fullscreen, as do F11 and the explicit fullscreen action. Press **Ctrl/⌘+0**
+window fullscreen, as do **F**, **F11** and the fullscreen button. Press **Ctrl/⌘+0**
 for Fit and **Z** for 1:1.
 
 If letter keys trigger actions by mistake, for example with speech input, turn off
@@ -2215,7 +2216,8 @@ Some defaults differ from Windows and Linux because macOS expects them that way:
 ⌘⌫ (the delete key above Return) removes from the watch list, ⌘⇧⌫ deletes
 permanently, ⌘I shows details, ⌘⌥R checks now, ⌘⌥⇧R retries missing media, ⌘⌥← and
 ⌘⌥→ page, ⌘← goes back, ⌘G and ⌘⇧G find next and previous, ⌘M minimizes, ⌘W
-closes the window, ⌘Q quits MeowChan, and ⌃⌘F toggles fullscreen. The keyboard
+closes the window, ⌘Q quits MeowChan, and ⌃⌘F toggles fullscreen. In the local gallery, plain **F** also toggles
+fullscreen without conflicting with a system or menu shortcut. The keyboard
 help opens with ⌘⇧? or ⇧? as well as F1. The
 Windows and Linux keys (⌦, F5, F11 …) stay as additional bindings, so no action is
 reachable only through Fn; F-keys are shown as “F5 (Fn)”. Shortcuts are displayed in
@@ -4231,11 +4233,10 @@ shown medium. Thus **Shift+K** toggles **Card mode on / off** (German:
 slideshow** (German: **Diashow starten / pausieren**), **Shift+P** performs **Show post
 context** (German: **Post-Kontext anzeigen**) and **Shift+L** is the filmstrip key.
 **Shift+S** saves a video frame as an image, **L** repeats a video, and **A** controls
-the A–B loop. Favorites use one scheme everywhere: **M** adds the favorite
-(German: **Favorit hinzufügen**), **U** removes it and **F** toggles it; there is no
-**B** key any more. The explicit add/remove actions set the mark rather than
-toggling it, and **F** on a saved favorite in the gallery asks before it removes
-the mark. **Shift+M** mutes and unmutes a video because **M** is taken by the favorite.
+the A–B loop. In the gallery, **F** toggles fullscreen, **M** adds a favorite
+(German: **Favorit hinzufügen**) and **U** removes it. If you assign a shortcut
+to **Add / remove favorite**, the gallery asks before removing a saved favorite
+with that shortcut. **Shift+M** mutes and unmutes a video because **M** is taken by the favorite.
 It joins **Shift+R** (rotate), **Shift+S** (snapshot) and **Shift+D** (slideshow)
 as shifted actions rather than panel switches. Click the heart beside **Back to …**
 at the upper left to toggle the favorite. A filled heart marks a favorite, and

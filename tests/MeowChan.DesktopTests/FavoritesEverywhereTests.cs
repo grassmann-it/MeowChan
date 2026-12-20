@@ -20,7 +20,7 @@ using MeowChan.Tests.Shared;
 namespace MeowChan.DesktopTests;
 
 /// <summary>
-/// Favourites everywhere (Tom's review of 15.11.2026, defaults revision 20): M adds, U removes, F toggles on every surface that shows or selects a medium, mute
+/// Favourites everywhere (Tom's review of 15.11.2026, defaults revision 20): M adds, U removes, F toggles outside the gallery, mute
 /// moved to Shift+M, and every favourite star toggles through the shared favourite call. The keys' table and its yield are in GalleryShortcutSchemeTests and
 /// GalleryFavoriteShortcutTests; the routing of a real window is the smokes' (this class proves the decisions and the wiring that needs no window).
 /// </summary>
@@ -41,7 +41,7 @@ public sealed class FavoritesEverywhereTests : IDisposable
     {
         EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(null, platform);
         FavoriteKeyAction Of(Key key, KeyModifiers modifiers = KeyModifiers.None) =>
-            FavoriteKeys.Classify(id => bindings.Matches(new KeyEventArgs { Key = key, KeyModifiers = modifiers }, id));
+            FavoriteKeys.Classify(id => bindings.Matches(new KeyEventArgs { Key = key, KeyModifiers = modifiers }, id, "reader"));
         Assert.Equal(FavoriteKeyAction.Add, Of(Key.M));
         Assert.Equal(FavoriteKeyAction.None, Of(Key.B)); // revision 21: B is free
         Assert.Equal(FavoriteKeyAction.Remove, Of(Key.U));
@@ -396,7 +396,7 @@ public sealed class FavoritesEverywhereTests : IDisposable
         Assert.Contains("new[] { row }", media);
         Assert.Contains("if (TryRouteGridFavoriteKey(e)) return;", Source("Desktop/Views/Media/MediaPage.cs"));
         Assert.Contains("if (fromPanel && TryRoutePanelFavoriteKey(e)) return true;", Source("Desktop/Views/Media/MediaPage.Panel.cs"));
-        // The gallery keeps M / U / F (F asks before it removes).
+        // The gallery keeps M / U and reserves F for fullscreen.
         string gallery = Source("Desktop/GalleryViewer.cs");
         Assert.Contains("CommandBindings.Matches(e, \"favorites.add\")", gallery);
         Assert.Contains("CommandBindings.Matches(e, \"favorites.remove\")", gallery);

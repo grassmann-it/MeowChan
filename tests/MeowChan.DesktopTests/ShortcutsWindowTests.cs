@@ -254,6 +254,27 @@ public sealed class ShortcutsWindowTests : IDisposable
     }
 
     [Fact]
+    public void GalleryHelpShowsFForFullscreenAndOnlyAnExplicitFavoriteToggle()
+    {
+        using var editor = new ShortcutBindingsEditor();
+        editor.ApplyContext(new(ShortcutGroups.Gallery, ["window.fullscreen", "favorites.toggle"]));
+        Assert.Contains(Texts.T("viewer.help.fullscreen", "F"), editor.NoteLines);
+        var rows = editor.Model.Query(new ShortcutTableQuery(Area: ShortcutGroups.Gallery)).Single().Rows;
+        Assert.Contains("F", Assert.Single(rows, row => row.CommandId == "window.fullscreen").GestureTexts);
+        Assert.DoesNotContain(rows, row => row.CommandId == "favorites.toggle");
+        string keys = EffectiveShortcutBindings.CurrentPlatform == ShortcutPlatform.MacOS ? "⌃⌘F / F11 (Fn) / F" : "F11 / F";
+        Assert.Contains(CommandCatalog.Label("window.fullscreen") + "   " + keys, editor.PlainText);
+        Assert.DoesNotContain(CommandCatalog.Label("favorites.toggle") + "   F", editor.PlainText);
+
+        editor.Session.Set("favorites.toggle", [ShortcutGesture.Parse("F")]);
+        Assert.DoesNotContain(Texts.T("viewer.help.fullscreen", "F"), editor.NoteLines);
+        rows = editor.Model.Query(new ShortcutTableQuery(Area: ShortcutGroups.Gallery)).Single().Rows;
+        Assert.DoesNotContain("F", Assert.Single(rows, row => row.CommandId == "window.fullscreen").GestureTexts);
+        Assert.Equal("F", Assert.Single(Assert.Single(rows, row => row.CommandId == "favorites.toggle").GestureTexts));
+        Assert.Contains(CommandCatalog.Label("favorites.toggle") + "   F", editor.PlainText);
+    }
+
+    [Fact]
     public void TheGalleryContextOpensTheGalleryGroupThenTheTagPanelAndKeepsTheWayBackNote()
     {
         var context = new ShortcutHelpContext(ShortcutGroups.Gallery, new[] { "gallery.next", "gallery.previous" },

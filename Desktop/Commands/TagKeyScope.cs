@@ -26,7 +26,7 @@ internal static class TagKeyScope
     };
 
     internal static bool UsesGalleryPicture(string id) => id != "gallery.open" && !BlockedInScope.Contains(id)
-        && EffectiveShortcutBindings.ExecutionContexts(id).Contains("gallery", StringComparer.Ordinal);
+        && (id == "window.fullscreen" || EffectiveShortcutBindings.ExecutionContexts(id).Contains("gallery", StringComparer.Ordinal));
 
     internal static bool FieldRatingOrPlaybackKey(KeyEventArgs key, bool empty, bool listOpen) =>
         empty && !listOpen && key.KeyModifiers == KeyModifiers.Shift

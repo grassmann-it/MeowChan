@@ -30,6 +30,7 @@ public sealed class GalleryShortcutSchemeTests : IDisposable
         ("gallery.overlay-autohide-toggle", null), ("gallery.post-overlay-toggle", "Shift+A"),
         // Plain letters: playback and the older actions.
         ("video.loop", "L"), ("video.snapshot", "Shift+S"), ("video.ab-loop", "A"), ("gallery.slideshow-toggle", "Shift+D"),
+        // The global toggle default remains F. The gallery's effective letter table below assigns it to fullscreen.
         ("favorites.toggle", "F"), ("favorites.remove", "U"), ("media.details", "I"), ("media.queue.add", "Q"),
         ("media.rating.edit", "R"), ("gallery.show-in-thread", "T"),
         // Revision 20: mute is Shift+M (M adds a favourite; revision 21 removed B as a second "Add favorite" key, see TheFavoriteKeysAreMAndUAndMuteIsShiftM).
@@ -123,16 +124,19 @@ public sealed class GalleryShortcutSchemeTests : IDisposable
     public void EveryPlainLetterOfTheGalleryBelongsToExactlyOneCommandAndTheLettersAreThoseOfTheScheme(ShortcutPlatform platform)
     {
         Dictionary<string, List<string>> letters = new(StringComparer.Ordinal);
-        foreach (CommandDefinition command in InGallery())
-            foreach (ShortcutGesture gesture in EffectiveShortcutBindings.Defaults(command, platform).Where(GalleryShortcutScheme.IsPlainLetter))
+        var bindings = EffectiveShortcutBindings.Build(platform: platform);
+        Assert.Empty(bindings.Issues);
+        foreach (CommandDefinition command in InGallery().Append(CommandCatalog.Get("window.fullscreen")))
+            foreach (ShortcutGesture gesture in bindings.For(command.Id, "gallery").Where(GalleryShortcutScheme.IsPlainLetter)
+                .Where(g => !bindings.IsYielded(command.Id, g, "gallery")))
                 (letters.TryGetValue(gesture.Key, out var owners) ? owners : letters[gesture.Key] = new()).Add(command.Id);
         Assert.All(letters, pair => Assert.Single(pair.Value));
         Assert.Equal(new Dictionary<string, string>
         {
             // Revision 14: X slower and C faster (next to [ and ], which need AltGr on DE/FR), plain letters like the other playback keys.
-            // Revision 20: M adds a favourite, U removes, F toggles.
+            // Revision 51: M adds a favourite, U removes, F switches fullscreen.
             // Product verdict §1 Z3: "Die Taste B schaltet weiter".
-            ["A"] = "video.ab-loop", ["B"] = "gallery.background", ["C"] = "video.speed-up", ["F"] = "favorites.toggle", ["I"] = "media.details",
+            ["A"] = "video.ab-loop", ["B"] = "gallery.background", ["C"] = "video.speed-up", ["F"] = "window.fullscreen", ["I"] = "media.details",
             ["L"] = "video.loop", ["M"] = "favorites.add", ["Q"] = "media.queue.add", ["R"] = "media.rating.edit", ["S"] = "tags.queue.skip",
             ["T"] = "gallery.show-in-thread", ["U"] = "favorites.remove", ["V"] = CommandCatalog.BooruRevealPreview, ["X"] = "video.speed-down", ["Z"] = "gallery.actual-size"
         }.OrderBy(pair => pair.Key), letters.ToDictionary(pair => pair.Key, pair => pair.Value[0]).OrderBy(pair => pair.Key));
@@ -163,7 +167,7 @@ public sealed class GalleryShortcutSchemeTests : IDisposable
     [Theory, MemberData(nameof(Platforms))]
     public void TheFavoriteKeysAreMAndUAndMuteIsShiftMInEveryScope(ShortcutPlatform platform)
     {
-        // Tom's decision of 15.11.2026 (revision 20): M adds, U removes, F toggles in the reader, the archive's media, the Media page and the gallery.
+        // Tom's decision of 15.11.2026 (revision 20): M adds, U removes, F toggles in the reader, the archive and Media. Revision 51 gives the gallery fullscreen.
         EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(null, platform);
         Assert.Empty(bindings.Issues);
         Assert.Equal(new[] { "M" }, bindings.For("favorites.add").Select(Identity).ToArray()); // revision 21: no second key B
@@ -423,6 +427,12 @@ public sealed class GalleryShortcutSchemeTests : IDisposable
         {
             string scheme = Translate(language, "viewer.help.scheme");
             Assert.NotEqual("viewer.help.scheme", scheme);
+            string fullscreen = Translate(language, "viewer.help.fullscreen", "KEYX");
+            Assert.Contains("KEYX", fullscreen);
+            if (language != "en") Assert.NotEqual(Translate("en", "viewer.help.fullscreen", "KEYX"), fullscreen);
+            string hint = Translate(language, "viewer.favorite.confirm.hint", "KEEP", "REMOVE");
+            Assert.Contains("KEEP", hint);
+            Assert.Contains("REMOVE", hint);
             foreach (string key in new[] { "settings.galleryFilmstripKeyHint", "settings.tagging.cardsStart.keyHint" })
             {
                 string text = Translate(language, key, "KEYX");

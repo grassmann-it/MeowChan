@@ -29,6 +29,7 @@ public sealed class TagKeyScopeTests
     [InlineData((int)TagKeyLayer.Field, Key.PageDown, KeyModifiers.None, null, true, false, false, (int)TagKeyAction.QuickTag)]
     [InlineData((int)TagKeyLayer.Field, Key.PageUp, KeyModifiers.Shift, null, true, false, false, (int)TagKeyAction.QuickTag)]
     [InlineData((int)TagKeyLayer.Field, Key.PageDown, KeyModifiers.None, null, true, true, false, (int)TagKeyAction.Surface)]
+    [InlineData((int)TagKeyLayer.Field, Key.F, KeyModifiers.None, "f", true, false, false, (int)TagKeyAction.Text)]
     [InlineData((int)TagKeyLayer.Field, Key.S, KeyModifiers.None, "s", true, false, false, (int)TagKeyAction.Text)]
     [InlineData((int)TagKeyLayer.Field, Key.T, KeyModifiers.None, "t", true, false, false, (int)TagKeyAction.Text)]
     [InlineData((int)TagKeyLayer.Field, Key.D2, KeyModifiers.Control | KeyModifiers.Alt, "²", true, false, false, (int)TagKeyAction.Text)]

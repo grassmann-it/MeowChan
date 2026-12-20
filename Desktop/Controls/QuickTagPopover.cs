@@ -1187,7 +1187,7 @@ internal sealed class QuickTagPopover
         }
         if (inField) return false;
         if (!row.IsKeyboardFocusWithin) return false; // M, U and F are letters: they only mean "favourite" while the keyboard is on the row, never in the field
-        FavoriteKeyAction action = FavoriteKeys.Classify(id => bindings.Matches(e, id));
+        FavoriteKeyAction action = FavoriteKeys.Classify(id => bindings.Matches(e, id, _options.TooltipKeyContext ?? EffectiveShortcutBindings.CurrentKeyContext));
         return action != FavoriteKeyAction.None && row.RequestFavorite(action);
     }
 

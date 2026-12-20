@@ -64,7 +64,7 @@ internal static class ShortcutHelp
     {
         ShortcutPlatform platform = bindings.Platform;
         string? Keys(string id, bool picture, string context) =>
-            Join(bindings.For(id).Where(gesture => ActsHere(id, gesture, context, bindings))
+            Join(bindings.For(id, context).Where(gesture => ActsHere(id, gesture, context, bindings))
                 .Where(gesture => picture || !bindings.IsPictureOnlyTagSuggestion(id, gesture)
                     && (id != TagKeyScope.Skip || gesture.Resolve(platform).KeyModifiers != KeyModifiers.None)));
 
@@ -111,7 +111,7 @@ internal static class ShortcutHelp
             if (picture)
             {
                 foreach (string color in MeowChan.Ratings.MediaLabelColors.All) Command("media.label." + color);
-                foreach (string id in new[] { "favorites.add", "favorites.remove", "favorites.toggle", "gallery.previous", "gallery.next", "video.play-pause" }) Command(id);
+                foreach (string id in new[] { "favorites.add", "favorites.remove", "favorites.toggle", "window.fullscreen", "gallery.previous", "gallery.next", "video.play-pause" }) Command(id);
             }
             else Add(CommandCatalog.Label(TagKeyScope.PlayPause) + " · " + Texts.T("tags.quick.help.emptyField"),
                 Join(bindings.For(TagKeyScope.PlayPause)

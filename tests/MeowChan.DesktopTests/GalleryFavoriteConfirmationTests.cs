@@ -11,13 +11,20 @@ using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
 
-// FAV-01: keyboard F never removes without a question; U/explicit Remove is the only remove.
+// FAV-01: an explicitly saved F toggle never removes without a question; U/explicit Remove is the only remove.
 // The viewer is a real instance but not constructed: its constructor needs the Avalonia asset
 // loader and a rendering platform. Only the confirmation's own controls and the few fields the
 // key routing reads are injected, then its internal routing methods are driven. No window, no display.
 [Collection("Media shortcut routing")]
-public sealed class GalleryFavoriteConfirmationTests
+public sealed class GalleryFavoriteConfirmationTests : IDisposable
 {
+    private readonly EffectiveShortcutBindings _original = ShortcutService.Current;
+
+    public GalleryFavoriteConfirmationTests() => SetBindings(EffectiveShortcutBindings.Build(
+        new ShortcutBindingsSection().Set("favorites.toggle", [ShortcutGesture.Parse("F")])));
+
+    public void Dispose() => SetBindings(_original);
+
     private const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic;
 
     private sealed class Harness
@@ -28,6 +35,7 @@ public sealed class GalleryFavoriteConfirmationTests
 
         internal Harness()
         {
+            Set("_shortcutContext", "gallery");
             Set("_favoriteConfirmPanel", new Border());
             Set("_favoriteConfirmScrim", new Border());
             Set("_favoriteConfirmTitle", new TextBlock());
@@ -79,6 +87,7 @@ public sealed class GalleryFavoriteConfirmationTests
         internal KeyEventArgs Down(Key key, KeyModifiers modifiers = KeyModifiers.None)
         {
             var e = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers, Source = Viewer };
+            using var context = EffectiveShortcutBindings.EnterKeyContext("gallery");
             if (Dialog) Viewer.RouteFavoriteConfirmKey(e);
             else if (CommandBindings.Matches(e, "favorites.toggle")) Viewer.RouteFavoriteToggleKey(e);
             else if (CommandBindings.Matches(e, "favorites.remove")) { Invoke("RequestFavorite", false); e.Handled = true; }
@@ -284,6 +293,8 @@ public sealed class GalleryFavoriteConfirmationTests
             Assert.False(h.Dialog);
             Assert.True(h.Down(Key.G).Handled);
             Assert.True(h.Dialog);
+            Assert.Equal(MeowChan.Desktop.Localization.Texts.T("viewer.favorite.confirm.hint", "G", "U"),
+                h.Get<TextBlock>("_favoriteConfirmHint").Text);
             Assert.True(h.Down(Key.Enter).Handled);
             Assert.Empty(h.Sets);
         }

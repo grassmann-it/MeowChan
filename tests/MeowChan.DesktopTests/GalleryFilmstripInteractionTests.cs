@@ -154,6 +154,30 @@ public sealed class GalleryFilmstripInteractionTests
         }
     }, thirdImage: true);
 
+    [Fact]
+    public void PlainFSwitchesTheGalleryWindowAndEscapeLeavesTheViewerOpen() => WithShell(1440, 900, async main =>
+    {
+        await main.OpenGalleryAsync(ThreadId);
+        GalleryViewer viewer = await WaitForGalleryAsync(main, "first.png");
+        int requests = 0, writes = 0;
+        viewer.FullscreenRequested += () => requests++;
+        viewer.FavoriteSetRequested += (_, _) => writes++;
+        viewer.FavoriteToggleRequested += _ => writes++;
+        viewer.FocusGallerySurface();
+        Press(main, Key.F, PhysicalKey.F);
+        Assert.Equal(WindowState.FullScreen, main.WindowState);
+        Press(main, Key.F, PhysicalKey.F);
+        Assert.Equal(WindowState.Normal, main.WindowState);
+        Press(main, Key.F, PhysicalKey.F);
+        Assert.Equal(WindowState.FullScreen, main.WindowState);
+        Press(main, Key.Escape, PhysicalKey.Escape);
+        Assert.Equal(WindowState.Normal, main.WindowState);
+        Assert.Same(viewer, await WaitForGalleryAsync(main, "first.png"));
+        Assert.Equal(3, requests);
+        Assert.Equal(0, writes);
+        Assert.False(viewer.IsFavoriteConfirmOpen);
+    });
+
     [Theory]
     [InlineData("Reader button")]
     [InlineData("Reader return shortcut")]

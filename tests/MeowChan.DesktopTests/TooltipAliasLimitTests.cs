@@ -84,7 +84,7 @@ public sealed class TooltipAliasLimitTests : IDisposable
         Assert.Equal(new[] { "M" }, CommandCatalog.TooltipGestures("favorites.add", mac, null, bindings));
         // The star's tooltip: the toggle first, then M where M still adds.
         Assert.Equal(Texts.T("viewer.favorite.add") + " · F", FavoriteKeys.Tooltip(false, "archive", bindings));
-        Assert.Equal(Texts.T("viewer.favorite.add") + " · F / M", FavoriteKeys.Tooltip(false, "gallery", bindings));
+        Assert.Equal(Texts.T("viewer.favorite.add") + " · M", FavoriteKeys.Tooltip(false, "gallery", bindings));
         Assert.Equal(Texts.T("viewer.favorite.add") + " · F / M", FavoriteKeys.Tooltip(false, "media", bindings));
 
         var find = EffectiveShortcutBindings.Build(

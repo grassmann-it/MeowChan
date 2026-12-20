@@ -108,10 +108,26 @@ public sealed class ShortcutTableModel
             CommandDefinition command = CommandCatalog.All[index];
             IReadOnlyList<ShortcutGesture> gestures = snapshot.RequestedGestures.TryGetValue(command.Id, out var requested)
                 ? requested : Array.Empty<ShortcutGesture>();
+            string group = ShortcutGroups.For(command, currentArea);
+            IReadOnlyList<string> areas = ShortcutGroups.Areas(command);
+            if (command.Id == "window.fullscreen")
+            {
+                areas = [.. areas, ShortcutGroups.Gallery];
+                if (currentArea == ShortcutGroups.Gallery)
+                {
+                    group = ShortcutGroups.Gallery;
+                    if (!draft.HasOverride(command.Id)) gestures = snapshot.For(command.Id, currentArea);
+                }
+            }
+            else if (command.Id == "favorites.toggle" && !draft.HasOverride(command.Id))
+            {
+                areas = areas.Where(area => area != ShortcutGroups.Gallery).ToArray();
+                if (group == ShortcutGroups.Gallery) group = ShortcutGroups.Primary(command);
+            }
             string[] texts = gestures.Select(g => SafeDisplay(g, platform)).ToArray();
             ShortcutRowStatus status = !command.IsImplemented || command.Contexts.All(x => x.EndsWith(":planned", StringComparison.Ordinal))
                 ? ShortcutRowStatus.Unavailable : draft.HasOverride(command.Id) ? ShortcutRowStatus.Custom : ShortcutRowStatus.Default;
-            rows.Add(new ShortcutTableRow(command, index, ShortcutGroups.For(command, currentArea), ShortcutGroups.Areas(command),
+            rows.Add(new ShortcutTableRow(command, index, group, areas,
                 gestures, texts, status,
                 conflicts.TryGetValue(command.Id, out var c) ? c.DistinctBy(x => (x.OtherCommandId, x.BlocksSave)).ToArray() : Array.Empty<ShortcutConflict>(),
                 problems.TryGetValue(command.Id, out var p) ? p.ToArray() : Array.Empty<ShortcutIssue>(),

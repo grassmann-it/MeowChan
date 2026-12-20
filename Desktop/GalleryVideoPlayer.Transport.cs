@@ -664,7 +664,9 @@ internal sealed partial class GalleryVideoPlayer
         }
         bool fullscreen = _ownerWindow?.WindowState == WindowState.FullScreen;
         _fullscreen.Content = TransportIcon("window.fullscreen", 16, fullscreen ? "fullscreen" : "windowed");
-        string fullscreenTip = CommandBindings.Tooltip("window.fullscreen");
+        string fullscreenTip = CommandBindings.Tooltip("window.fullscreen", keyContext: ShortcutContext);
+        ToolTip.SetTip(_playerMenuFullscreen, fullscreenTip);
+        AutomationProperties.SetHelpText(_playerMenuFullscreen, fullscreenTip);
         AutomationProperties.SetName(_fullscreen, CommandCatalog.Label("window.fullscreen"));
         AutomationProperties.SetHelpText(_fullscreen, fullscreenTip);
         ToolTip.SetTip(_fullscreen, fullscreenTip);
