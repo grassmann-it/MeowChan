@@ -219,6 +219,7 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
             Assert.False(Find<Button>(dialog, "BoardAdmissionApply").IsEnabled);
             string? error = Find<TextBlock>(dialog, "BoardAdmissionStatus").Text;
             Assert.Contains("fixture catalog unavailable. Retry", error);
+            Assert.Equal(WorkspaceMetrics.DialogMinimumSize(DialogSize.XL).Height, dialog.ClientSize.Height);
             Assert.DoesNotContain("..", error);
             Assert.DoesNotContain("in the catalog now", details.Text);
 
@@ -226,6 +227,7 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
             Layout(dialog);
             Assert.True(check.IsChecked);
             BooruComponentDispatcher.WaitUntil(() => details.Text?.Contains("2 threads in the catalog now") == true, "catalog match count after retry");
+            Assert.Equal(WorkspaceMetrics.DialogPreferredSize(DialogSize.XL).Height, dialog.ClientSize.Height);
             Assert.Contains("2 threads in the catalog now", details.Text);
             Assert.Equal(2, requests);
 
