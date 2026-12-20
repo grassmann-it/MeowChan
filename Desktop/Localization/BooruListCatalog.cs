@@ -23,6 +23,7 @@ internal static class BooruListCatalog
         ("settings.booruList.invalid.Row", "Allow at least {0} DIP above the preview height for commands and borders.", "Für Aktionen und Rahmen muss die Zeilenhöhe mindestens {0} DIP über der Vorschauhöhe liegen."),
         ("settings.booruList.TagLines", "Booru list: tag lines", "Booru-Liste: Tag-Zeilen"),
         ("settings.booruList.TagLines.hint", "{0} (Automatic, default) fits the tag lines to the available space. Set the tag count separately under “Booru: tags per result”.", "{0} (Automatisch, Standard) passt die Tag-Zeilen an den verfügbaren Platz an. Die Anzahl der Tags stellst du unter „Booru: Tags je Treffer“ ein."),
+        ("settings.booruList.SideDockFrom", "Automatically place details beside results from (DIP)", "Details automatisch neben den Treffern ab (DIP)"),
         ("booru.ui.result.short.load", "Download", "Laden"),
         ("booru.ui.result.short.again", "Download again", "Erneut laden"),
         ("booru.ui.result.short.cancel", "Cancel", "Abbrechen"),

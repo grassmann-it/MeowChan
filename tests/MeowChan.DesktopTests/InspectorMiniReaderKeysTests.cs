@@ -437,6 +437,33 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
 
     [Fact]
+    public void PagingWithinOnePostRevealsItsRowWithoutMovingStageFocus() => RunAsync(async (window, downloads, recent) =>
+    {
+        await OpenByKeyboardAsync(window, downloads, recent, downloads.Find<Border>("WorkspaceInspector"));
+        await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the Posts split");
+        recent.MaxHeight = 128;
+        Assert.True(recent.TryRevealPost("104"));
+        await UntilAsync(downloads, () => window.InspectorSplitCurrent?.Post?.PostId == "104"
+            && window.InspectorSplitMediaCount == 3, "the three attachments");
+        Assert.True(window.InspectorSplitMedia.Focus(NavigationMethod.Tab));
+        ScrollViewer scroll = recent.GetVisualDescendants().OfType<ScrollViewer>().First(viewer => viewer.Name == "PART_ScrollViewer");
+        await UntilAsync(downloads, () => recent.ContainerFromIndex(Index(recent, "104")) is ListBoxItem row
+            && FullyShown(row) && scroll.Offset.Y > 0, "the initially revealed post");
+        scroll.Offset = default;
+        await UntilAsync(downloads, () => recent.ContainerFromIndex(Index(recent, "104")) is not ListBoxItem row
+            || !FullyShown(row), "the row scrolled out of view");
+        Press(window, Key.Right);
+        await UntilAsync(downloads, () => window.InspectorSplitPosition == 2
+            && recent.ContainerFromIndex(Index(recent, "104")) is ListBoxItem row && FullyShown(row),
+            "the selected post fully visible or aligned at the top if taller than the viewport");
+        Assert.True(window.InspectorSplitMedia.IsFocused);
+        Assert.Equal("104", window.InspectorSplitCurrent?.Post?.PostId);
+
+        bool FullyShown(ListBoxItem row) => row.TranslatePoint(default, scroll) is { } top
+            && top.Y >= -1 && top.Y + Math.Min(row.Bounds.Height, scroll.Viewport.Height) <= scroll.Viewport.Height + 1;
+    }, configure: config => config.InspectorSplitMode = InspectorSplitMode.On);
+
+    [Fact]
     public void LeftAndRightStepThroughThePostsStageAndUpAndDownFollowTheSelectedPost() => RunAsync(async (window, downloads, recent) =>
     {
         Border panel = downloads.Find<Border>("WorkspaceInspector");
@@ -1749,7 +1776,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             {
                 Config saved = Config.LoadConfig(profile);
                 return saved.InspectorStageStackedPercent == expectedRight
-                    && saved.InspectorStageBottomPercent == expectedBottom;
+                    && saved.InspectorStageBottomPercent == expectedBottom && saved.InspectorStageBottomPercentManual;
             }, "independent right and bottom divider shares persisted in profile");
 
             grip.ResetRequested!();
@@ -1758,7 +1785,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             {
                 Config saved = Config.LoadConfig(profile);
                 return saved.InspectorStageStackedPercent == expectedRight
-                    && saved.InspectorStageBottomPercent == Config.InspectorStageBottomPercentDefault;
+                    && saved.InspectorStageBottomPercent == Config.InspectorStageBottomPercentDefault && !saved.InspectorStageBottomPercentManual;
             }, "the saved bottom reset with the right share preserved");
 
             await window.SessionHost.SaveViewPreferencesAsync(config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
@@ -4704,6 +4731,20 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     // The real shell over a captured thread: the opening post (43), three text replies and three replies with one, two and three images.
     // The newest reply is first in the list: 105, 104, 103, 102, 101.
 
+    [Fact]
+    public void HorizontalDockUsesTheCaptureAspectAndPreservesCustomShares()
+    {
+        DownloadsPostsLayoutSettings posts = new();
+        int Share(int percent, double? aspect) => MainWindow.FitHorizontalStagePercent(percent,
+            900 + DetailsDockRules.Grip, 300, aspect, posts);
+        Assert.Equal(40, Share(60, 0.5));
+        Assert.Equal(50, Share(60, 1.5));
+        Assert.Equal(60, Share(60, 2));
+        Assert.Equal(60, Share(60, null));
+        Assert.Equal(53, Share(53, 0.5));
+        Assert.Equal(60, MainWindow.FitHorizontalStagePercent(60, 900 + DetailsDockRules.Grip, 300, 0.5, posts, manual: true));
+    }
+
     /// <summary>
     /// r87 · one stage in Downloads: Posts and Media show the same stage at the same place with the same picture, the same size and one
     /// remembered divider; both bars follow the shared stage bar contract. With MEOW_R87_CAPTURE set, the two states are written as PNG.
@@ -4712,6 +4753,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     [InlineData(1920, 1080)]
     [InlineData(1380, 850)]
     [InlineData(900, 920)]
+    [InlineData(960, 700)]
     public void PostsAndMediaShowOneStageAtTheSamePlaceWithTheSamePicture(int windowWidth, int windowHeight) => RunAsync(async (window, downloads, recent) =>
     {
         window.PlatformImpl!.Resize(new Size(windowWidth, windowHeight), WindowResizeReason.User);
@@ -4731,6 +4773,18 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Null(postsBar[MediaStageSlot.Post]); // The post stands beside the stage.
         GalleryEntryKey shown = window.InspectorSplitCurrent!.EntryKey;
         Rect postsStage = StageBoundsIn(split, window);
+        if (windowWidth is 900 or 960)
+        {
+            Rect dock = StageBoundsIn(downloads.Find<Grid>("InspectorLayout"), window);
+            Rect header = StageBoundsIn(downloads.Find<Grid>("InspectorHeader"), window);
+            Rect tabs = StageBoundsIn(downloads.Find<Border>("InspectorPreviewHeader"), window);
+            Rect list = StageBoundsIn(downloads.Find<Grid>("InspectorPostListHost"), window);
+            Assert.Equal(dock.Top, postsStage.Top, 0);
+            Assert.Equal(dock.Bottom, postsStage.Bottom, 0);
+            Assert.True(header.Right <= list.Right && tabs.Right <= list.Right);
+            Assert.True(list.Top >= tabs.Bottom - 1 && list.Right < postsStage.Left);
+            Assert.True(recent.Bounds.Height > 0);
+        }
         Rect postsPicture = StageBoundsIn(window.InspectorSplitMedia.Picture, window);
         Rect postsCard = StageBoundsIn(window.InspectorSplitMedia.Card, window);
         string[] postsActions = postsBar.VisibleControls().Skip(3).Select(Slot).ToArray();

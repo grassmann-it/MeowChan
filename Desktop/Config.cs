@@ -1372,6 +1372,8 @@ namespace MeowChan
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool BooruMediaSidebar { get; set; } = true;
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool BooruMediaSidebarClosedWide { get; set; }
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool BooruMediaInfoExpanded { get; set; }
         private string _booruTileSize = nameof(Desktop.MediaTileSize.Medium);
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
@@ -3214,6 +3216,7 @@ namespace MeowChan
                 InspectorPostsStageStackedPercent = InspectorPostsStageStackedPercent,
                 InspectorStageStackedPercent = InspectorStageStackedPercent,
                 InspectorStageBottomPercent = InspectorStageBottomPercent,
+                InspectorStageBottomPercentManual = InspectorStageBottomPercentManual,
                 InspectorTileSize = InspectorTileSize,
                 InspectorTileMinimumEdge = InspectorTileMinimumEdge,
                 InspectorTileMaximumEdge = InspectorTileMaximumEdge,
@@ -3686,6 +3689,7 @@ namespace MeowChan
                 TaggingPageView = TaggingPageView,
                 BooruPageView = BooruPageView,
                 BooruMediaSidebar = BooruMediaSidebar,
+                BooruMediaSidebarClosedWide = BooruMediaSidebarClosedWide,
                 BooruMediaInfoExpanded = BooruMediaInfoExpanded,
                 BooruTileSize = BooruTileSize,
                 BooruTileFit = BooruTileFit,
@@ -3799,6 +3803,7 @@ namespace MeowChan
                 GalleryThreadDockExpanded = GalleryThreadDockExpanded,
                 ArchiveSplitWidth = ArchiveSplitWidth,
                 DownloadsInspectorDockWidth = DownloadsInspectorDockWidth,
+                DownloadsInspectorClosedWide = DownloadsInspectorClosedWide,
                 DownloadsDetailsDockSize = DownloadsDetailsDockSize,
                 DownloadsDetailsDockHeight = DownloadsDetailsDockHeight,
                 DownloadsDetailsListRows = DownloadsDetailsListRows,
@@ -3915,6 +3920,7 @@ namespace MeowChan
             InspectorPostsStageStackedPercent = source.InspectorPostsStageStackedPercent;
             InspectorStageStackedPercent = source.InspectorStageStackedPercent;
             InspectorStageBottomPercent = source.InspectorStageBottomPercent;
+            InspectorStageBottomPercentManual = source.InspectorStageBottomPercentManual;
             InspectorTileSize = source.InspectorTileSize;
             InspectorTileMinimumEdge = source.InspectorTileMinimumEdge;
             InspectorTileMaximumEdge = source.InspectorTileMaximumEdge;
@@ -4300,6 +4306,7 @@ namespace MeowChan
             TaggingPageView = source.TaggingPageView;
             BooruPageView = source.BooruPageView;
             BooruMediaSidebar = source.BooruMediaSidebar;
+            BooruMediaSidebarClosedWide = source.BooruMediaSidebarClosedWide;
             BooruMediaInfoExpanded = source.BooruMediaInfoExpanded;
             BooruTileSize = source.BooruTileSize;
             BooruTileFit = source.BooruTileFit;
@@ -4372,6 +4379,7 @@ namespace MeowChan
             GalleryThreadDockExpanded = source.GalleryThreadDockExpanded;
             ArchiveSplitWidth = source.ArchiveSplitWidth;
             DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth;
+            DownloadsInspectorClosedWide = source.DownloadsInspectorClosedWide;
             DownloadsDetailsDockSize = source.DownloadsDetailsDockSize;
             DownloadsDetailsDockHeight = source.DownloadsDetailsDockHeight;
             DownloadsDetailsListRows = source.DownloadsDetailsListRows;
@@ -4602,6 +4610,8 @@ namespace MeowChan
             TagQueueConfirmAbove = source.TagQueueConfirmAbove;
             MediaTagListTop = source.MediaTagListTop;
             BooruResultTagsShown = source.BooruResultTagsShown;
+            if (source.WideSidebarResetRequested)
+                DownloadsInspectorClosedWide = BooruMediaSidebarClosedWide = false;
             BooruListLayout = source.BooruListLayout;
             BooruNewSearchTarget = source.BooruNewSearchTarget;
             BooruSearchTabs = source.BooruSearchTabs;

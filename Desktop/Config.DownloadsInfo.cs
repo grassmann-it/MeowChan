@@ -39,6 +39,10 @@ public sealed record DownloadsInfoLayoutSettings
     private int _sourceHeight = SourceHeightDefault;
     public int SourceHeight { get => _sourceHeight; init => _sourceHeight = Math.Clamp(value, SourceHeightMinimum, SourceHeightMaximum); }
 
+    internal const int NoticeReadingHeightDefault = 140, NoticeReadingHeightMinimum = 72, NoticeReadingHeightMaximum = 320;
+    private int _noticeReadingHeight = NoticeReadingHeightDefault;
+    public int NoticeReadingHeight { get => _noticeReadingHeight; init => _noticeReadingHeight = Math.Clamp(value, NoticeReadingHeightMinimum, NoticeReadingHeightMaximum); }
+
     internal const int ReplyLimitDefault = 4, ReplyLimitMinimum = 0, ReplyLimitMaximum = 8;
     private int _replyLimit = ReplyLimitDefault;
     public int ReplyLimit { get => _replyLimit; init => _replyLimit = Math.Clamp(value, ReplyLimitMinimum, ReplyLimitMaximum); }

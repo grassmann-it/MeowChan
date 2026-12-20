@@ -74,7 +74,12 @@ public partial class MainWindow
     {
         BooruWorkbenchView view = page.View;
         view.SaveResultView = mode => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruPageView = mode.ToString()), "booru.saveResultView");
-        view.SaveMediaSidebar = open => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruMediaSidebar = open), "booru.saveMediaSidebar");
+        view.ConfigureWideSidebar(_session.Config, (narrowOpen, closedWide) => OpenActions.Start(
+            () => _session.SaveViewPreferencesAsync(config =>
+            {
+                config.BooruMediaSidebar = narrowOpen;
+                config.BooruMediaSidebarClosedWide = closedWide;
+            }), "booru.saveMediaSidebar"));
         view.SaveMediaSidebarDock = (placement, height, manual) => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config =>
         {
             config.BooruMediaSidebarPlacement = placement;

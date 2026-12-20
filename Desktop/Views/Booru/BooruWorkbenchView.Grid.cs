@@ -56,7 +56,8 @@ internal static class BooruTileMetrics
     internal const double SelectionBar = Theming.DesignTokenBounds.SelectionBarWidthDip;
     /// <summary>The space between tiles, in dip.</summary>
     internal const double Spacing = WorkspaceMetrics.Space8;
-    /// <summary>A check mark (the corner mark "saved locally").</summary>
+
+    /// <summary>Selection mark in the gallery hits dock.</summary>
     internal const string LocalMark = "M2,6.5 L5,9.5 L10,2.5";
 
     internal static double CellWidth(MediaTileSize size) => size switch
@@ -621,13 +622,11 @@ internal sealed partial class BooruWorkbenchView
         Panel badges = new() { IsHitTestVisible = false };
         WithPreviewCorners(preview, post, double.NaN, badges);
         bool hasLocal = row.Load == BooruRowLoad.AlreadyLoaded;
-        Border local = WorkspaceChips.CreateCornerMark("BooruResultLocal:" + postId, HorizontalAlignment.Right, VerticalAlignment.Bottom);
-        local.Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4);
-        WorkspaceChips.SetCornerMark(local, hasLocal ? BooruTileMetrics.LocalMark : null, Texts.T("booru.ui.tile.local"));
-        badges.Children.Add(local);
-
-        Border caption = CreateTileCaption(post, hasLocal);
-        Panel details = new() { Children = { caption, badges } };
+        Border local = CreateSavedLabel(postId, hasLocal);
+        DockPanel.SetDock(local, Dock.Right);
+        Border caption = CreateTileCaption(post);
+        DockPanel footer = new() { VerticalAlignment = VerticalAlignment.Bottom, Children = { local, caption } };
+        Panel details = new() { Children = { footer, badges } };
         if (CreateAttribution(post, result) is { IsVisible: true } attribution)
         {
             // Keep the source link within the picture and above the caption with a bordered overlay surface.
@@ -680,8 +679,7 @@ internal sealed partial class BooruWorkbenchView
         _resultStatuses.Add(post.Identity, new(tile, current =>
         {
             bool saved = current.Load == BooruRowLoad.AlreadyLoaded;
-            WorkspaceChips.SetCornerMark(local, saved ? BooruTileMetrics.LocalMark : null, Texts.T("booru.ui.tile.local"));
-            caption.Padding = TileCaptionPadding(saved);
+            local.IsVisible = saved;
             PresentTileSaveStatus(save, current, result, result.LoadCommand(current));
             tile.SetDescription(BooruText.LocalLoad(current) is { } status ? tooltip + " · " + status : tooltip,
                 tileName, DescribeHitStatus(current, result));
@@ -689,7 +687,26 @@ internal sealed partial class BooruWorkbenchView
         return tile;
     }
 
-    private static Border CreateTileCaption(BooruPostView post, bool hasLocal)
+    private static Border CreateSavedLabel(string postId, bool saved)
+    {
+        Border label = new()
+        {
+            Name = "BooruResultLocal:" + postId, IsVisible = saved, IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+            Padding = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space4),
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaOverlayScrim"),
+            Child = new TextBlock
+            {
+                Text = "✓ " + Texts.T("booru.panel.saved"), Classes = { "workspace-meta" },
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.OnMediaOverlayScrim")
+            }
+        };
+        AutomationProperties.SetName(label, Texts.T("booru.ui.tile.local"));
+        return label;
+    }
+
+    private static Border CreateTileCaption(BooruPostView post)
     {
         TrimTipTextBlock line = new()
         {
@@ -722,15 +739,12 @@ internal sealed partial class BooruWorkbenchView
             BorderThickness = new Thickness(0, 1, 0, 0),
             [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaOverlayScrim"),
             [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.MediaOverlayBorder"),
-            Padding = TileCaptionPadding(hasLocal),
+            Padding = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, WorkspaceMetrics.Space4),
             Child = new DockPanel { HorizontalSpacing = WorkspaceMetrics.Space4, Children = { dotWell, line } }
         };
         AutomationProperties.SetAccessibilityView(caption, AccessibilityView.Raw);
         return caption;
     }
-
-    private static Thickness TileCaptionPadding(bool hasLocal) => new(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8,
-        hasLocal ? WorkspaceTokens.Space(32) : WorkspaceMetrics.Space8, WorkspaceMetrics.Space4);
 
     private sealed class ResultTile(string postId, Panel details, Border caption, Border bar, Button save, CheckBox select, Func<bool> pictureHover) : Border
     {

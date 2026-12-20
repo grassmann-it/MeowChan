@@ -1203,6 +1203,7 @@ public sealed class BooruMediaSidebarTests
         Texts.SetLanguage(language);
         harness.Serve(pages: 1, perPage: 2);
         Search(model, view);
+        view.RestoreMediaSidebarDock(MediaSidebarPlacement.Right, Config.BooruMediaSidebarDockHeightDefault);
         foreach (BooruResultView mode in new[] { BooruResultView.List, BooruResultView.Grid })
         {
             view.SetResultView(mode, save: false);
@@ -1234,6 +1235,16 @@ public sealed class BooruMediaSidebarTests
         Resize(window, 800);
         Assert.True(Sidebar(view).IsVisible);
         Assert.False(view.IsMediaSidebarAtBottom);
+        view.RestoreMediaSidebarDock(MediaSidebarPlacement.Auto, Config.BooruMediaSidebarDockHeightDefault);
+        foreach (BooruResultView mode in new[] { BooruResultView.List, BooruResultView.Grid })
+        {
+            view.SetResultView(mode, save: false);
+            window.PlatformImpl!.Resize(new Size(960, 700), WindowResizeReason.User);
+            Settle(window);
+            Assert.True(view.IsMediaSidebarShown && view.IsMediaSidebarAtBottom);
+            Resize(window, 1380);
+            Assert.True(view.IsMediaSidebarShown && !view.IsMediaSidebarAtBottom);
+        }
         // Below 728 DIP the panel docks at the bottom via the shared adaptive dock rule.
         Resize(window, 700);
         Assert.True(Sidebar(view).IsVisible);
@@ -1293,6 +1304,56 @@ public sealed class BooruMediaSidebarTests
     });
 
     [Fact]
+    public void WideBooruSidebarPreservesTheNarrowChoiceAndFocusedHit() => InWindow((harness, model, view, window) =>
+    {
+        Config profile = new() { BooruMediaSidebar = false };
+        List<(bool Open, bool ClosedWide)> saved = [];
+        Resize(window, 1380);
+        harness.Serve(pages: 1, perPage: 3);
+        Search(model, view);
+        view.ConfigureWideSidebar(profile, (open, closed) => saved.Add((open, closed)));
+        view.RestoreMediaSidebar(false);
+        At(1599, false);
+        Focus(Hit(view, "102"));
+        At(1600, true);
+        Assert.True(Hit(view, "102").IsKeyboardFocusWithin);
+        Assert.Equal("102", view.CursorPostId);
+        At(1568, true);
+        At(1567, false);
+        At(1600, true);
+        Assert.Empty(saved);
+        Click(ById<Button>(Sidebar(view), "BooruMediaClose"));
+        Settle(window);
+        Assert.Equal((false, true), Assert.Single(saved));
+        Config restarted = JsonSerializer.Deserialize(JsonSerializer.Serialize(profile, ConfigJsonContext.Default.Config),
+            ConfigJsonContext.Default.Config)!;
+        Assert.True(restarted.BooruMediaSidebarClosedWide);
+        view.ConfigureWideSidebar(restarted, (open, closed) => saved.Add((open, closed)));
+        At(1567, false);
+        At(1600, false);
+        view.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Bottom);
+        Click(ById<Button>(view, "BooruMediaToggle"));
+        Settle(window);
+        Assert.Equal((true, false), saved[^1]);
+        Assert.True(view.IsMediaSidebarShown && view.IsMediaSidebarAtBottom);
+        Click(ById<Button>(view, "BooruMediaToggle"));
+        At(1700, false);
+        Assert.Equal((false, false), saved[^1]);
+        view.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Left);
+        At(1700, true);
+        At(1567, false);
+
+        void At(int width, bool open)
+        {
+            window.PlatformImpl!.Resize(new Size(width, 920), WindowResizeReason.Application);
+            Settle(window);
+            Settle(window);
+            Assert.Equal(width, view.Bounds.Width, 0);
+            Assert.Equal(open, view.IsMediaSidebarShown);
+        }
+    });
+
+    [Fact]
     public void NarrowWindowShrinksThenHidesAndKeepsTheSavedWidth() => InWindow((harness, model, view, window) =>
     {
         List<int> saved = new();
@@ -1306,6 +1367,7 @@ public sealed class BooruMediaSidebarTests
         Resize(window, 1840);
         Assert.Equal(600, sidebar.Bounds.Width);
 
+        view.RestoreMediaSidebarDock(MediaSidebarPlacement.Right, Config.BooruMediaSidebarDockHeightDefault);
         Resize(window, 1000);
         Assert.True(sidebar.IsVisible);
         double room = layout.Bounds.Width - 480 - PanelResizeGrip.DockGap;
@@ -1318,6 +1380,7 @@ public sealed class BooruMediaSidebarTests
         Settle(window);
         Assert.Empty(saved);
 
+        view.RestoreMediaSidebarDock(MediaSidebarPlacement.Auto, Config.BooruMediaSidebarDockHeightDefault);
         // Below 728 DIP on a tall window: the sidebar docks at the bottom under full-width hits with a horizontal grip.
         Resize(window, 700);
         Assert.True(sidebar.IsVisible);

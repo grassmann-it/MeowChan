@@ -29,6 +29,7 @@ public partial class MainWindow
     private bool _updatingWorkspacePreferences;
     private bool _updatingWorkspaceLayout;
     private bool _workspaceInspectorVisible;
+    private WideSidebarLayout? _wideDownloadsInspector;
     private bool _normalWorkspaceInspectorVisible;
     private bool _workspaceNarrowLayout;
     private bool _workspaceInspectorOverlayStyle;
@@ -42,6 +43,13 @@ public partial class MainWindow
         if (_workspaceInitialized) return;
         _workspaceInspectorWidth = _config.DownloadsInspectorDockWidth;
         _workspaceInitialized = true;
+        _wideDownloadsInspector = new(WorkspaceContentGrid,
+            () => (_config.WideSidebarAutoOpen, _config.WideSidebarThreshold), () =>
+            {
+                if (_isClosing || IsDownloadsWatcherTab || _selectedPage != WorkspacePage.Downloads) return;
+                UpdateWorkspaceLayout();
+                RefreshWorkspaceInspector();
+            });
         _workspaceRefresh = new CoalescedUiUpdate(RefreshWorkspaceForSessionProgress);
         UrlList.CollectionChanged += OnWorkspaceCollectionChanged;
         BoardsList.CollectionChanged += OnWorkspaceCollectionChanged;
@@ -221,6 +229,7 @@ public partial class MainWindow
     private void ApplyWorkspacePreferences()
     {
         if (!_workspaceInitialized) return;
+        _wideDownloadsInspector?.Request();
         _updatingWorkspacePreferences = true;
         try
         {
@@ -894,7 +903,31 @@ public partial class MainWindow
         finally { _updatingWorkspaceLayout = false; }
     }
 
-    private bool ShouldOpenDownloadsInspector => _workspaceInspectorVisible
+    private bool UseWideDownloadsInspector
+    {
+        get
+        {
+            ThreadPreviewSlot slot = ThreadPreviewRules.Resolve(_config.ThreadPreviewPlacement, Bounds.Width,
+                detailsOpen: true, wasOnSide: _downloadsAutoOnSide);
+            bool side = (slot is ThreadPreviewSlot.Left or ThreadPreviewSlot.Right)
+                && WorkspaceContentGrid.Bounds.Width >= ThreadPreviewRules.HardSideWidth;
+            return _wideDownloadsInspector?.UsesWideChoice(MediaSidebarPlacement.Auto, side) == true;
+        }
+    }
+
+    private void ChooseDownloadsInspector(bool open)
+    {
+        bool wide = UseWideDownloadsInspector;
+        if (!wide) _workspaceInspectorVisible = open;
+        bool closed = WideSidebarRule.ClosedAfterToggle(wide, _config.DownloadsInspectorClosedWide, open);
+        if (closed == _config.DownloadsInspectorClosedWide) return;
+        _config.DownloadsInspectorClosedWide = closed;
+        OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.DownloadsInspectorClosedWide = closed),
+            "downloads.inspector.wide");
+    }
+
+    private bool ShouldOpenDownloadsInspector => WideSidebarRule.IsOpen(UseWideDownloadsInspector,
+            _config.DownloadsInspectorClosedWide, _workspaceInspectorVisible)
         && ((DownloadsTabs.SelectedIndex == 1 ? BoardsList.Count : UrlList.Count) > 0 || !DownloadResultsCurrent);
 
     private void ArrangeDownloadsIntake(bool bottom, bool overlay, bool watchTab, double inset, double gap)
@@ -931,7 +964,7 @@ public partial class MainWindow
     private void OpenWorkspaceDetails()
     {
         if (!_workspaceInitialized || GetWorkspaceSelection() == null) return;
-        _workspaceInspectorVisible = true;
+        ChooseDownloadsInspector(open: true);
         UpdateWorkspaceLayout();
         RefreshWorkspace();
         FocusFailedCheckOnDetailsOpen();
@@ -974,7 +1007,7 @@ public partial class MainWindow
         }
         if (closing && WorkspaceInspector.IsKeyboardFocusWithin)
             DownloadList(DownloadsTabs.SelectedIndex == 1).Focus();
-        _workspaceInspectorVisible = !closing;
+        ChooseDownloadsInspector(open: !closing);
         UpdateWorkspaceLayout();
         RefreshWorkspace();
         if (!closing && focusContent)

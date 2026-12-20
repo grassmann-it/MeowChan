@@ -107,6 +107,11 @@ public partial class SettingsEditor
             config => config.DownloadsInfoLayout.ReplyLimit,
             (config, value) => config.DownloadsInfoLayout = config.DownloadsInfoLayout with { ReplyLimit = value },
             "settings.unitCount", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow(nameof(DownloadsInfoLayoutSettings.NoticeReadingHeight), "settings.downloads.info.noticeReadingHeight",
+            DownloadsInfoLayoutSettings.NoticeReadingHeightDefault, DownloadsInfoLayoutSettings.NoticeReadingHeightMinimum, DownloadsInfoLayoutSettings.NoticeReadingHeightMaximum,
+            config => config.DownloadsInfoLayout.NoticeReadingHeight,
+            (config, value) => config.DownloadsInfoLayout = config.DownloadsInfoLayout with { NoticeReadingHeight = value },
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
         AddCatalogToggleRow("DownloadsPostsSideRepliesEnabled", "settings.downloads.posts.sideRepliesEnabled",
             DownloadsPostsLayoutSettings.SideRepliesEnabledDefault,
             config => config.DownloadsPostsLayout.SideRepliesEnabled,

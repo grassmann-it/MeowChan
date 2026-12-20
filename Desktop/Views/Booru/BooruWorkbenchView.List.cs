@@ -71,9 +71,8 @@ internal sealed partial class BooruWorkbenchView
         select.Margin = new Thickness(0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0);
 
         Panel picture = new() { Name = "BooruResultPicture:" + postId, Children = { preview, select } };
-        Border local = WorkspaceChips.CreateCornerMark("BooruResultLocal:" + postId, HorizontalAlignment.Right, VerticalAlignment.Bottom);
+        Border local = CreateSavedLabel(postId, row.Load == BooruRowLoad.AlreadyLoaded);
         local.Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4);
-        WorkspaceChips.SetCornerMark(local, row.Load == BooruRowLoad.AlreadyLoaded ? BooruTileMetrics.LocalMark : null, Texts.T("booru.ui.tile.local"));
         picture.Children.Add(local);
 
         Border selectionBar = new()
@@ -110,8 +109,7 @@ internal sealed partial class BooruWorkbenchView
         {
             foreach (Button button in layout.ActionRow.Children.OfType<Button>()) _resultWorkViewButtons.Remove(button);
             layout.ReplaceActionRow(CreateListActionRow(current, result, CreateListGalleryButton(result), card));
-            WorkspaceChips.SetCornerMark(local, current.Load == BooruRowLoad.AlreadyLoaded ? BooruTileMetrics.LocalMark : null,
-                Texts.T("booru.ui.tile.local"));
+            local.IsVisible = current.Load == BooruRowLoad.AlreadyLoaded;
             AutomationProperties.SetHelpText(card, DescribeHitStatus(current, result));
         }, () => layout.ActionRow.CanReplace));
         return card;

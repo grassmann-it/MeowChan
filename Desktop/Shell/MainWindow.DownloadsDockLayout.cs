@@ -22,6 +22,24 @@ public partial class MainWindow
 {
     private PanelDockDrag? _downloadsDockDrag;
     private LayoutMenuPanel? _downloadsDockLayoutMenu;
+    private MenuItem? _downloadsDockSubmenu;
+    private bool UseDownloadsDockSubmenu => _downloadsDetailsAtBottom && !_downloadsDetailsFullHeight
+        && !IsDownloadsWatcherTab && InspectorSelection.IsVisible && InspectorMoreActions.IsVisible
+        && InspectorMoreActions.Flyout is MenuFlyout;
+
+    private void PresentDownloadsDockSubmenu(MenuFlyout flyout)
+    {
+        if (_downloadsDockSubmenu != null) flyout.Items.Remove(_downloadsDockSubmenu);
+        _downloadsDockSubmenu = null;
+        if (!UseDownloadsDockSubmenu) return;
+        _downloadsDockSubmenu = new MenuItem
+        {
+            Name = "DownloadsDockSubmenu", Header = Texts.T("media.layout.name"),
+            Icon = CommandBindings.NamedIcon("panel-right"),
+            ItemsSource = LayoutMenuBuilder.ToContextMenu(DownloadsDockLayoutRows(), ApplyDownloadsDockLayoutRow).ComposeItems()
+        };
+        flyout.Items.Insert(flyout.Items.IndexOf(InspectorRemoveButton), _downloadsDockSubmenu);
+    }
     private Control? _downloadsDockLock;
     private Cursor? _downloadsDockDragCursor;
     private bool? _downloadsAutoOnSide;
@@ -84,7 +102,7 @@ public partial class MainWindow
         {
             Content = scroller, Placement = PlacementMode.BottomEdgeAlignedRight, FlyoutPresenterClasses = { "gallery-overflow", "dock-layout-menu" }
         };
-        DownloadsDockLayoutButton.Content = CommandBindings.NamedIcon("more-horizontal");
+        DownloadsDockLayoutButton.Content = CommandBindings.NamedIcon("panel-right");
         PopupToggle.BindFlyout(DownloadsDockLayoutButton, flyout);
         DownloadsDockLayoutButton.Focusable = true;
         menu.CloseRequested += () => flyout.Hide();
@@ -335,13 +353,14 @@ public partial class MainWindow
         {
             config.ThreadPreviewPlacement = ThreadPreviewPlacement.Auto;
             config.DownloadsInspectorDockWidth = null;
+            config.DownloadsInspectorClosedWide = false;
             config.DownloadsDetailsDockSize = DetailsDockSize.Half;
             config.DownloadsDetailsDockHeight = Config.DownloadsDetailsDockHeightDefault;
             config.DownloadsDetailsListRows = Config.DownloadsDetailsListRowsDefault;
             config.GetLayoutProfile(profile).InspectorSplitModeOverride = null;
             config.InspectorSplitPostsPercent = Config.InspectorSplitPostsPercentDefault;
             config.InspectorStageRightPercent = Config.InspectorStageRightPercentDefault;
-            config.InspectorStageBottomPercent = Config.InspectorStageBottomPercentDefault;
+            config.SetInspectorStagePercent(bottom: true, Config.InspectorStageBottomPercentDefault, manual: false);
             config.DownloadMediaSections = config.DownloadMediaSections.RestoreAutomatic();
         }
 

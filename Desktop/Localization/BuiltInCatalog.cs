@@ -493,6 +493,7 @@ internal static class BuiltInCatalog
         ("settings.downloads.info.watchHeight", "Open Watch from this height", "Beobachtung ab dieser Höhe öffnen"),
         ("settings.downloads.info.sourceHeight", "Open Source from this height", "Quelle ab dieser Höhe öffnen"),
         ("settings.downloads.info.replyLimit", "Maximum direct replies in Info", "Höchstens so viele Direktantworten im Info-Tab"),
+        ("settings.downloads.info.noticeReadingHeight", "Minimum reading height below notices in the half-height dock", "Mindestlesehöhe unter Hinweisen im halbhohen Dock"),
         ("settings.downloads.posts.sideRepliesEnabled", "Place replies beside short posts", "Antworten neben kurzen Beiträgen anzeigen"),
         ("settings.downloads.posts.sideRepliesEnabledHint", "Shows the reply preview column to the right of short posts in Downloads when enough width is available.", "Zeigt die Antwortvorschau in Downloads rechts neben kurzen Beiträgen, sobald genug Breite frei ist."),
         ("settings.downloads.posts.shortPostMaxChars", "Maximum characters for a short post", "Maximale Zeichenzahl für kurze Beiträge"),

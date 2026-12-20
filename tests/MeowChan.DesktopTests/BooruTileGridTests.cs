@@ -17,6 +17,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 using SkiaSharp;
@@ -709,6 +710,10 @@ public sealed class BooruTileGridTests
         }
 
         Assert.True(Local(tiles[0]).IsVisible);
+        Border savedLabel = Local(tiles[0]);
+        Assert.False(savedLabel.IsHitTestVisible);
+        Assert.Equal(default(Thickness), savedLabel.BorderThickness);
+        Assert.Equal("✓ " + Texts.T("booru.panel.saved"), Assert.IsType<TextBlock>(savedLabel.Child).Text);
         Assert.False(Local(tiles[1]).IsVisible);
 
         // An arrow key on a tile is handled there (the move itself needs a window).

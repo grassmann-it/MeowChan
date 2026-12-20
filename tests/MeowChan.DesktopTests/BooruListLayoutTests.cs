@@ -620,6 +620,10 @@ public sealed class BooruListLayoutTests
         Assert.True(retryLoad.IsEffectivelyEnabled);
         Assert.Contains("KiB", Find<TextBlock>(local, "BooruListStatus:101").Text);
         Assert.True(Find<Border>(local, "BooruResultLocal:101").IsVisible);
+        Border savedLabel = Find<Border>(local, "BooruResultLocal:101");
+        Assert.False(savedLabel.IsHitTestVisible);
+        Assert.Equal(default(Thickness), savedLabel.BorderThickness);
+        Assert.Equal("✓ " + Texts.T("booru.panel.saved"), Assert.IsType<TextBlock>(savedLabel.Child).Text);
         Border withdrawn = fixture.Card("104");
         Rect badge = Bounds(Find<Border>(withdrawn, "BooruResultWithdrawn:104"), withdrawn);
         Assert.True(Bounds(fixture.Frame("104"), withdrawn).Contains(badge));
@@ -738,6 +742,13 @@ public sealed class BooruListLayoutTests
         }
         Assert.Equal(BooruListLayoutSettings.Default, old.BooruListLayout);
         Assert.Equal(0, old.BooruListTagLines);
+        Assert.Equal(1120, old.BooruListSideDockFrom);
+        old.BooruListSideDockFrom = 727;
+        Assert.Throws<ArgumentOutOfRangeException>(old.Validate);
+        old.BooruListSideDockFrom = 1601;
+        Assert.Throws<ArgumentOutOfRangeException>(old.Validate);
+        old.BooruListSideDockFrom = 728;
+        old.Validate();
         old.BooruListTagLines = -1;
         Assert.Throws<ArgumentOutOfRangeException>(old.Validate);
         old.BooruListTagLines = 13;
@@ -756,7 +767,7 @@ public sealed class BooruListLayoutTests
         old.BooruListWideRowHeight = 167;
         Assert.Throws<ArgumentOutOfRangeException>(old.Validate);
 
-        Config config = new() { BooruListPreviewWidth = 256, BooruListWideAbove = 1360, BooruListWideRowHeight = 196, BooruListTagLines = 2,
+        Config config = new() { BooruListPreviewWidth = 256, BooruListWideAbove = 1360, BooruListWideRowHeight = 196, BooruListTagLines = 2, BooruListSideDockFrom = 1330,
             BooruResultTagsShown = 20 };
         config.Validate();
         Config restarted = JsonSerializer.Deserialize(JsonSerializer.Serialize(config, ConfigJsonContext.Default.Config),

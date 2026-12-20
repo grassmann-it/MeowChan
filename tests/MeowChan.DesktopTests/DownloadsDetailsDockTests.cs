@@ -13,6 +13,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
+using MeowChan.Persistence;
 using Semi.Avalonia.DataGrid;
 using static MeowChan.DesktopTests.DownloadWindowFixture;
 
@@ -64,6 +65,60 @@ public sealed class DownloadsDetailsDockTests
         ContextGestures.Click(read);
         Assert.True(fixture.Window.ArchivePage.IsLargeReader);
         return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void WideDownloadsUsesPageWidthAndKeepsTheNarrowChoice() => RunWithGrid(async fixture =>
+    {
+        MainWindow window = fixture.Window;
+        Config config = window.SessionHost.Config;
+        Grid page = fixture.Find<Grid>("WorkspaceContentGrid");
+        Border inspector = fixture.Find<Border>("WorkspaceInspector");
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Auto;
+        fixture.ShowThreads([Thread(1, directory: "downloads")], 1);
+        fixture.Select(1);
+        fixture.Layout();
+        if (inspector.IsVisible) fixture.CallWindow("ToggleWorkspaceDetails");
+        Assert.True(fixture.Find<Control>("UrlInput").Focus());
+        var focus = window.FocusManager?.GetFocusedElement();
+        object? selection = fixture.Threads.SelectedItem;
+        At(1599, false);
+        At(1600, true);
+        Assert.Same(focus, window.FocusManager?.GetFocusedElement());
+        Assert.Same(selection, fixture.Threads.SelectedItem);
+        At(1568, true);
+        At(1567, false);
+        At(1600, true);
+        Click(fixture.Find<Button>("InspectorCloseButton"));
+        fixture.Layout();
+        Assert.False(inspector.IsVisible);
+        await window.SessionHost.FlushPreferencesAsync();
+        Assert.True(Config.LoadConfig(window.SessionHost.ProfileDirectory).DownloadsInspectorClosedWide);
+        At(1567, false);
+        At(1600, false);
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+        fixture.CallWindow("UpdateWorkspaceLayout");
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+        Assert.True(inspector.IsVisible);
+        Assert.Equal(2, Grid.GetRow(inspector));
+        Assert.False(config.DownloadsInspectorClosedWide);
+        fixture.CallWindow("ToggleWorkspaceDetails");
+        At(1700, false);
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+        fixture.CallWindow("UpdateWorkspaceLayout");
+        fixture.Layout();
+        Assert.True(inspector.IsVisible);
+        At(1567, false);
+
+        void At(int width, bool open)
+        {
+            window.PlatformImpl!.Resize(new Size(width + window.Bounds.Width - page.Bounds.Width, 900), WindowResizeReason.Application);
+            fixture.Layout();
+            fixture.Layout();
+            Assert.Equal(width, page.Bounds.Width, 0);
+            Assert.Equal(open, inspector.IsVisible);
+        }
     });
 
     [Fact]
@@ -405,8 +460,39 @@ public sealed class DownloadsDetailsDockTests
             return Task.CompletedTask;
         });
 
+    [Fact]
+    public void HalfHeightDockKeepsReadingSpaceBelowAStorageWarning() => RunWithGrid(fixture =>
+    {
+        Config config = fixture.Window.SessionHost.Config;
+        Assert.Equal(140, config.DownloadsInfoLayout.NoticeReadingHeight);
+        Assert.Equal(72, (config.DownloadsInfoLayout with { NoticeReadingHeight = 1 }).NoticeReadingHeight);
+        Assert.Equal(320, (config.DownloadsInfoLayout with { NoticeReadingHeight = 999 }).NoticeReadingHeight);
+        config.DownloadsDetailsDockSize = DetailsDockSize.Half;
+        fixture.Window.PlatformImpl!.Resize(new Size(960, 700), WindowResizeReason.Application);
+        fixture.ShowThreads([Thread(1, status: MediaWorkStatus.NeedsIntervention), Thread(2)]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.SelectInspectorTab("InspectorInfoTab");
+        fixture.Layout();
+        fixture.Layout();
+        var body = fixture.Find<ScrollViewer>("InspectorInfoBody");
+        var notice = fixture.Find<Control>("InspectorInfoNotice");
+        Assert.True(notice.IsEffectivelyVisible && notice.Bounds.Height > 0);
+        double after = notice.TranslatePoint(new Point(0, notice.Bounds.Height), body)!.Value.Y
+            + fixture.Find<StackPanel>("InspectorInfoContent").Spacing;
+        Assert.True(body.Bounds.Height - after >= config.DownloadsInfoLayout.NoticeReadingHeight - 1);
+        Assert.True(fixture.Threads.Bounds.Height >= fixture.Threads.ColumnHeaderHeight
+            + config.DownloadsDetailsListRows * fixture.Threads.RowHeight - 1);
+        fixture.Select(2);
+        fixture.Layout();
+        Assert.False(notice.IsEffectivelyVisible);
+        Assert.Equal(DetailsDockSize.Half, config.DownloadsDetailsDockSize);
+        return Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData(800, 600, DetailsDockSize.Compact)]
+    [InlineData(960, 700, DetailsDockSize.Half)]
     [InlineData(1000, 730, DetailsDockSize.Half)]
     [InlineData(1120, 800, DetailsDockSize.Half)]
     public void BottomDockKeepsFourListRowsAndPutsCoreActionsInTheTitleRow(int width, int height, DetailsDockSize size) =>
@@ -468,7 +554,17 @@ public sealed class DownloadsDetailsDockTests
                     Assert.IsAssignableFrom<IconLabel>(button.Content).ShowLabel);
             });
             Assert.True(inMedia.Bounds.Right <= read.Bounds.Left + 0.5);
-            Assert.True(read.Bounds.Right <= fixture.Find<Button>("DownloadsDockLayoutButton").Bounds.Left + 0.5);
+            Assert.False(fixture.Find<Button>("DownloadsDockLayoutButton").IsEffectivelyVisible);
+            Assert.True(read.Bounds.Right <= fixture.Find<Button>("InspectorCloseButton").Bounds.Left + 0.5);
+            if (width == 960)
+            {
+                Assert.True(content.Bounds.Height >= Config.InspectorStageMinimumPaneHeight);
+                MenuFlyout overflow = fixture.OpenInspectorMenu();
+                MenuItem layout = Assert.Single(overflow.Items.OfType<MenuItem>(), item => item.Name == "DownloadsDockSubmenu");
+                Assert.Contains(layout.Items.OfType<MenuItem>(), item => Equals(item.Tag, MediaLayoutMenu.PanelSideRightId));
+                Assert.Contains(layout.Items.OfType<MenuItem>(), item => Equals(item.Tag, MediaLayoutMenu.LockId));
+                overflow.Hide();
+            }
             var status = fixture.Find<ThreadStatus>("InspectorThreadStatus");
             Assert.True(status.MenuButton.IsEffectivelyVisible && status.MenuButton.Bounds.Height >= 28);
             Assert.Equal(CenterY(fixture.Find<InlineLinkRow>("InspectorOriginLinks"), dock), CenterY(status.MenuButton, dock), 0);
