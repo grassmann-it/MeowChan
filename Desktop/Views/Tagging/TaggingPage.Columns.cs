@@ -117,7 +117,7 @@ public sealed partial class TaggingPage
                 SetPreviewColumnVisible(true);
                 if (!_panelEnabled) TogglePanel();
                 ApplyPanelPlacement(MediaSidebarPlacement.Auto);
-                ApplyPanelDockHeight(Config.TaggingPanelDockHeightDefault);
+                ApplyPanelDockHeight(Config.TaggingPanelDockHeightDefault, manual: false);
                 EnsureTaggingPanel().SetAutomaticSections(true);
                 break;
             default: _taggingDock?.Apply(row); break;

@@ -75,10 +75,11 @@ public partial class MainWindow
         BooruWorkbenchView view = page.View;
         view.SaveResultView = mode => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruPageView = mode.ToString()), "booru.saveResultView");
         view.SaveMediaSidebar = open => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruMediaSidebar = open), "booru.saveMediaSidebar");
-        view.SaveMediaSidebarDock = (placement, height) => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config =>
+        view.SaveMediaSidebarDock = (placement, height, manual) => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config =>
         {
             config.BooruMediaSidebarPlacement = placement;
             config.BooruMediaSidebarDockHeight = height;
+            config.BooruMediaSidebarDockHeightManual = manual;
         }), "booru.saveMediaSidebarDock");
         view.SaveMediaSidebarLayoutLock = locked => OpenActions.Start(
             () => _session.SaveViewPreferencesAsync(config => config.BooruMediaSidebarLayoutLocked = locked), "booru.saveMediaSidebarLayoutLock");
@@ -91,6 +92,7 @@ public partial class MainWindow
         view.ShowInfoNotice = message => ShowNotification(Texts.T("nav.booru"), message,
             Avalonia.Controls.Notifications.NotificationType.Information, operation: "booru.notice");
         view.ShowTabSettings = ShowTabSettings;
+        view.ReadMediaDockHeightPercent = () => _session.Config.MediaDockAutoHeightPercent;
         view.ReadResponsiveMediaSidebarWidth = width => CurrentMediaLayout().PanelWidthAt(width, _session.Config.MediaPanelAutoWidthPercent);
         view.ReadAutomaticMediaSidebarWidth = () => CurrentMediaLayout().UsesAutomaticPanelWidth;
         view.RestoreAutomaticMediaSidebarWidth = () => ChooseSharedPanelWidth(Config.MediaPanelWidthDefault, automatic: true);
@@ -108,7 +110,8 @@ public partial class MainWindow
         };
         view.RestoreResultView(BooruResultViews.Parse(_session.Config.BooruPageView), MediaTileSizes.Parse(_session.Config.BooruTileSize),
             BooruTilePreferences.ParseFit(_session.Config.BooruTileFit), BooruTilePreferences.ParseInfo(_session.Config.BooruTileInfo));
-        view.RestoreMediaSidebarDock(_session.Config.BooruMediaSidebarPlacement, _session.Config.BooruMediaSidebarDockHeight);
+        view.RestoreMediaSidebarDock(_session.Config.BooruMediaSidebarPlacement, _session.Config.BooruMediaSidebarDockHeight,
+            _session.Config.BooruMediaSidebarDockHeightManual);
         view.SetMediaSidebarLayoutLock(_session.Config.BooruMediaSidebarLayoutLocked, save: false);
         view.RestoreMediaSidebar(_session.Config.BooruMediaSidebar);
     }

@@ -138,6 +138,54 @@ public sealed class ArchiveBottomDockTests
         }
     });
 
+    [Theory]
+    [InlineData(MediaSidebarPlacement.Top)]
+    [InlineData(MediaSidebarPlacement.Bottom)]
+    public void DockHeightRespondsToPageResizeUntilManuallySized(MediaSidebarPlacement placement) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ArchivePage page = Page();
+            Window window = new() { Content = page, Width = 1440, Height = 900 };
+            try
+            {
+                page.IsAvailable = true;
+                page.ArchiveThreadListHiddenPreference = true;
+                page.ApplyReaderMediaPreferences(page.ReaderMedia with
+                {
+                    Sidebar = true, SidebarAlways = true, SidebarPlacement = placement, MediaDockAutoHeightPercent = 40
+                });
+                window.Show();
+                ArchivedThreadView thread = View(3);
+                await page.LoadThreadAsync(thread.Summary.Id, true, thread);
+                await page.WaitForReaderViewAsync();
+                ContextGestures.Settle(window);
+                var sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
+                var host = page.FindControl<Grid>("ArchiveReaderPane")!;
+                var header = page.FindControl<StackPanel>("ReaderHeaderRows")!;
+                void CheckHeight(int height, bool manual)
+                {
+                    window.PlatformImpl!.Resize(new Size(1440, height), WindowResizeReason.User);
+                    ContextGestures.Settle(window);
+                    double expected = manual ? 340 : Math.Round((host.Bounds.Height - header.Bounds.Height) * 0.40);
+                    Assert.Equal(expected, sidebar.Bounds.Height);
+                }
+                CheckHeight(900, false);
+                CheckHeight(1200, false);
+                page.ApplyMediaSidebarDockHeight(340);
+                CheckHeight(1200, true);
+                CheckHeight(900, true);
+                page.MediaSidebarResizeGrip!.ResetRequested!();
+                CheckHeight(900, false);
+                Assert.False(page.ReaderMedia.SidebarDockHeightManual);
+            }
+            finally
+            {
+                window.Close();
+                page.EndLifetime();
+            }
+        });
+
     internal static ArchivedThreadView View(int count, int firstPost = 100, bool attachMedia = true) => new(
         new ArchiveThreadSummary(new ResourceId("4chan", "g", firstPost.ToString()), $"https://boards.4chan.org/g/thread/{firstPost}", "", "",
             ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, count, 7),

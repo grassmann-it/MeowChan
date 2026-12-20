@@ -170,6 +170,7 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
     internal bool MediaSidebarAutoHide { get; init; } = true;
     internal bool UseMediaControlsOverlay { get; init; } = true;
     internal int MediaControlsHideMs { get; init; } = Config.MediaControlsHideMsDefault;
+    internal int MediaDockAutoHeightPercent { get; init; } = Config.MediaDockAutoHeightPercentDefault;
     internal int MediaDockColumnsFrom { get; init; } = Config.MediaDockColumnsFromDefault;
     internal int MediaDockKeepActionsBelow { get; init; } = Config.MediaDockKeepActionsBelowDefault;
     internal bool MediaSidebarPinned { get; init; }
@@ -180,6 +181,7 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
     internal int SidebarWidth { get; init; } = ReaderDisplayPreferences.MediaSidebarWidthDefault;
     internal MediaSidebarPlacement SidebarPlacement { get; init; } = MediaSidebarPlacement.Auto;
     internal bool SidebarLayoutLocked { get; init; }
+    internal bool SidebarDockHeightManual { get; init; }
     internal int SidebarDockHeight { get; init; } = AdaptiveMediaDockRules.BottomHeightDefault;
     /// <summary>Below this reader width the sidebar gives way to the posts (it stays chosen and returns when the reader is wider).</summary>
     internal int SidebarMinimumReaderWidth { get; init; } = ReaderDisplayPreferences.MediaSidebarReaderWidthDefault;
@@ -206,6 +208,7 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
         MediaSidebarAutoHide = config.MediaSidebarAutoHide,
         UseMediaControlsOverlay = config.MediaControls == Config.MediaControlsOverlay,
         MediaControlsHideMs = config.MediaControlsHideMs,
+        MediaDockAutoHeightPercent = config.MediaDockAutoHeightPercent,
         MediaDockColumnsFrom = config.MediaDockColumnsFrom,
         MediaDockKeepActionsBelow = config.MediaDockKeepActionsBelow,
         MediaSidebarFacts = config.MediaSidebarFacts,
@@ -216,6 +219,7 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
         SidebarPlacement = config.ReaderMediaSidebarPlacement,
         SidebarLayoutLocked = config.ReaderMediaSidebarLayoutLocked,
         SidebarDockHeight = config.ReaderMediaSidebarDockHeight,
+        SidebarDockHeightManual = config.ReaderMediaSidebarDockHeightManual,
         SidebarMinimumReaderWidth = config.ReaderMediaSidebarMinimumWidth,
         ContentMinimumWidth = config.ReaderContentMinimumWidth,
         Video = ReaderInlineVideoOptions.From(config),
@@ -234,6 +238,7 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
         HoverDelayMs = Math.Clamp(HoverDelayMs, ReaderDisplayPreferences.HoverEnlargeDelayMinimum, ReaderDisplayPreferences.HoverEnlargeDelayMaximum),
         MediaSidebarInfo = Config.NormalizeSidebarInfo(MediaSidebarInfo),
         MediaControlsHideMs = Math.Clamp(MediaControlsHideMs, Config.MediaControlsHideMsMinimum, Config.MediaControlsHideMsMaximum),
+        MediaDockAutoHeightPercent = Math.Clamp(MediaDockAutoHeightPercent, Config.MediaDockAutoHeightPercentMinimum, Config.MediaDockAutoHeightPercentMaximum),
         MediaDockColumnsFrom = Math.Clamp(MediaDockColumnsFrom, Config.MediaDockColumnsFromMinimum, Config.MediaDockColumnsFromMaximum),
         MediaDockKeepActionsBelow = Math.Clamp(MediaDockKeepActionsBelow, Config.MediaDockKeepActionsBelowMinimum, Config.MediaDockKeepActionsBelowMaximum),
         MediaSidebarInfoMaximumShare = Math.Clamp(MediaSidebarInfoMaximumShare, Config.MediaSidebarInfoMaximumShareMinimum, Config.MediaSidebarInfoMaximumShareMaximum),

@@ -41,7 +41,7 @@ public sealed class BooruPageGeometryMatrixTests
             var sidebar = page.GetVisualDescendants().OfType<BooruMediaSidebar>().Single();
             var host = page.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "BooruPageLayout");
             List<MediaSidebarPlacement> saves = [];
-            page.View.SaveMediaSidebarDock = (placement, _) => saves.Add(placement);
+            page.View.SaveMediaSidebarDock = (placement, _, _) => saves.Add(placement);
             AdaptiveMediaPanelDockTests.DragDock(window, host, sidebar.HeaderRow, PanelDragEdge.Top, nearTop: true);
             Assert.Equal(MediaSidebarPlacement.Top, page.View.MediaSidebarPlacement);
             Assert.Equal(MediaSidebarPlacement.Top, Assert.Single(saves));

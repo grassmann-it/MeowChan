@@ -7629,6 +7629,7 @@
     "reader.media.activation.missing": "Impossibile aprire il file multimediale: l’originale salvato non è più disponibile su questo dispositivo.",
     "command.media.panel.toggle": "Barra laterale dei media",
     "media.layout.automaticWidth": "Larghezza automatica del pannello",
+    "media.layout.autoHeight": "Altezza automatica del pannello in percentuale dello spazio disponibile",
     "media.layout.columnsFrom": "Mostra colonne da questa larghezza del pannello",
     "media.layout.keepActionsBelow": "Mantieni visibili le azioni sotto questa altezza del pannello",
     "media.layout.panel": "Barra laterale dei media",

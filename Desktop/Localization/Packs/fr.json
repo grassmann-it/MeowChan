@@ -7623,6 +7623,7 @@
     "reader.media.activation.missing": "Impossible d’ouvrir le média : l’original enregistré n’est plus disponible localement.",
     "command.media.panel.toggle": "Panneau des médias",
     "media.layout.automaticWidth": "Largeur automatique du panneau",
+    "media.layout.autoHeight": "Hauteur automatique du panneau en proportion de l’espace disponible",
     "media.layout.columnsFrom": "Afficher les colonnes à partir de cette largeur du panneau",
     "media.layout.keepActionsBelow": "Garder les actions visibles sous cette hauteur du panneau",
     "media.layout.panel": "Panneau des médias",

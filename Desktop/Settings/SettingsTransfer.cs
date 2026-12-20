@@ -381,6 +381,7 @@ public static class SettingsTransfer
             InspectorMediaInfoWidth = source.InspectorMediaInfoWidth,
             InspectorCompactThumbnailBelow = source.InspectorCompactThumbnailBelow,
             MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent,
+            MediaDockAutoHeightPercent = source.MediaDockAutoHeightPercent,
             MediaDockColumnsFrom = source.MediaDockColumnsFrom,
             MediaDockKeepActionsBelow = source.MediaDockKeepActionsBelow,
             InspectorMediaStrip = source.InspectorMediaStrip,
@@ -398,14 +399,18 @@ public static class SettingsTransfer
             MediaPanelPlacement = source.MediaPanelPlacement,
             MediaSidebarPostExpanded = source.MediaSidebarPostExpanded,
             MediaPanelDockHeight = source.MediaPanelDockHeight,
+            MediaPanelDockHeightManual = source.MediaPanelDockHeightManual,
             ReaderMediaSidebarPlacement = source.ReaderMediaSidebarPlacement,
             ReaderMediaSidebarDockHeight = source.ReaderMediaSidebarDockHeight,
+            ReaderMediaSidebarDockHeightManual = source.ReaderMediaSidebarDockHeightManual,
             TaggingPanelPlacement = source.TaggingPanelPlacement,
             TaggingPanelDockHeight = source.TaggingPanelDockHeight,
+            TaggingPanelDockHeightManual = source.TaggingPanelDockHeightManual,
             TaggingPanelStageWidth = source.TaggingPanelStageWidth,
             BooruMediaStageWidth = source.BooruMediaStageWidth,
             BooruMediaSidebarPlacement = source.BooruMediaSidebarPlacement,
             BooruMediaSidebarDockHeight = source.BooruMediaSidebarDockHeight,
+            BooruMediaSidebarDockHeightManual = source.BooruMediaSidebarDockHeightManual,
             ReaderMediaSidebarLayoutLocked = source.ReaderMediaSidebarLayoutLocked,
             TaggingPanelLayoutLocked = source.TaggingPanelLayoutLocked,
             BooruMediaSidebarLayoutLocked = source.BooruMediaSidebarLayoutLocked,
@@ -1168,6 +1173,8 @@ public static class SettingsTransfer
         nameof(Config.PageHeaderTitleMinWidth) => rawValue is >= Config.PageHeaderTitleMinWidthMinimum and <= Config.PageHeaderTitleMinWidthMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.MediaPanelAutoWidthPercent) => rawValue is >= Config.MediaPanelAutoWidthPercentMinimum and <= Config.MediaPanelAutoWidthPercentMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.MediaDockAutoHeightPercent) => rawValue is >= Config.MediaDockAutoHeightPercentMinimum and <= Config.MediaDockAutoHeightPercentMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.MediaDockColumnsFrom) => rawValue is >= Config.MediaDockColumnsFromMinimum and <= Config.MediaDockColumnsFromMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,

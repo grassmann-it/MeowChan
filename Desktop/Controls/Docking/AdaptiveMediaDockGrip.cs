@@ -22,7 +22,7 @@ internal static class AdaptiveMediaDockGrip
         Func<double> readAvailableHeight,
         Func<int> readSavedBottomHeight,
         Action onDragMoved,
-        Action<int> commitBottomHeight,
+        Action<int, bool> commitBottomHeight,
         Func<bool> canResizeByKey,
         string sideLabelKey,
         bool sideToolTip = true,
@@ -67,12 +67,12 @@ internal static class AdaptiveMediaDockGrip
                 double available = readAvailableHeight();
                 int committed = AdaptiveMediaDockRules.ClampBottomHeight(
                     AdaptiveMediaDockRules.EffectiveBottomHeight(raw, available, ContentMinimum()));
-                commitBottomHeight(committed);
+                commitBottomHeight(committed, true);
             };
             grip.ResetRequested = () =>
             {
                 if (!CanResize()) return;
-                commitBottomHeight(defaultBottomHeight);
+                commitBottomHeight(defaultBottomHeight, false);
             };
             grip.ResizeKey = key =>
             {
@@ -91,7 +91,7 @@ internal static class AdaptiveMediaDockGrip
                 double available = readAvailableHeight();
                 double current = state.CurrentBottomHeight(readSavedBottomHeight());
                 commitBottomHeight(action == AdaptiveMediaDockKeyStep.Default ? defaultBottomHeight
-                    : AdaptiveMediaDockRules.StepBottomHeight(action, current, available, ContentMinimum()));
+                    : AdaptiveMediaDockRules.StepBottomHeight(action, current, available, ContentMinimum()), action != AdaptiveMediaDockKeyStep.Default);
                 return true;
             };
         }

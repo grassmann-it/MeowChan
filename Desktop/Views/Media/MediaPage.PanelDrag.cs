@@ -112,7 +112,10 @@ public sealed partial class MediaPage
             return new Rect(x, top, columns.PanelWidth, Math.Max(0, bottom - density.PageInset.Bottom - top));
         }
 
-        double dockHeight = AdaptiveMediaDockRules.EffectiveBottomHeight(_panelDockHeight, Math.Max(1, room - stripTrack), minimum);
+        double available = Math.Max(1, room - stripTrack);
+        int desired = AdaptiveMediaDockRules.PreferredHeight(_panelDockHeight, _panelDockHeightManual, available,
+            _panelPreferences.MediaDockAutoHeightPercent);
+        double dockHeight = AdaptiveMediaDockRules.EffectiveBottomHeight(desired, available, minimum);
         if (edge == PanelDragEdge.Top)
             return new Rect(SidebarMargin, top + density.SpacePageInset, Math.Max(0, size.Width - 2 * SidebarMargin),
                 Math.Max(0, dockHeight - density.SpacePageInset));

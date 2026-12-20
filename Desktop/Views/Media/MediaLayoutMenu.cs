@@ -44,7 +44,8 @@ internal readonly record struct MediaPageLayoutChoice(
     MediaPageLayout Layout,
     MediaSidebarPlacement PanelPlacement = MediaSidebarPlacement.Auto,
     int PanelDockHeight = AdaptiveMediaDockRules.BottomHeightDefault,
-    bool LayoutLocked = false)
+    bool LayoutLocked = false,
+    bool ManualDockHeight = false)
 {
     internal static MediaPageLayoutChoice Reset => new(
         MediaPageLayout.Reset,
@@ -56,7 +57,7 @@ internal readonly record struct MediaPageLayoutChoice(
         (Layout ?? MediaPageLayout.Standard).Normalized(),
         Enum.IsDefined(PanelPlacement) ? PanelPlacement : MediaSidebarPlacement.Auto,
         AdaptiveMediaDockRules.ClampBottomHeight(PanelDockHeight),
-        LayoutLocked);
+        LayoutLocked, ManualDockHeight);
 }
 
 /// <summary>

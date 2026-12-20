@@ -85,7 +85,7 @@ public sealed partial class MediaPage
     internal bool IsPanelAtBottom => _panelShown && _panelAtBottom && !_panelAtTop;
     internal MediaSidebarPlacement PanelPlacement => _panelPlacement;
     internal int PanelDockHeight => _panelDockHeight;
-    internal Func<MediaSidebarPlacement, int, Task>? SavePanelDockAsync { get; set; }
+    internal Func<MediaSidebarPlacement, int, bool, Task>? SavePanelDockAsync { get; set; }
     internal PanelResizeGrip PanelResizeGrip => _panelHandle;
     /// <summary>The tile the panel shows now; null while it shows nothing.</summary>
     internal MediaLibraryTileRow? PanelRow => _panelRow;
@@ -114,8 +114,10 @@ public sealed partial class MediaPage
 
     internal void ConfigurePanelInfo(ReaderMediaPreferences preferences)
     {
+        bool heightChanged = _panelPreferences.MediaDockAutoHeightPercent != preferences.MediaDockAutoHeightPercent;
         _panelPreferences = preferences;
         _panel?.ConfigureInfo(preferences);
+        if (heightChanged && _panelAtBottom && _plan is { } plan) LayoutBody(plan);
     }
 
     internal void ConfigureArrowDebounce(int delayMilliseconds)
@@ -620,11 +622,12 @@ public sealed partial class MediaPage
             ? Math.Max(1, room - _appliedTagStripHeight - AdaptiveMediaDockRules.GripHeight) : room;
     }
 
-    internal void RestorePanelDock(MediaSidebarPlacement placement, int dockHeight)
+    internal void RestorePanelDock(MediaSidebarPlacement placement, int dockHeight, bool manual = false)
     {
         if (_lifetime.IsCancellationRequested) return;
         _panelPlacement = Config.NormalizeMediaSidebarPlacement(placement);
         _panelDockHeight = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
+        _panelDockHeightManual = manual;
         if (_plan is { } plan) LayoutBody(plan);
     }
 
@@ -679,14 +682,15 @@ public sealed partial class MediaPage
         if (save) SavePanelDock();
     }
 
-    internal void ApplyPanelDockHeight(int dockHeight, bool save = true)
+    internal void ApplyPanelDockHeight(int dockHeight, bool save = true, bool manual = true)
     {
         if (_lifetime.IsCancellationRequested || _layoutLocked) return;
         int clamped = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
         _panelDockState.ClearDrag();
-        _emptyPanelHeightAdjusted = clamped != AdaptiveMediaDockRules.BottomHeightDefault;
-        bool changed = clamped != _panelDockHeight;
+        _emptyPanelHeightAdjusted = manual || clamped != AdaptiveMediaDockRules.BottomHeightDefault;
+        bool changed = clamped != _panelDockHeight || manual != _panelDockHeightManual;
         _panelDockHeight = clamped;
+        _panelDockHeightManual = manual;
         if (_plan is { } plan) LayoutBody(plan);
         if (save && changed) SavePanelDock();
     }
@@ -694,7 +698,7 @@ public sealed partial class MediaPage
     private void SavePanelDock()
     {
         if (SavePanelDockAsync is not { } saveDock || _lifetime.IsCancellationRequested) return;
-        OpenActions.Start(() => SaveQuietlyAsync(saveDock(_panelPlacement, _panelDockHeight)), "media.sidebar.dock");
+        OpenActions.Start(() => SaveQuietlyAsync(saveDock(_panelPlacement, _panelDockHeight, _panelDockHeightManual)), "media.sidebar.dock");
     }
 
     private void ConfigurePanelHandleMode(bool atBottom) =>
@@ -706,7 +710,7 @@ public sealed partial class MediaPage
             () => MediaPanelAvailableVertical(),
             () => _panelDockHeight,
             () => { if (!_layoutLocked && _plan is { } plan) LayoutBody(plan); },
-            height => { if (!_layoutLocked) ApplyPanelDockHeight(height); },
+            (height, manual) => { if (!_layoutLocked) ApplyPanelDockHeight(height, manual: manual); },
             () => !_layoutLocked && _panelShown && _panelAtBottom,
             "media.panel.resize",
             readContentMinimumHeight: MediaPanelContentMinimumHeight,

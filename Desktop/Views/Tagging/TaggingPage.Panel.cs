@@ -58,6 +58,7 @@ public sealed partial class TaggingPage
     private bool _panelEnabled = true, _panelTooNarrow, _panelCollapsedByHeight, _panelAtBottom, _panelFollowsPosted, _panelCursorPending, _panelResizePending;
     private MediaSidebarPlacement _panelPlacement = MediaSidebarPlacement.Auto;
     private bool _panelLayoutLocked;
+    private bool _panelDockHeightManual;
     private int _panelDockHeight = Config.TaggingPanelDockHeightDefault;
     private bool _panelWriting, _panelOpening;
     private bool? _panelFileAvailable;
@@ -74,7 +75,7 @@ public sealed partial class TaggingPage
     internal Func<MediaPageLayout>? ReadPanelLayout { get; set; }
     internal Action<int>? SavePanelWidth { get; set; }
     internal Action<bool>? SavePanelEnabled { get; set; }
-    internal Action<MediaSidebarPlacement, int>? SavePanelDock { get; set; }
+    internal Action<MediaSidebarPlacement, int, bool>? SavePanelDock { get; set; }
     internal Action<bool>? SavePanelLayoutLock { get; set; }
     internal Action<Action<Config>>? SavePanelSetting { get; set; }
     internal Func<int, Task>? SavePanelStageWidthAsync { get; set; }
@@ -101,8 +102,10 @@ public sealed partial class TaggingPage
 
     internal void ConfigurePanelInfo(ReaderMediaPreferences preferences)
     {
+        bool heightChanged = _panelInfo.MediaDockAutoHeightPercent != preferences.MediaDockAutoHeightPercent;
         _panelInfo = preferences;
         _taggingPanel?.ConfigureInfo(preferences);
+        if (heightChanged && _panelAtBottom) ApplyPanelLayout();
     }
 
     internal void ConfigurePanelFit(GalleryFitPreferences fit)
@@ -137,11 +140,12 @@ public sealed partial class TaggingPage
         ApplyPanelLayout();
     }
 
-    internal void RestorePanelDock(MediaSidebarPlacement placement, int dockHeight)
+    internal void RestorePanelDock(MediaSidebarPlacement placement, int dockHeight, bool manual = false)
     {
         if (_queueWork.Ended) return;
         _panelPlacement = Enum.IsDefined(placement) ? placement : MediaSidebarPlacement.Auto;
         _panelDockHeight = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
+        _panelDockHeightManual = manual;
         ApplyPanelLayout();
     }
 
@@ -153,18 +157,19 @@ public sealed partial class TaggingPage
         _panelPlacement = normalized;
         _panelDockState.ClearDrag();
         ApplyPanelLayout();
-        if (save) SavePanelDock?.Invoke(_panelPlacement, _panelDockHeight);
+        if (save) SavePanelDock?.Invoke(_panelPlacement, _panelDockHeight, _panelDockHeightManual);
     }
 
-    internal void ApplyPanelDockHeight(int dockHeight, bool save = true)
+    internal void ApplyPanelDockHeight(int dockHeight, bool save = true, bool manual = true)
     {
         if (_queueWork.Ended) return;
         int clamped = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
         _panelDockState.ClearDrag();
-        bool changed = clamped != _panelDockHeight;
+        bool changed = clamped != _panelDockHeight || manual != _panelDockHeightManual;
         _panelDockHeight = clamped;
+        _panelDockHeightManual = manual;
         ApplyPanelLayout();
-        if (save && changed) SavePanelDock?.Invoke(_panelPlacement, _panelDockHeight);
+        if (save && changed) SavePanelDock?.Invoke(_panelPlacement, _panelDockHeight, _panelDockHeightManual);
     }
 
     internal void SetPanelLayoutLock(bool locked, bool save = true)
@@ -290,7 +295,7 @@ public sealed partial class TaggingPage
             TaggingPanelAvailableVertical,
             () => _panelDockHeight,
             ApplyPanelLayout,
-            height => ApplyPanelDockHeight(height),
+            (height, manual) => ApplyPanelDockHeight(height, manual: manual),
             () => IsPanelShown && _panelAtBottom,
             "media.panel.resize",
             canResize: () => !_panelLayoutLocked,
@@ -313,6 +318,7 @@ public sealed partial class TaggingPage
             hardMinimumSideWidth: HardMinimumSideWidth,
             availableHeight: availableVertical,
             savedBottomHeight: _panelDockHeight,
+            heightPercent: _panelInfo.MediaDockAutoHeightPercent, manualHeight: _panelDockHeightManual,
             recordHistory: measured);
 
         bool visible = measured && dockPlan.IsShown;
@@ -959,7 +965,7 @@ public sealed partial class TaggingPage
         Size frame = panel.Frame.Bounds.Size;
         if (frame.Width < 1 || frame.Height < 1)
             frame = _panelAtBottom
-                ? new Size(Math.Max(1, Bounds.Width * 0.45), _panelDockHeight)
+                ? new Size(Math.Max(1, Bounds.Width * 0.45), _panelDockState.CurrentBottomHeight(_panelDockHeight))
                 : new Size(Config.MediaPanelWidthDefault, Math.Max(1, Bounds.Height));
         return ReaderMediaSidebarRules.PhysicalTarget(frame, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
     }

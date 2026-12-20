@@ -228,7 +228,7 @@ public sealed class BooruMediaSidebarTests
         harness.Serve(pages: 1, perPage: 2);
         view.SetResultView(BooruResultView.Grid, save: false);
         Search(model, view);
-        view.RestoreMediaSidebarDock(MediaSidebarPlacement.Bottom, height);
+        view.RestoreMediaSidebarDock(MediaSidebarPlacement.Bottom, height, manual: true);
         Resize(window, 450);
 
         BooruMediaSidebar sidebar = Sidebar(view);

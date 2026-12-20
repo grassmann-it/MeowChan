@@ -122,7 +122,8 @@ internal static partial class ReaderMediaSidebarRules
             nominalSideWidth: nominalWidth,
             hardMinimumSideWidth: hardMinWidth,
             availableHeight: availableHeight,
-            desiredBottomHeight: dragBottomHeight ?? media.SidebarDockHeight,
+            desiredBottomHeight: dragBottomHeight ?? AdaptiveMediaDockRules.PreferredHeight(media.SidebarDockHeight,
+                media.SidebarDockHeightManual, availableHeight, media.MediaDockAutoHeightPercent),
             currentlyOnSide: currentlyOnSide,
             currentlyAtBottom: currentlyAtBottom);
     }

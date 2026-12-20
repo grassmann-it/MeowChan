@@ -11,6 +11,7 @@ internal static class MediaPanelCatalog
     {
         ("command.media.panel.toggle", "Media sidebar", "Medienleiste"),
         ("media.layout.automaticWidth", "Automatic dock width", "Automatische Dockbreite"),
+        ("media.layout.autoHeight", "Automatic dock height as a share of available space", "Automatische Dockhöhe als Anteil des freien Platzes"),
         ("media.layout.columnsFrom", "Show columns from this dock width", "Spalten ab dieser Dockbreite anzeigen"),
         ("media.layout.keepActionsBelow", "Keep actions visible below this dock height", "Aktionen unter dieser Dockhöhe sichtbar lassen"),
         ("media.layout.panel", "Media sidebar", "Medienleiste"),

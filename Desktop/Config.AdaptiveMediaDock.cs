@@ -22,6 +22,14 @@ public partial class Config
         set => _mediaDockColumnsFrom = Math.Clamp(value, MediaDockColumnsFromMinimum, MediaDockColumnsFromMaximum);
     }
 
+    internal const int MediaDockAutoHeightPercentDefault = 45, MediaDockAutoHeightPercentMinimum = 20, MediaDockAutoHeightPercentMaximum = 60;
+    private int _mediaDockAutoHeightPercent = MediaDockAutoHeightPercentDefault;
+    public int MediaDockAutoHeightPercent
+    {
+        get => _mediaDockAutoHeightPercent;
+        set => _mediaDockAutoHeightPercent = Math.Clamp(value, MediaDockAutoHeightPercentMinimum, MediaDockAutoHeightPercentMaximum);
+    }
+
     internal const int MediaPanelDockHeightDefault = AdaptiveMediaDockRules.BottomHeightDefault;
     internal const int MediaPanelDockHeightMinimum = AdaptiveMediaDockRules.BottomHeightMinimum;
     internal const int MediaPanelDockHeightMaximum = AdaptiveMediaDockRules.BottomHeightMaximum;
@@ -61,6 +69,7 @@ public partial class Config
 
     [JsonConverter(typeof(DesktopPreferenceMediaDockHeightConverter))]
     public int MediaPanelDockHeight { get; set; } = MediaPanelDockHeightDefault;
+    public bool MediaPanelDockHeightManual { get; set; }
 
     public MediaSidebarPlacement ReaderMediaSidebarPlacement
     {
@@ -70,6 +79,7 @@ public partial class Config
 
     [JsonConverter(typeof(DesktopPreferenceMediaDockHeightConverter))]
     public int ReaderMediaSidebarDockHeight { get; set; } = ReaderMediaSidebarDockHeightDefault;
+    public bool ReaderMediaSidebarDockHeightManual { get; set; }
 
     public MediaSidebarPlacement TaggingPanelPlacement
     {
@@ -79,6 +89,7 @@ public partial class Config
 
     [JsonConverter(typeof(DesktopPreferenceTaggingDockHeightConverter))]
     public int TaggingPanelDockHeight { get; set; } = TaggingPanelDockHeightDefault;
+    public bool TaggingPanelDockHeightManual { get; set; }
 
     /// <summary>r98: the stage's width beside the tag editor in the bottom Tagging dock, as dragged (0 = the share the window gives it).</summary>
     public int TaggingPanelStageWidth { get; set; }
@@ -94,6 +105,7 @@ public partial class Config
 
     [JsonConverter(typeof(DesktopPreferenceMediaDockHeightConverter))]
     public int BooruMediaSidebarDockHeight { get; set; } = BooruMediaSidebarDockHeightDefault;
+    public bool BooruMediaSidebarDockHeightManual { get; set; }
 
     internal const int BooruMediaStageWidthMinimum = 160;
     internal const int BooruMediaStageWidthMaximum = 2400;

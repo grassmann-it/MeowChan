@@ -146,7 +146,7 @@ internal sealed partial class BooruWorkbenchView
                 SaveSidebarSection(info: null, expanded: false);
                 SetMediaSidebarOpen(true, returnFocus: false);
                 ApplyMediaSidebarPlacement(MediaSidebarPlacement.Auto);
-                ApplyMediaSidebarDockHeight(Config.BooruMediaSidebarDockHeightDefault);
+                ApplyMediaSidebarDockHeight(Config.BooruMediaSidebarDockHeightDefault, manual: false);
                 if (_resultView == BooruResultView.Gallery) ApplyGalleryTileOption(null);
                 else
                 {

@@ -90,11 +90,12 @@ public partial class MainWindow
             SavePanelWidth = ChooseSharedPanelWidth,
             SavePanelEnabled = enabled => OpenActions.Start(
                 () => _session.SaveViewPreferencesAsync(config => config.TaggingPagePanel = enabled), "tagging.panel"),
-            SavePanelDock = (placement, dockHeight) => OpenActions.Start(
+            SavePanelDock = (placement, dockHeight, manual) => OpenActions.Start(
                 () => _session.SaveViewPreferencesAsync(config =>
                 {
                     config.TaggingPanelPlacement = placement;
                     config.TaggingPanelDockHeight = dockHeight;
+                    config.TaggingPanelDockHeightManual = manual;
                 }), "tagging.panel.dock"),
             SavePanelLayoutLock = locked => OpenActions.Start(
                 () => _session.SaveViewPreferencesAsync(config => config.TaggingPanelLayoutLocked = locked), "tagging.panel.lock"),
@@ -121,7 +122,8 @@ public partial class MainWindow
         _taggingPage.RestorePreviewColumn(_session.Config.TaggingPreviewColumn);
         _taggingPage.SetPanelLayoutLock(_session.Config.TaggingPanelLayoutLocked, save: false);
         _taggingPage.RestorePanelEnabled(_session.Config.TaggingPagePanel);
-        _taggingPage.RestorePanelDock(_session.Config.TaggingPanelPlacement, _session.Config.TaggingPanelDockHeight);
+        _taggingPage.RestorePanelDock(_session.Config.TaggingPanelPlacement, _session.Config.TaggingPanelDockHeight,
+            _session.Config.TaggingPanelDockHeightManual);
         _taggingPage.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         _taggingPage.PlaybackGate = _playbackGate;
         ConfigureTaggingPanelVideo();

@@ -169,6 +169,31 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         Assert.True(bottomShort.CollapsedByHeight);
     }
 
+    [Theory]
+    [InlineData(MediaSidebarPlacement.Bottom)]
+    [InlineData(MediaSidebarPlacement.Top)]
+    public void AutomaticHeightTracksAvailablePageRoomAndPreservesManualSizes(MediaSidebarPlacement placement)
+    {
+        AdaptiveMediaDockState state = new();
+        double Height(double room, int saved = 340, bool manual = false, int percent = Config.MediaDockAutoHeightPercentDefault) =>
+            state.Resolve(true, placement, 1920, 1000, 898, room, saved,
+                heightPercent: percent, manualHeight: manual).BottomHeight;
+        Assert.Equal(45, new Config().MediaDockAutoHeightPercent);
+        Assert.Equal(340, Height(756));
+        Assert.Equal(340, Height(850, percent: 40));
+        Assert.Equal(540, Height(1200));
+        Assert.Equal(240, Height(1200, percent: 20));
+        Assert.Equal(720, Height(1200, percent: 60));
+        Assert.Equal(186, Height(500));
+        Assert.Equal(1200, Height(4000));
+        Assert.Equal(340, Height(1200, manual: true));
+        Assert.Equal(336, Height(1200, saved: 336));
+        state.DragBottomHeight = 340;
+        Assert.Equal(340, Height(1200));
+        state.ClearDrag();
+        Assert.Equal(540, Height(1200));
+    }
+
     // ---- 2. Persistence & separation from shared MediaLayout.PanelWidth ----
 
     [Fact]
@@ -190,6 +215,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             MediaLayout = sharedLayout.Format(),
             MediaPanelPlacement = MediaSidebarPlacement.Bottom,
             MediaPanelDockHeight = 340,
+            MediaPanelDockHeightManual = true,
+            ReaderMediaSidebarDockHeightManual = true,
+            TaggingPanelDockHeightManual = true,
+            BooruMediaSidebarDockHeightManual = true,
             ReaderMediaSidebarWidth = 520,
             ReaderMediaSidebarPlacement = MediaSidebarPlacement.Right,
             ReaderMediaSidebarDockHeight = 220,
@@ -215,6 +244,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(412, MediaPageLayout.Parse(candidate.MediaLayout, candidate.MediaBooruMode).PanelWidth);
             Assert.Equal(MediaSidebarPlacement.Bottom, candidate.MediaPanelPlacement);
             Assert.Equal(340, candidate.MediaPanelDockHeight);
+            Assert.True(candidate.MediaPanelDockHeightManual);
+            Assert.True(candidate.ReaderMediaSidebarDockHeightManual);
+            Assert.True(candidate.TaggingPanelDockHeightManual);
+            Assert.True(candidate.BooruMediaSidebarDockHeightManual);
             Assert.Equal(520, candidate.ReaderMediaSidebarWidth);
             Assert.Equal(MediaSidebarPlacement.Right, candidate.ReaderMediaSidebarPlacement);
             Assert.Equal(220, candidate.ReaderMediaSidebarDockHeight);
@@ -608,7 +641,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             page.ConfigurePanelInfo(ReaderMediaPreferences.Default with { MediaSidebarPinned = true });
             page.ApplyLayout(page.PageLayout with { Panel = true, TagList = false, PanelSide = MediaPanelSide.Right }, save: false);
             List<MediaSidebarPlacement> savedPlacements = [];
-            page.SavePanelDockAsync = (placement, _) => { savedPlacements.Add(placement); return Task.CompletedTask; };
+            page.SavePanelDockAsync = (placement, _, _) => { savedPlacements.Add(placement); return Task.CompletedTask; };
             MediaLibraryEntry[] entries = Enumerable.Range(1, 200).Select(index => MediaTagCountsTests.Entry(index) with
             {
                 Sha256 = index.ToString("x64")
@@ -830,7 +863,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             int sharedPanelWidth = 372;
             List<(MediaSidebarPlacement Placement, int Height)> savedDock = [];
             List<MediaPageLayout> savedLayouts = [];
-            page.SavePanelDockAsync = (placement, height) => { savedDock.Add((placement, height)); return Task.CompletedTask; };
+            page.SavePanelDockAsync = (placement, height, _) => { savedDock.Add((placement, height)); return Task.CompletedTask; };
             page.SaveLayoutAsync = layout => { savedLayouts.Add(layout); return Task.CompletedTask; };
 
             page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = sharedPanelWidth }, save: false);
@@ -955,9 +988,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Rect handle = PanelResizeGrip.HandleBounds(grip.Bounds.Size, grip.Orientation);
             Assert.Equal(new Size(32, 2), handle.Size);
             Assert.Equal(new Rect(grip.Bounds.Size).Center, handle.Center);
+            int beforeResize = (int)Math.Round(panel.Bounds.Height + DesignTokenRuntime.Current(page.ActualThemeVariant).Layout.PageInset.Bottom);
             Assert.True(grip.ResizeKey!(Key.Up));
             MeasureAt(950, 900);
-            Assert.Equal(AdaptiveMediaDockRules.BottomHeightDefault + 8, page.PanelDockHeight);
+            Assert.Equal(beforeResize + (int)AdaptiveMediaDockRules.KeyStep, page.PanelDockHeight);
             double dockInset = DesignTokenRuntime.Current(page.ActualThemeVariant).Layout.PageInset.Bottom;
             Assert.Equal(page.PanelDockHeight, panel.Bounds.Height + dockInset, 1);
             Assert.Equal(sharedPanelWidth, page.PageLayout.PanelWidth);
@@ -1157,11 +1191,12 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 profile.MediaLayout = layout.Format();
                 return Task.CompletedTask;
             };
-            page.SavePanelDockAsync = (placement, height) =>
+            page.SavePanelDockAsync = (placement, height, manual) =>
             {
                 savedDock.Add((placement, height));
                 profile.MediaPanelPlacement = placement;
                 profile.MediaPanelDockHeight = height;
+                profile.MediaPanelDockHeightManual = manual;
                 return Task.CompletedTask;
             };
             page.SaveLayoutLockAsync = locked =>
@@ -1353,7 +1388,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             restarted.PanelMinimumPageWidthSource = () => 1100;
             restarted.SaveLayoutLockAsync = locked => { restartedConfig.MediaLayoutLocked = locked; return Task.CompletedTask; };
             restarted.RestoreLayout(MediaPageLayout.Parse(restartedConfig.MediaLayout, restartedConfig.MediaBooruMode));
-            restarted.RestorePanelDock(restartedConfig.MediaPanelPlacement, restartedConfig.MediaPanelDockHeight);
+            restarted.RestorePanelDock(restartedConfig.MediaPanelPlacement, restartedConfig.MediaPanelDockHeight, restartedConfig.MediaPanelDockHeightManual);
             restarted.RestoreLayoutLock(restartedConfig.MediaLayoutLocked);
             restartedFixture.Grid.SelectedIndex = 1;
 
@@ -1676,9 +1711,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 // Resize Reader bottom dock height and verify persistence in Config.ReaderMediaSidebarDockHeight (without touching SidebarWidth).
                 PanelResizeGrip grip = Assert.IsType<PanelResizeGrip>(page.MediaSidebarResizeGrip);
                 Assert.Equal(Orientation.Horizontal, grip.Orientation);
+                int beforeResize = (int)Math.Round(sidebar.Bounds.Height);
                 Assert.True(grip.ResizeKey!(Key.Up));
                 ResizeHost(950, 900);
-                Assert.Equal(AdaptiveMediaDockRules.BottomHeightDefault + (int)AdaptiveMediaDockRules.KeyStep, saved.ReaderMediaSidebarDockHeight);
+                Assert.Equal(beforeResize + (int)AdaptiveMediaDockRules.KeyStep, saved.ReaderMediaSidebarDockHeight);
                 Assert.Equal(560, saved.ReaderMediaSidebarWidth);
 
                 // Escape inside bottom-docked sidebar: embedded Archive returns focus to posts;
@@ -1778,7 +1814,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     OpenGallery = (_, _) => Task.CompletedTask,
                     ReadPanelLayout = () => MediaPageLayout.Standard with { PanelWidth = sharedWidth, PanelSide = sharedSide },
                     SavePanelWidth = width => { sharedWidth = width; savedWidths.Add(width); },
-                    SavePanelDock = (placement, height) => savedDock.Add((placement, height)),
+                    SavePanelDock = (placement, height, _) => savedDock.Add((placement, height)),
                     SavePanelLayoutLock = locked => savedLocks.Add(locked),
                     SavePanelEnabled = enabled => savedEnabled.Add(enabled)
                 };
@@ -1955,9 +1991,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.Equal(Orientation.Horizontal, grip.Orientation);
                 Assert.Equal(Texts.T("media.sidebar.dock.resize"), AutomationProperties.GetName(grip));
                 Assert.Equal(Texts.T("media.sidebar.dock.resizeHint"), AutomationProperties.GetHelpText(grip));
+                int beforeResize = (int)Math.Round(dockHost.RowDefinitions[Grid.GetRow(panel)].ActualHeight);
                 Assert.True(grip.ResizeKey!(Key.Up));
                 Settle(window, 950, 900);
-                Assert.Equal(Config.TaggingPanelDockHeightDefault + (int)AdaptiveMediaDockRules.KeyStep, page.PanelDockHeight);
+                Assert.Equal(beforeResize + (int)AdaptiveMediaDockRules.KeyStep, page.PanelDockHeight);
                 Assert.Equal(page.PanelDockHeight, dockHost.RowDefinitions[Grid.GetRow(panel)].ActualHeight, tolerance: 1);
                 Assert.Equal(page.PanelDockHeight, panel.Bounds.Height + panel.Margin.Top + panel.Margin.Bottom, tolerance: 1);
                 Assert.Equal(372, sharedWidth);
@@ -2084,7 +2121,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             List<bool> savedOpen = [];
             view.ReadMediaSidebarWidth = () => sharedWidth;
             view.SaveMediaSidebarWidth = width => { sharedWidth = width; savedWidths.Add(width); };
-            view.SaveMediaSidebarDock = (placement, height) => savedDock.Add((placement, height));
+            view.SaveMediaSidebarDock = (placement, height, _) => savedDock.Add((placement, height));
             view.SaveMediaSidebarLayoutLock = locked => savedLocks.Add(locked);
             view.SaveMediaSidebar = open => savedOpen.Add(open);
 
@@ -2193,7 +2230,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(previewBeforeFacts, sidebar.PreviewFrameForTests.Bounds);
             sidebar.ToggleFacts();
             Settle(window, 640, 900);
-            Assert.False(sidebar.Facts.IsEffectivelyVisible);
+            Assert.False(sidebar.Facts.IsEffectivelyVisible,
+                $"After closing Info at {sidebar.Bounds.Size}, checked={sidebar.Info.IsChecked}, inline={sidebar.IsVisualAncestorOf(facts)}");
             Settle(window, 1280, 900);
             Assert.False(sidebar.Facts.IsEffectivelyVisible);
             Settle(window, 640, 900);
@@ -2206,9 +2244,10 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(Orientation.Horizontal, grip.Orientation);
             Assert.Equal(Texts.T("media.sidebar.dock.resize"), AutomationProperties.GetName(grip));
             Assert.Equal(Texts.T("media.sidebar.dock.resizeHint"), AutomationProperties.GetHelpText(grip));
+            int beforeResize = (int)Math.Round(sidebar.GetVisualParent()!.Bounds.Height);
             Assert.True(grip.ResizeKey!(Key.Up));
             Settle(window, 640, 900);
-            Assert.Equal(AdaptiveMediaDockRules.BottomHeightDefault + (int)AdaptiveMediaDockRules.KeyStep, view.MediaSidebarDockHeight);
+            Assert.Equal(beforeResize + (int)AdaptiveMediaDockRules.KeyStep, view.MediaSidebarDockHeight);
             Assert.Equal(372, sharedWidth);
             Assert.Empty(savedWidths);
             Assert.Contains(savedDock, item => item.Height == view.MediaSidebarDockHeight);

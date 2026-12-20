@@ -68,7 +68,9 @@ internal sealed class AdaptiveMediaDockState
         double availableHeight,
         int savedBottomHeight,
         bool recordHistory = true,
-        double contentMinimumHeight = AdaptiveMediaDockRules.ContentMinimumHeight)
+        double contentMinimumHeight = AdaptiveMediaDockRules.ContentMinimumHeight,
+        int heightPercent = Config.MediaDockAutoHeightPercentDefault,
+        bool manualHeight = false)
     {
         AdaptiveMediaDockPlan plan = AdaptiveMediaDockRules.Resolve(
             panelEnabled,
@@ -77,7 +79,7 @@ internal sealed class AdaptiveMediaDockState
             nominalSideWidth,
             hardMinimumSideWidth,
             availableHeight,
-            DragBottomHeight ?? savedBottomHeight,
+            DragBottomHeight ?? AdaptiveMediaDockRules.PreferredHeight(savedBottomHeight, manualHeight, availableHeight, heightPercent),
             WasOnSide,
             WasAtBottom,
             contentMinimumHeight);
@@ -185,6 +187,12 @@ internal static class AdaptiveMediaDockRules
         double room = availableHeight - Math.Max(0, contentMinimumHeight) - GripHeight;
         return Math.Clamp(room, BottomHeightMinimum, BottomHeightMaximum);
     }
+
+    // Existing profiles wrote 340 even for untouched docks. A manual flag distinguishes a
+    // deliberate drag to exactly that value. All other saved heights remain absolute.
+    internal static int PreferredHeight(int saved, bool manual, double availableHeight, int percent) =>
+        manual || saved != BottomHeightDefault || !double.IsFinite(availableHeight) || availableHeight <= 0
+            ? saved : ClampBottomHeight(availableHeight * percent / 100);
 
     internal static double EffectiveBottomHeight(double desiredHeight, double availableHeight, double contentMinimumHeight = ContentMinimumHeight) =>
         Math.Clamp(ClampBottomHeight(desiredHeight), BottomHeightMinimum, MaximumBottomHeight(availableHeight, contentMinimumHeight));

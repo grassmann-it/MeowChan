@@ -625,7 +625,8 @@ public partial class ArchivePage
         }
         bool top = edge == PanelDragEdge.Top;
         double room = MediaSidebarAvailableHeight(area.Height, ActiveMediaSidebarDockState.WasAtBottom);
-        double height = AdaptiveMediaDockRules.EffectiveBottomHeight(ReaderMedia.SidebarDockHeight, room,
+        double height = AdaptiveMediaDockRules.EffectiveBottomHeight(AdaptiveMediaDockRules.PreferredHeight(
+            ReaderMedia.SidebarDockHeight, ReaderMedia.SidebarDockHeightManual, room, ReaderMedia.MediaDockAutoHeightPercent), room,
             MediaSidebarContentMinimumHeight(top));
         if (top && !IsThreadListStrip && ArchiveListPane.IsVisible)
         {
@@ -687,6 +688,7 @@ public partial class ArchivePage
             hardMinimumSideWidth: ReaderMediaSidebarRules.HardMinimumReaderWidth(media, gaps),
             availableHeight: availableHeight,
             savedBottomHeight: media.SidebarDockHeight,
+            heightPercent: media.MediaDockAutoHeightPercent, manualHeight: media.SidebarDockHeightManual,
             recordHistory: ready && hostWidth > 0 && host.Bounds.Height > 0);
         // Keep the compact dock available on short windows, even when three cards cannot fit.
         if (dockPlan.IsTop)
@@ -1008,16 +1010,20 @@ public partial class ArchivePage
                 config => config.ReaderMediaSidebarLayoutLocked = locked, [])), "reader.media-sidebar.lock");
     }
 
-    internal void ApplyMediaSidebarDockHeight(int dockHeight, bool save = true)
+    internal void ApplyMediaSidebarDockHeight(int dockHeight, bool save = true, bool manual = true)
     {
         if (_ended) return;
         int clamped = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
         ActiveMediaSidebarDockState.ClearDrag();
-        bool changed = clamped != ReaderMedia.SidebarDockHeight;
-        ApplyReaderMediaPreferences(ReaderMedia with { SidebarDockHeight = clamped });
+        bool changed = clamped != ReaderMedia.SidebarDockHeight || manual != ReaderMedia.SidebarDockHeightManual;
+        ApplyReaderMediaPreferences(ReaderMedia with { SidebarDockHeight = clamped, SidebarDockHeightManual = manual });
         if (save && changed && SaveReaderMediaSwitches is { } saveSwitches)
             OpenActions.Start(() => SaveMediaSwitchAsync(saveSwitches(
-                config => config.ReaderMediaSidebarDockHeight = clamped, [SettingsFieldId.ReaderMediaSidebarDockHeight])),
+                config =>
+                {
+                    config.ReaderMediaSidebarDockHeight = clamped;
+                    config.ReaderMediaSidebarDockHeightManual = manual;
+                }, [SettingsFieldId.ReaderMediaSidebarDockHeight])),
                 "reader.media-sidebar.dock-height");
     }
 
@@ -1036,7 +1042,7 @@ public partial class ArchivePage
             },
             () => ReaderMedia.SidebarDockHeight,
             () => LayoutMediaSidebar(),
-            height => ApplyMediaSidebarDockHeight(height),
+            (height, manual) => ApplyMediaSidebarDockHeight(height, manual: manual),
             () => !_ended && _mediaSidebarShown && _mediaSidebarAtBottom,
             "reader.sidebar.splitter",
             sideToolTip: false,

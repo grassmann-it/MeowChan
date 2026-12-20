@@ -68,6 +68,7 @@ public sealed partial class MediaPage
     private bool ShowPanelEmptyState => _tiles.Count > 0;
     private MediaSidebarPlacement _panelPlacement = MediaSidebarPlacement.Auto;
     private bool _emptyPanelHeightAdjusted;
+    private bool _panelDockHeightManual;
     private int _panelDockHeight = AdaptiveMediaDockRules.BottomHeightDefault;
     private readonly AdaptiveMediaDockState _panelDockState = new();
     private bool _panelAtBottom, _panelCollapsedByHeight;
@@ -202,7 +203,7 @@ public sealed partial class MediaPage
     internal bool ApplyLayoutChoice(string rowId, bool save = true)
     {
         if (_lifetime.IsCancellationRequested) return false;
-        if (MediaLayoutMenu.Apply(rowId, new MediaPageLayoutChoice(_layout, _panelPlacement, _panelDockHeight, _layoutLocked)) is not { } next)
+        if (MediaLayoutMenu.Apply(rowId, new MediaPageLayoutChoice(_layout, _panelPlacement, _panelDockHeight, _layoutLocked, _panelDockHeightManual)) is not { } next)
             return false;
         if (rowId is MediaLayoutMenu.SideLeftId or MediaLayoutMenu.SideRightId)
             next = next with { Layout = ResolveTagListSide(next.Layout) };
@@ -217,7 +218,7 @@ public sealed partial class MediaPage
         MediaPageLayoutChoice normalized = next.Normalized();
         bool layoutChanged = normalized.Layout != _layout || normalized.Layout.TagList != _booruModeOn;
         bool placementChanged = normalized.PanelPlacement != _panelPlacement;
-        bool heightChanged = normalized.PanelDockHeight != _panelDockHeight;
+        bool heightChanged = normalized.PanelDockHeight != _panelDockHeight || normalized.ManualDockHeight != _panelDockHeightManual;
         bool lockChanged = normalized.LayoutLocked != _layoutLocked;
         if (lockChanged)
         {
@@ -229,6 +230,8 @@ public sealed partial class MediaPage
         {
             _panelPlacement = normalized.PanelPlacement;
             _panelDockHeight = normalized.PanelDockHeight;
+            _panelDockHeightManual = normalized.ManualDockHeight;
+            if (heightChanged) _emptyPanelHeightAdjusted = _panelDockHeightManual;
             _panelDockState.ClearDrag();
             if (placementChanged)
             {
@@ -512,6 +515,7 @@ public sealed partial class MediaPage
             hardMinimumSideWidth: hardMinSideWidth,
             availableHeight: availableVertical,
             savedBottomHeight: _panelDockHeight,
+            heightPercent: _panelPreferences.MediaDockAutoHeightPercent, manualHeight: _panelDockHeightManual,
             contentMinimumHeight: contentMinimumHeight);
 
         _panelHasItems = ShowPanelEmptyState;
