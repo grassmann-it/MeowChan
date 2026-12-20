@@ -84,8 +84,8 @@ public sealed class MediaStageContractTests
 
     [Theory]
     [InlineData(320, false, true, false)]
-    [InlineData(360, true, true, false)]
-    [InlineData(400, true, true, false)]
+    [InlineData(360, false, true, true)]
+    [InlineData(400, false, true, true)]
     [InlineData(440, true, true, true)]
     public void DockOffersDirectTagsAndLabelWhenThereIsRoom(int width, bool color, bool tags, bool enlarge) =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
@@ -112,7 +112,7 @@ public sealed class MediaStageContractTests
             var tagIcon = Assert.IsType<Grid>(count.Children[0]);
             var compactLabel = Assert.IsType<Avalonia.Controls.Shapes.Ellipse>(tagIcon.Children[1]);
             Assert.Equal(!color, compactLabel.IsVisible);
-            Assert.Equal(color, Assert.IsType<TextBlock>(count.Children.Last()).IsVisible);
+            Assert.Equal(width >= 360, Assert.IsType<TextBlock>(count.Children.Last()).IsVisible);
             Assert.True(bar.RateAndTag!.IsTabStop);
             Assert.True(bar.RateAndTag.Bounds.Width >= 28);
             Assert.Contains(MediaLabelText.Name("blue"), Avalonia.Automation.AutomationProperties.GetItemStatus(bar.RateAndTag));

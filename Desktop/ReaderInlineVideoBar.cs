@@ -116,10 +116,17 @@ internal sealed class InlineVideoBarPanel : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         double width = double.IsFinite(availableSize.Width) ? availableSize.Width : 500;
-        _compactTime?.Invoke(width <= 400 && _extras != null);
-        UsesCompactTime = width <= 400 && _extras != null;
+        _compactTime?.Invoke(false);
         _time.Measure(new Size(double.PositiveInfinity, InlineVideoBarLayout.RowHeight));
         _timeWidth = _time.DesiredSize.Width;
+        // Keep the duration whenever the full text fits beside the minimum seek track.
+        UsesCompactTime = _extras != null && width < MinimumExtrasWidth + InlineVideoBarLayout.WideGap + _timeWidth;
+        if (UsesCompactTime && _compactTime != null)
+        {
+            _compactTime(true);
+            _time.Measure(new Size(double.PositiveInfinity, InlineVideoBarLayout.RowHeight));
+            _timeWidth = _time.DesiredSize.Width;
+        }
         _plan = PlanFor(width);
         Apply(_plan);
         _play.Measure(new Size(_plan.Button, _plan.Button));
@@ -135,10 +142,13 @@ internal sealed class InlineVideoBarPanel : Panel
         return new Size(width, InlineVideoBarLayout.RowHeight);
     }
 
+    private const double SeekMinimumWithExtras = 80;
+    private const double MinimumExtrasWidth = 3 * (InlineVideoBarLayout.WideButton + InlineVideoBarLayout.WideGap) + SeekMinimumWithExtras;
+
     private InlineVideoBarLayout.Plan PlanFor(double width)
     {
         const double button = InlineVideoBarLayout.WideButton, gap = InlineVideoBarLayout.WideGap;
-        const double seekMinimum = 80, speed = 48;
+        const double seekMinimum = SeekMinimumWithExtras, speed = 48;
         _volumeWidth = button;
         if (_extras == null)
         {
@@ -146,7 +156,7 @@ internal sealed class InlineVideoBarPanel : Panel
             _volumeWidth = fallback.Button;
             return fallback;
         }
-        _moreShown = width >= 200;
+        _moreShown = width >= MinimumExtrasWidth;
         if (!_moreShown)
         {
             _speedShown = _fullscreenShown = false;

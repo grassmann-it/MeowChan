@@ -35,7 +35,7 @@ internal sealed class MediaStageBar : Panel
     private const int NavigationParts = 4;
     private static readonly MediaStageSlot[] Order = Enum.GetValues<MediaStageSlot>();
     private static readonly MediaStageSlot[] OverflowOrder =
-        [MediaStageSlot.CopyLink, MediaStageSlot.OpenSource, MediaStageSlot.Occurrences, MediaStageSlot.Enlarge, MediaStageSlot.ColorLabel, MediaStageSlot.Rate, MediaStageSlot.Post];
+        [MediaStageSlot.CopyLink, MediaStageSlot.OpenSource, MediaStageSlot.Occurrences, MediaStageSlot.ColorLabel, MediaStageSlot.Enlarge, MediaStageSlot.Rate, MediaStageSlot.Post];
 
     private readonly Dictionary<MediaStageSlot, Control> _slots = new();
     private readonly HashSet<MediaStageSlot> _overflow = new();
@@ -689,7 +689,6 @@ internal sealed class MediaStageBar : Panel
         if (_compactLabelDot != null && _tagCount != null && RateAndTag is { } tags)
         {
             bool compactTags = availableSize.Width < 360;
-            _compactLabelDot.IsVisible = compactTags;
             _tagCount.IsVisible = !CompactDock && !compactTags;
             tags.Width = CompactDock || compactTags ? Control : availableSize.Width < 400 ? 40 : TagActionWidth;
             if (_colorButton != null) _colorButton.Width = DockStageMetrics.CompactControl;
@@ -730,7 +729,6 @@ internal sealed class MediaStageBar : Panel
         if (_details != null)
         {
             if (IsOffered(MediaStageSlot.Occurrences)) _overflow.Add(MediaStageSlot.Occurrences);
-            if (finalSize.Width < 420 && IsOffered(MediaStageSlot.Enlarge)) _overflow.Add(MediaStageSlot.Enlarge);
             if (finalSize.Width < 360 && IsOffered(MediaStageSlot.ColorLabel)) _overflow.Add(MediaStageSlot.ColorLabel);
             positionWidth = Math.Min(positionWidth, Math.Max(DockStageMetrics.PositionWidth, finalSize.Width - 340));
         }
@@ -748,6 +746,7 @@ internal sealed class MediaStageBar : Panel
             _overflow.Add(slot);
             actions -= SlotWidth(slot, starWidth);
         }
+        if (_compactLabelDot != null) _compactLabelDot.IsVisible = IsOverflowed(MediaStageSlot.ColorLabel);
         if (KeepFullPosition)
         {
             foreach (MediaStageSlot slot in new[] { MediaStageSlot.Rating, MediaStageSlot.Favorite })

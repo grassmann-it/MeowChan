@@ -56,6 +56,23 @@ public sealed class ReaderInlineVideoBarTests : IDisposable
         Assert.Equal(InlineVideoBarLayout.RowHeight, bar.Height);
     }
 
+    [Fact]
+    public void DockDurationFollowsMeasuredTimeAndRetainsSeekSpaceOnResize()
+    {
+        Border time = new(), seek = new(), mute = new();
+        InlineVideoBarPanel bar = new(new Border(), seek, time, mute,
+            extras: new(seek, mute, new Border(), new Border(), new Border()),
+            compactTime: compact => time.Width = compact ? 32 : 96);
+        foreach (int width in new[] { 344, 303, 304, 240, 344 })
+        {
+            Layout(bar, width);
+            Assert.Equal(width < 304, bar.UsesCompactTime);
+            Assert.Equal(width < 304 ? 32 : 96, time.Bounds.Width);
+            Assert.True(bar.Current.Time && bar.Current.SeekWidth >= 80);
+            Assert.True(time.Bounds.Right + 8 <= seek.Bounds.Left);
+        }
+    }
+
     // ---- what leaves first when it gets narrow ------------------------------------------------------------------------------------
 
     [Fact]
