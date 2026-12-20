@@ -1776,7 +1776,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             {
                 Config saved = Config.LoadConfig(profile);
                 return saved.InspectorStageStackedPercent == expectedRight
-                    && saved.InspectorStageBottomPercent == expectedBottom;
+                    && saved.InspectorStageBottomPercent == expectedBottom && saved.InspectorStageBottomPercentManual;
             }, "independent right and bottom divider shares persisted in profile");
 
             grip.ResetRequested!();
@@ -1785,7 +1785,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             {
                 Config saved = Config.LoadConfig(profile);
                 return saved.InspectorStageStackedPercent == expectedRight
-                    && saved.InspectorStageBottomPercent == Config.InspectorStageBottomPercentDefault;
+                    && saved.InspectorStageBottomPercent == Config.InspectorStageBottomPercentDefault && !saved.InspectorStageBottomPercentManual;
             }, "the saved bottom reset with the right share preserved");
 
             await window.SessionHost.SaveViewPreferencesAsync(config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
@@ -4742,6 +4742,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Equal(60, Share(60, 2));
         Assert.Equal(60, Share(60, null));
         Assert.Equal(53, Share(53, 0.5));
+        Assert.Equal(60, MainWindow.FitHorizontalStagePercent(60, 900 + DetailsDockRules.Grip, 300, 0.5, posts, manual: true));
     }
 
     /// <summary>

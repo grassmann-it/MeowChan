@@ -211,6 +211,9 @@ public partial class Config
         set => _inspectorStageRightPercent = Math.Clamp(value, InspectorStagePercentMinimum, InspectorStagePercentMaximum);
     }
 
+    [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+    public bool InspectorStageBottomPercentManual { get; set; }
+
     public int InspectorStageBottomPercent
     {
         get => _inspectorStageBottomPercent;
@@ -225,11 +228,15 @@ public partial class Config
         stacked ? (posts ? InspectorPostsStageStackedPercent : InspectorStageStackedPercent)
             : bottom ? InspectorStageBottomPercent : InspectorStageRightPercent;
 
-    internal void SetInspectorStagePercent(bool bottom, int percent, bool stacked = false, bool posts = false)
+    internal void SetInspectorStagePercent(bool bottom, int percent, bool stacked = false, bool posts = false, bool manual = true)
     {
         if (stacked && posts) InspectorPostsStageStackedPercent = percent;
         else if (stacked) InspectorStageStackedPercent = percent;
-        else if (bottom) InspectorStageBottomPercent = percent;
+        else if (bottom)
+        {
+            InspectorStageBottomPercent = percent;
+            InspectorStageBottomPercentManual = manual;
+        }
         else InspectorStageRightPercent = percent;
     }
 

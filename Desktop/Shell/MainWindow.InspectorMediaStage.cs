@@ -51,6 +51,7 @@ public partial class MainWindow
     private GalleryFitPreferences _inspectorStageFit;
     private (string Key, double Width, double Height)? _inspectorStageAttempt;
     private int _inspectorStageDragStartPercent;
+    private (int Share, bool Manual) _stageBeforeDrag;
     private int _inspectorStageDragPercent;
     private double _inspectorStageDragStartWidth;
     private bool _inspectorStageDragBottom, _inspectorStageDragBeside, _inspectorStageDragOnRight, _inspectorStageBeside, _inspectorStageOnRight;
@@ -100,6 +101,7 @@ public partial class MainWindow
             _inspectorStageDragChanged = false;
             _inspectorStageDragBeside = _inspectorStageBeside;
             _inspectorStageDragOnRight = _inspectorStageOnRight;
+            _stageBeforeDrag = (_config.InspectorStageBottomPercent, _config.InspectorStageBottomPercentManual);
             _inspectorStageDragStartPercent = _inspectorStageDragPercent = bottom && _inspectorStageBeside
                 ? HorizontalStagePercent(InspectorMediaGrid.PreviewSelection) : _config.InspectorStagePercent(bottom, !_inspectorStageBeside);
             if (_inspectorStageBeside)
@@ -127,13 +129,19 @@ public partial class MainWindow
             if (_inspectorStageBeside)
             {
                 var (minStage, minOther) = InspectorStageBesideMinimums(bottom, _inspectorStageDragOnRight);
-                int current = _config.InspectorStagePercent(bottom, stacked: false);
+                int current = bottom ? HorizontalStagePercent(InspectorMediaGrid.PreviewSelection) : _config.InspectorStagePercent(bottom);
                 next = ThreadPreviewRules.DragBesideStagePercent(total, _inspectorStageDragStartWidth, signedDelta,
                     _inspectorStageDragStartPercent, current, minStage, minOther,
                     Config.InspectorStagePercentMinimum, Config.InspectorStagePercentMaximum);
             }
             else next = InspectorDividerPercent(_inspectorStageDragStartPercent, signedDelta, total);
             if (next is not int percent) return;
+            if (bottom && _inspectorStageBeside && percent == _inspectorStageDragStartPercent)
+            {
+                _inspectorStageDragChanged = false;
+                SetInspectorStagePercent(true, _stageBeforeDrag.Share, _stageBeforeDrag.Manual);
+                return;
+            }
             SetInspectorStagePercent(bottom, percent);
             _inspectorStageDragPercent = _config.InspectorStagePercent(bottom, !_inspectorStageBeside);
             _inspectorStageDragChanged = _inspectorStageDragPercent != _inspectorStageDragStartPercent;
@@ -262,7 +270,9 @@ public partial class MainWindow
         _inspectorStageDragging = false;
         _inspectorStageDragChanged = false;
         InspectorMediaStageGrip.CancelDrag();
-        if (revert)
+        if (revert && startBottom && !startStacked)
+            _config.SetInspectorStagePercent(true, _stageBeforeDrag.Share, manual: _stageBeforeDrag.Manual);
+        else if (revert)
             _config.SetInspectorStagePercent(startBottom, startPercent, startStacked);
     }
 
@@ -301,9 +311,9 @@ public partial class MainWindow
         }, DispatcherPriority.Loaded);
     }
 
-    private void SetInspectorStagePercent(bool bottom, int percent)
+    private void SetInspectorStagePercent(bool bottom, int percent, bool manual = true)
     {
-        _config.SetInspectorStagePercent(bottom, percent, !_inspectorStageBeside);
+        _config.SetInspectorStagePercent(bottom, percent, !_inspectorStageBeside, manual: manual);
         if (InspectorMediaStageGrip.IsVisible && _downloadsDetailsAtBottom == bottom)
         {
             ApplyInspectorStageShare(_inspectorStageBeside, split: true);
@@ -347,7 +357,7 @@ public partial class MainWindow
         }
     }
 
-    private void SaveInspectorStagePercent(bool bottom)
+    private void SaveInspectorStagePercent(bool bottom, bool manual = true)
     {
         bool stacked = !_inspectorStageBeside;
         int percent = _config.InspectorStagePercent(bottom, stacked);
@@ -356,7 +366,7 @@ public partial class MainWindow
         _config.InspectorSplitPostsPercent = posts;
         OpenActions.Start(() => _session.SaveViewPreferencesAsync(config =>
         {
-            config.SetInspectorStagePercent(bottom, percent, stacked);
+            config.SetInspectorStagePercent(bottom, percent, stacked, manual: manual);
             config.InspectorSplitPostsPercent = posts;
         }), "inspector.media-stage-share");
     }
@@ -419,9 +429,10 @@ public partial class MainWindow
         }
         if (percent is int next)
         {
-            SetInspectorStagePercent(bottom, next);
-            if (_config.InspectorStagePercent(bottom, !beside) != current)
-                SaveInspectorStagePercent(bottom);
+            bool reset = key == Key.Enter;
+            SetInspectorStagePercent(bottom, next, manual: !reset);
+            if (_config.InspectorStagePercent(bottom, !beside) != current || reset && bottom && beside)
+                SaveInspectorStagePercent(bottom, manual: !reset);
         }
         return true;
     }

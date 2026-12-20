@@ -319,6 +319,7 @@ public static class SettingsTransfer
         nameof(Config.InspectorStageStackedPercent),
         nameof(Config.InspectorPostsStageStackedPercent),
         nameof(Config.InspectorStageBottomPercent),
+        nameof(Config.InspectorStageBottomPercentManual),
         nameof(Config.GalleryContextOpen),
         nameof(Config.GalleryThreadDockExpanded),
         nameof(Config.ArchiveBridgeHintSeen),

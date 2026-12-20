@@ -192,6 +192,7 @@ public sealed class SettingsTransferTests
         nameof(Config.LastExportDirectory), nameof(Config.GalleryFrameDirectory), nameof(Config.GalleryContextOpen),
         nameof(Config.LastInspectorTab), nameof(Config.LastWatcherInspectorTab), nameof(Config.DownloadsOpeningPostExpanded),
         nameof(Config.InspectorStageRightPercent), nameof(Config.InspectorStageBottomPercent),
+        nameof(Config.InspectorStageBottomPercentManual),
         nameof(Config.InspectorStageStackedPercent), nameof(Config.InspectorPostsStageStackedPercent),
         nameof(Config.GalleryThreadDockExpanded),
         nameof(Config.ArchiveBridgeHintSeen),

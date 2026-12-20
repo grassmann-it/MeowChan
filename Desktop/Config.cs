@@ -3216,6 +3216,7 @@ namespace MeowChan
                 InspectorPostsStageStackedPercent = InspectorPostsStageStackedPercent,
                 InspectorStageStackedPercent = InspectorStageStackedPercent,
                 InspectorStageBottomPercent = InspectorStageBottomPercent,
+                InspectorStageBottomPercentManual = InspectorStageBottomPercentManual,
                 InspectorTileSize = InspectorTileSize,
                 InspectorTileMinimumEdge = InspectorTileMinimumEdge,
                 InspectorTileMaximumEdge = InspectorTileMaximumEdge,
@@ -3915,6 +3916,7 @@ namespace MeowChan
             InspectorPostsStageStackedPercent = source.InspectorPostsStageStackedPercent;
             InspectorStageStackedPercent = source.InspectorStageStackedPercent;
             InspectorStageBottomPercent = source.InspectorStageBottomPercent;
+            InspectorStageBottomPercentManual = source.InspectorStageBottomPercentManual;
             InspectorTileSize = source.InspectorTileSize;
             InspectorTileMinimumEdge = source.InspectorTileMinimumEdge;
             InspectorTileMaximumEdge = source.InspectorTileMaximumEdge;

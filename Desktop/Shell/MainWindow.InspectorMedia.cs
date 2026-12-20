@@ -581,7 +581,8 @@ public partial class MainWindow
                 {
                     config.GetLayoutProfile(profile).InspectorSplitModeOverride = splitMode;
                     config.InspectorSplitPostsPercent = (int)splitShare;
-                    config.SetInspectorStagePercent(bottom, 100 - (int)splitShare, stacked, posts: true);
+                    if (config.InspectorStagePercent(bottom, stacked, posts: true) != 100 - (int)splitShare)
+                        config.SetInspectorStagePercent(bottom, 100 - (int)splitShare, stacked, posts: true);
                 }
                 if (oldStartup != startup && startup == InspectorDetailTab.Last && currentTab != InspectorDetailTab.Problems)
                 {

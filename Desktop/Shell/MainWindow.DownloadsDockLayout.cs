@@ -360,7 +360,7 @@ public partial class MainWindow
             config.GetLayoutProfile(profile).InspectorSplitModeOverride = null;
             config.InspectorSplitPostsPercent = Config.InspectorSplitPostsPercentDefault;
             config.InspectorStageRightPercent = Config.InspectorStageRightPercentDefault;
-            config.InspectorStageBottomPercent = Config.InspectorStageBottomPercentDefault;
+            config.SetInspectorStagePercent(bottom: true, Config.InspectorStageBottomPercentDefault, manual: false);
             config.DownloadMediaSections = config.DownloadMediaSections.RestoreAutomatic();
         }
 
