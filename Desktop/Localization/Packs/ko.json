@@ -7494,6 +7494,7 @@
     "reader.media.activation.missing": "미디어를 열 수 없습니다. 저장한 원본을 이 기기에서 더 이상 사용할 수 없습니다.",
     "command.media.panel.toggle": "미디어 사이드바",
     "media.layout.automaticWidth": "자동 도크 너비",
+    "media.layout.keepActionsBelow": "도크 높이가 이 값 미만이면 작업 표시 유지",
     "media.layout.panel": "미디어 사이드바",
     "media.layout.panelSide.left": "미디어 사이드바를 왼쪽에",
     "media.layout.panelSide.right": "미디어 사이드바를 오른쪽에",

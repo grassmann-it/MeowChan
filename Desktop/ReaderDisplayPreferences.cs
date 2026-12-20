@@ -170,6 +170,7 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
     internal bool MediaSidebarAutoHide { get; init; } = true;
     internal bool UseMediaControlsOverlay { get; init; } = true;
     internal int MediaControlsHideMs { get; init; } = Config.MediaControlsHideMsDefault;
+    internal int MediaDockKeepActionsBelow { get; init; } = Config.MediaDockKeepActionsBelowDefault;
     internal bool MediaSidebarPinned { get; init; }
     internal bool MediaSidebarFacts { get; init; } = true;
     internal string MediaSidebarInfo { get; init; } = "Auto";
@@ -204,6 +205,7 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
         MediaSidebarAutoHide = config.MediaSidebarAutoHide,
         UseMediaControlsOverlay = config.MediaControls == Config.MediaControlsOverlay,
         MediaControlsHideMs = config.MediaControlsHideMs,
+        MediaDockKeepActionsBelow = config.MediaDockKeepActionsBelow,
         MediaSidebarFacts = config.MediaSidebarFacts,
         MediaSidebarPinned = config.MediaSidebarPinned,
         MediaSidebarInfo = config.MediaSidebarInfo,
@@ -230,6 +232,7 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
         HoverDelayMs = Math.Clamp(HoverDelayMs, ReaderDisplayPreferences.HoverEnlargeDelayMinimum, ReaderDisplayPreferences.HoverEnlargeDelayMaximum),
         MediaSidebarInfo = Config.NormalizeSidebarInfo(MediaSidebarInfo),
         MediaControlsHideMs = Math.Clamp(MediaControlsHideMs, Config.MediaControlsHideMsMinimum, Config.MediaControlsHideMsMaximum),
+        MediaDockKeepActionsBelow = Math.Clamp(MediaDockKeepActionsBelow, Config.MediaDockKeepActionsBelowMinimum, Config.MediaDockKeepActionsBelowMaximum),
         MediaSidebarInfoMaximumShare = Math.Clamp(MediaSidebarInfoMaximumShare, Config.MediaSidebarInfoMaximumShareMinimum, Config.MediaSidebarInfoMaximumShareMaximum),
         SidebarWidth = Math.Clamp(SidebarWidth, ReaderDisplayPreferences.MediaSidebarWidthMinimum, ReaderDisplayPreferences.MediaSidebarWidthMaximum),
         SidebarPlacement = Config.NormalizeMediaSidebarPlacement(SidebarPlacement),

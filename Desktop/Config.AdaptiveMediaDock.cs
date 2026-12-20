@@ -6,6 +6,14 @@ namespace MeowChan;
 
 public partial class Config
 {
+    internal const int MediaDockKeepActionsBelowDefault = 200, MediaDockKeepActionsBelowMinimum = 160, MediaDockKeepActionsBelowMaximum = 480;
+    private int _mediaDockKeepActionsBelow = MediaDockKeepActionsBelowDefault;
+    public int MediaDockKeepActionsBelow
+    {
+        get => _mediaDockKeepActionsBelow;
+        set => _mediaDockKeepActionsBelow = Math.Clamp(value, MediaDockKeepActionsBelowMinimum, MediaDockKeepActionsBelowMaximum);
+    }
+
     internal const int MediaPanelDockHeightDefault = AdaptiveMediaDockRules.BottomHeightDefault;
     internal const int MediaPanelDockHeightMinimum = AdaptiveMediaDockRules.BottomHeightMinimum;
     internal const int MediaPanelDockHeightMaximum = AdaptiveMediaDockRules.BottomHeightMaximum;

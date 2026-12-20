@@ -195,6 +195,7 @@ public partial class Config
         [nameof(ImportMaxTotalFiles)] = new(ImportMaxTotalFilesMinimum, ImportMaxTotalFilesMaximum),
         [nameof(InspectorExcerptLines)] = new(InspectorExcerptLinesMinimum, InspectorExcerptLinesMaximum),
         [nameof(MediaPanelAutoWidthPercent)] = new(MediaPanelAutoWidthPercentMinimum, MediaPanelAutoWidthPercentMaximum),
+        [nameof(MediaDockKeepActionsBelow)] = new(MediaDockKeepActionsBelowMinimum, MediaDockKeepActionsBelowMaximum),
         [nameof(InspectorMediaInfoWidth)] = new(InspectorMediaInfoWidthMinimum, InspectorMediaInfoWidthMaximum),
         [nameof(InspectorCompactThumbnailBelow)] = new(InspectorCompactThumbnailBelowMinimum, InspectorCompactThumbnailBelowMaximum),
         [nameof(InspectorMediaHeightPercent)] = new(InspectorMediaHeightPercentMinimum, InspectorMediaHeightPercentMaximum),

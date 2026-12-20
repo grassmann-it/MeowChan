@@ -7697,6 +7697,7 @@
     "reader.media.activation.missing": "Nie udało się otworzyć multimediów: zapisany oryginał nie jest już dostępny na tym urządzeniu.",
     "command.media.panel.toggle": "Panel boczny mediów",
     "media.layout.automaticWidth": "Automatyczna szerokość panelu",
+    "media.layout.keepActionsBelow": "Pokazuj akcje poniżej tej wysokości panelu",
     "media.layout.panel": "Panel boczny mediów",
     "media.layout.panelSide.left": "Panel boczny mediów po lewej",
     "media.layout.panelSide.right": "Panel boczny mediów po prawej",

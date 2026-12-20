@@ -416,9 +416,16 @@ internal sealed class MediaStageLayout : Panel
         ReplanSideGeometry();
     }
 
+    internal Func<int>? ReadKeepActionsBelow { get; init; }
+    private bool _keepFooter, _controlsShown = true, _controlsHitTest = true;
+
     internal void ShowCompactControls(bool shown, bool hitTest)
     {
         if (!IsCompactDock) return;
+        _controlsShown = shown;
+        _controlsHitTest = hitTest;
+        shown |= _keepFooter;
+        hitTest |= _keepFooter;
         _bar.Opacity = _sections!.Opacity = shown ? 1 : 0;
         _overlayBackground.Opacity = shown ? 1 : 0;
         _bar.IsHitTestVisible = _sections.IsHitTestVisible = hitTest;
@@ -485,7 +492,7 @@ internal sealed class MediaStageLayout : Panel
     {
         if (IsCompactDock) return;
         // Opacity preserves the tab sequence even when the pointer leaves the dock.
-        bool visible = !_overlay || !Obscured && (IsPointerOver && _sections?.IsPointerOver != true
+        bool visible = !_overlay || !Obscured && (Horizontal || IsPointerOver && _sections?.IsPointerOver != true
             || _bar.IsKeyboardFocusWithin || _bar.TagEditorOpen);
         _bar.Opacity = visible ? 1 : 0;
         _bar.IsHitTestVisible = visible;
@@ -662,6 +669,13 @@ internal sealed class MediaStageLayout : Panel
         MediaInfoSections sections = _sections!;
         sections.IsVisible = _bar.IsVisible && sections.InfoVisible && !Obscured && !Protected;
         HorizontalInfoAvailable = Horizontal && sections.IsVisible;
+        // The idle timer can already have stopped when a resize makes the dock shallow.
+        bool keepFooter = Horizontal && size.Height < (ReadKeepActionsBelow?.Invoke() ?? Config.MediaDockKeepActionsBelowDefault);
+        if (_keepFooter != keepFooter)
+        {
+            _keepFooter = keepFooter;
+            ShowCompactControls(_controlsShown, _controlsHitTest);
+        }
         SyncSectionsSlotMode();
         _compactTabsHeight = sections.IsVisible ? sections.TabStripHeight : 0;
         _compactDrawerHeight = 0;

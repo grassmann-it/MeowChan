@@ -22,6 +22,68 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class ArchiveBottomDockTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ShallowDockKeepsActionsAfterIdleAndResizeWithoutPointerActivity(bool top) => OnDispatcher(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using RenderTargetBitmap bitmap = new(new PixelSize(320, 180));
+        ReaderMediaSidebar sidebar = new() { Height = 200, VerticalAlignment = top
+            ? Avalonia.Layout.VerticalAlignment.Top : Avalonia.Layout.VerticalAlignment.Bottom };
+        MediaStageBar bar = sidebar.AttachStageBar("Shallow", sections: true);
+        sidebar.SetDockPlacement(true, 960);
+        Button outside = new() { Focusable = true, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+        Window window = new() { Width = 960, Height = 700, Content = new Grid { Children = { sidebar, outside } },
+            Classes = { MeowChan.Desktop.Motion.MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            sidebar.Describe("#7", "portrait.png", "320 × 180", true, mediumKey: "portrait");
+            sidebar.SetImageVerification(true);
+            sidebar.ShowPicture(bitmap, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity, "portrait", bitmap.PixelSize);
+            ContextGestures.Settle(window);
+            Assert.True(outside.Focus(NavigationMethod.Tab));
+            void Idle()
+            {
+                long deadline = System.Diagnostics.Stopwatch.GetTimestamp() + 10 * System.Diagnostics.Stopwatch.Frequency;
+                sidebar.ObserveIdle(deadline);
+                sidebar.ObserveIdle(deadline + System.Diagnostics.Stopwatch.Frequency);
+            }
+            Idle();
+            Assert.Equal(0, bar.Opacity);
+            Assert.False(bar.IsHitTestVisible);
+            foreach (int height in new[] { 199, 160 })
+            {
+                sidebar.Height = height;
+                ContextGestures.Settle(window);
+                Idle();
+                Assert.False(bar.IsKeyboardFocusWithin || bar.IsPointerOver);
+                Assert.Equal(1, bar.Opacity);
+                Assert.True(bar.IsHitTestVisible && bar.IsEffectivelyVisible && bar.IsEffectivelyEnabled);
+                Assert.Equal(DockStageMetrics.CompactBandHeight, bar.Bounds.Height);
+                Assert.Equal(height, bar.TranslatePoint(new Point(0, bar.Bounds.Height), sidebar)!.Value.Y);
+            }
+            sidebar.Height = 200;
+            ContextGestures.Settle(window);
+            Assert.Equal(0, bar.Opacity);
+            sidebar.ConfigureInfo(ReaderMediaPreferences.Default with { MediaDockKeepActionsBelow = 201 });
+            ContextGestures.Settle(window);
+            Idle();
+            Assert.Equal(1, bar.Opacity);
+            Assert.True(bar.IsHitTestVisible);
+            sidebar.SetDockPlacement(false);
+            ContextGestures.Settle(window);
+            Idle();
+            Assert.Equal(0, bar.Opacity);
+        }
+        finally
+        {
+            window.Close();
+            sidebar.ReleasePicture();
+        }
+    });
+
     internal static ArchivedThreadView View(int count, int firstPost = 100, bool attachMedia = true) => new(
         new ArchiveThreadSummary(new ResourceId("4chan", "g", firstPost.ToString()), $"https://boards.4chan.org/g/thread/{firstPost}", "", "",
             ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, count, 7),

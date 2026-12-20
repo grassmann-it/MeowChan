@@ -49,6 +49,10 @@ public partial class SettingsEditor
             Config.MediaPanelAutoWidthPercentDefault, Config.MediaPanelAutoWidthPercentMinimum, Config.MediaPanelAutoWidthPercentMaximum,
             config => config.MediaPanelAutoWidthPercent, (config, value) => config.MediaPanelAutoWidthPercent = value,
             "settings.unitPercent", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow(nameof(Config.MediaDockKeepActionsBelow), "media.layout.keepActionsBelow",
+            Config.MediaDockKeepActionsBelowDefault, Config.MediaDockKeepActionsBelowMinimum, Config.MediaDockKeepActionsBelowMaximum,
+            config => config.MediaDockKeepActionsBelow, (config, value) => config.MediaDockKeepActionsBelow = value,
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
         AddCatalogLimitRow(nameof(Config.InspectorMediaInfoWidth), "settings.media.infoColumnWidth",
             Config.InspectorMediaInfoWidthDefault, Config.InspectorMediaInfoWidthMinimum, Config.InspectorMediaInfoWidthMaximum,
             config => config.InspectorMediaInfoWidth, (config, value) => config.InspectorMediaInfoWidth = value,

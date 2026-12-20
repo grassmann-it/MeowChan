@@ -213,6 +213,7 @@ internal sealed partial class ReaderMediaSidebar
         if (_infoPreferences == preferences) return;
         _metadataSlot.ClearValue(HeightProperty);
         _infoPreferences = preferences;
+        _sectionLayout?.InvalidateMeasure();
         PositionBars();
         RevealBars();
     }
@@ -224,6 +225,7 @@ internal sealed partial class ReaderMediaSidebar
         MediaSidebarPinned = Pinned,
         MediaSidebarAutoHide = _infoPreferences.MediaSidebarAutoHide,
         UseMediaControlsOverlay = _infoPreferences.UseMediaControlsOverlay,
+        MediaDockKeepActionsBelow = _infoPreferences.MediaDockKeepActionsBelow,
         MediaControlsHideMs = _infoPreferences.MediaControlsHideMs
     };
 

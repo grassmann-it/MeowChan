@@ -3234,6 +3234,7 @@ namespace MeowChan
                 InspectorMediaInfoWidth = InspectorMediaInfoWidth,
                 InspectorCompactThumbnailBelow = InspectorCompactThumbnailBelow,
                 MediaPanelAutoWidthPercent = MediaPanelAutoWidthPercent,
+                MediaDockKeepActionsBelow = MediaDockKeepActionsBelow,
                 InspectorMediaStrip = InspectorMediaStrip,
                 InspectorQuoteLines = InspectorQuoteLines,
                 InspectorReplyRefs = InspectorReplyRefs,
@@ -3924,6 +3925,7 @@ namespace MeowChan
             InspectorMediaInfoWidth = source.InspectorMediaInfoWidth;
             InspectorCompactThumbnailBelow = source.InspectorCompactThumbnailBelow;
             MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent;
+            MediaDockKeepActionsBelow = source.MediaDockKeepActionsBelow;
             InspectorMediaStrip = source.InspectorMediaStrip;
             InspectorQuoteLines = source.InspectorQuoteLines;
             InspectorReplyRefs = source.InspectorReplyRefs;
@@ -4452,6 +4454,7 @@ namespace MeowChan
             InspectorMediaInfoWidth = source.InspectorMediaInfoWidth;
             InspectorCompactThumbnailBelow = source.InspectorCompactThumbnailBelow;
             MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent;
+            MediaDockKeepActionsBelow = source.MediaDockKeepActionsBelow;
             DownloadsInfoLayout = source.DownloadsInfoLayout;
             DownloadsPostsLayout = source.DownloadsPostsLayout;
             TagDock = TagDock with

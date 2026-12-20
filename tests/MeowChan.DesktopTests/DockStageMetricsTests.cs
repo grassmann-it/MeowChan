@@ -191,7 +191,8 @@ public sealed class DockStageMetricsTests
                 Assert.True(stage.HorizontalInfoAvailable);
                 Assert.True(stage.Sections.Horizontal);
                 Assert.Equal(body < DockStageMetrics.StageOverlayBelow, stage.IsOverlay);
-                Assert.Equal(stage.IsOverlay ? 0 : 1, bar.Opacity);
+                Assert.Equal(1, bar.Opacity);
+                Assert.True(bar.IsHitTestVisible);
                 Assert.True(bar.Next.Focus(NavigationMethod.Tab));
                 ContextGestures.Settle(window);
                 Assert.Same(bar.Next, window.FocusManager?.GetFocusedElement());
