@@ -43,7 +43,7 @@ public partial class ArchivePage
         _exportFormat = format == ExportFormat.LinkList && !ExportSessionSingle ? ExportFormat.Html : format;
     }
 
-    private Control BuildExportChoices()
+    private Control BuildExportChoices(TextBlock summary)
     {
         _exportFormatField = RegisterExportChoice(new ExportChoiceField("ArchiveExportFormat"));
         _exportScopeField = RegisterExportChoice(new ExportChoiceField("ArchiveExportScope"));
@@ -52,6 +52,7 @@ public partial class ArchivePage
         Grid row = ExportName(new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"),
             ColumnSpacing = WorkspaceMetrics.Space12 }, "ArchiveExportChoices");
         Grid.SetColumn(_exportScopeField, 1);
+        _exportScopeField.Children.Add(summary);
         row.Children.Add(_exportFormatField);
         row.Children.Add(_exportScopeField);
         return row;

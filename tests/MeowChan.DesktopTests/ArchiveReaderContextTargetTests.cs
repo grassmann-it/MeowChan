@@ -154,6 +154,8 @@ public sealed class ArchiveReaderContextTargetTests
                     Assert.True(page.IsReaderDialogOpen);
                     TextBlock scope = Assert.IsType<TextBlock>(page.FindControl<TextBlock>("ArchiveExportScopeCompact"));
                     Assert.Equal("4chan /g/ 101 · " + listTitle, scope.Text);
+                    Assert.Equal("ArchiveExportScopeField", Assert.IsType<ExportChoiceField>(scope.Parent).Name);
+                    Assert.Contains("bar-flat", page.FindControl<Button>("ArchiveExportHeaderClose")!.Classes);
                     TextBox destination = Assert.IsType<TextBox>(page.FindControl<TextBox>("ArchiveExportDestination"));
                     BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(
                         () => destination.Text?.Contains("meowchan-4chan-g-101-", StringComparison.Ordinal) == true,
