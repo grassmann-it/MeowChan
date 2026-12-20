@@ -782,7 +782,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _columnHeader.ColumnDefinitions = TaggingQueueRowView.BuildColumns(ShowPreviewColumn, _compactTable, _showKindColumn, showGroup);
         _columnHeader.ColumnSpacing = TaggingQueueRowView.ColumnGap;
         _columnHeader.Children.Clear();
-        string[] keys = { "", "tagging.page.col.preview", "tagging.page.col.kind", "tagging.page.col.name", "tagging.page.col.source", "tagging.page.col.group", "tagging.page.col.tags", "tagging.page.col.state" };
+        string[] keys = { "", "tagging.page.col.preview", "tagging.page.col.kind", "tagging.page.col.name", "tagging.page.col.source", "tagging.page.col.group", "tagging.page.col.tags", "tagging.page.col.state", "archive.columns.rating" };
         for (int column = 0; column < keys.Length; column++)
         {
             // The preview column has no header word: the picture needs none, and "Preview" / "Vorschau" does not fit 56 dip (the column
