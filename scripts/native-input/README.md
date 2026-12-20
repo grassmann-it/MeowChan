@@ -80,7 +80,7 @@ screen-reader utterance evidence, with **no heard-audio claim**.
 
 Retain failed logs and reproduce a failing field before proposing a product
 change. The source-built fixture binding is separate from the actual packaged
-source/filter/upgrade workflows in the [native matrix](../../docs/releases/v1.0.0-native-checks.md).
+source/filter/upgrade workflows in the [1.0.0 native matrix](https://github.com/grassmann-it/MeowChan/blob/v1.2.1/docs/releases/v1.0.0-native-checks.md#native-interaction-and-upgrade-recipe).
 
 
 ## Native shortcut capture and context slice
