@@ -947,7 +947,9 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         if (SideTagDockActive) return EditTagsAsync(_tagDock!.Header.IsEffectivelyVisible ? _tagDock.Header : null);
         if (_tagDock != null && !_keepInlineEditor && _isBottomDock) return EditTagsAsync(null);
-        if (_bottomTagSlot.Content is QuickTagSurface { IsEffectivelyVisible: true } editor)
+        // Closing the compact drawer parks its editor in the detached bottom panel.
+        // A detached editor can still report visible, but cannot take keyboard focus.
+        if (_bottomTagSlot.Content is QuickTagSurface { IsEffectivelyVisible: true } editor && editor.IsAttachedToVisualTree())
             editor.FocusField();
         else if (UsesTagFlyout || !_horizontalContentApplied)
             return EditTagsAsync(!UsesTagFlyout && (_mediaPostDock != null || _sectionLayout != null) ? _rateAndTagButton : null);
