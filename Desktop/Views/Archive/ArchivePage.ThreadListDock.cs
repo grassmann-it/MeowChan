@@ -242,6 +242,19 @@ public partial class ArchivePage
         ArrangeThreadListBelowTopDock();
     }
 
+    private DeferredLayoutUpdate? _largeReaderFit;
+    private Size _largeReaderClientSize;
+
+    // During measure the old side track still takes space. Keep the last toolbar projection
+    // until the host has arranged both the thread list and the media frame at the new size.
+    private bool AwaitLargeReaderDockLayout()
+    {
+        if (!_largeReader || _largeReaderFit == null || TopLevel.GetTopLevel(_largeReaderLayout!) is not { } root
+            || root.ClientSize == _largeReaderClientSize) return false;
+        _largeReaderFit.Request();
+        return true;
+    }
+
     private Grid MountLargeReaderThreadList(Grid frame)
     {
         if (_largeReaderLayout == null)
@@ -251,9 +264,13 @@ public partial class ArchivePage
                 Name = "ReaderLargeLayout", ColumnDefinitions = new("0,0,*"),
                 [!MarginProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(WorkspaceTokens.InsetPageTop)
             };
-            DeferredLayoutUpdate fit = new(() =>
+            DeferredLayoutUpdate fit = _largeReaderFit = new(() =>
             {
-                if (_largeReader && !_ended) UpdateLayoutMode();
+                if (!_largeReader || _ended || TopLevel.GetTopLevel(layout) is not { } root) return;
+                _largeReaderClientSize = root.ClientSize;
+                UpdateLayoutMode();
+                LayoutMediaSidebar();
+                ReaderToolbar.DirectHost?.InvalidateMeasure();
             });
             layout.SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) fit.Request(); };
             _largeReaderLayout = layout;

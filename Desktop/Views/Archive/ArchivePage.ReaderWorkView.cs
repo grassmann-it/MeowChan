@@ -64,9 +64,10 @@ public partial class ArchivePage
             // These fixed-width switches change color on check. Keep the action measurements
             // during that state change so a dock resize uses the same widths in both directions.
             if (e.Property != ToggleButton.IsCheckedProperty && ActionToolBar.IsActionSizeProperty(e.Property))
-                ReaderToolbar.InvalidateActionMetrics();
+                ReaderToolbar.InvalidateSwitchWidth(ReaderSidebarToggles);
         };
         ReaderToolbar.FitToMeasuredSlot = true;
+        ReaderToolbar.AwaitDockLayout = AwaitLargeReaderDockLayout;
         // Return and recovery actions stay inline when their translated labels
         // cannot all fit. The plan restores their labels before optional tools.
         ReaderToolbar.UseLabelPlan(WorkViewPolicy.ReaderToolbarLabels with { CompactRequiredLabels = true });

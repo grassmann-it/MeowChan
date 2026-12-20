@@ -101,6 +101,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
 
     /// <summary>The parent gives the stretching toolbar its final slot during measure.</summary>
     internal bool FitToMeasuredSlot { get; set; }
+    internal Func<bool>? AwaitDockLayout { get; set; }
 
     internal bool HasLayoutSlot => FitToArrangedWidth || FitToMeasuredSlot;
 
@@ -958,7 +959,7 @@ public sealed class ActionToolBarPanel : StackPanel
         {
             // A natural-width probe must not replace the projection of a stretched row.
             bool probing = owner.FitToMeasuredSlot && !double.IsFinite(_measureWidth);
-            if (KeepsActionFit || probing && _lastFit != null)
+            if (KeepsActionFit || _lastFit != null && (probing || owner.AwaitDockLayout?.Invoke() == true))
             {
                 foreach ((Control item, Rect slot) in _arrangedActions)
                     if (item.IsVisible && !item.IsMeasureValid) item.Measure(slot.Size);
