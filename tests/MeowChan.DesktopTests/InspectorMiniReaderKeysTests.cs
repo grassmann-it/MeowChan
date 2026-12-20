@@ -2157,12 +2157,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         });
 
     [Theory]
-    [InlineData(ThreadPreviewPlacement.Right)]
-    [InlineData(ThreadPreviewPlacement.Bottom)]
-    public Task MediaStageVideoUsesTheSharedTransportInANarrowDock(ThreadPreviewPlacement placement) => RunAsync(async (window, downloads, _) =>
+    [InlineData(ThreadPreviewPlacement.Right, 0)]
+    [InlineData(ThreadPreviewPlacement.Bottom, 800)]
+    [InlineData(ThreadPreviewPlacement.Bottom, 700)]
+    public Task MediaStageVideoUsesTheSharedTransportInANarrowDock(ThreadPreviewPlacement placement, int height) => RunAsync(async (window, downloads, _) =>
     {
         if (placement == ThreadPreviewPlacement.Bottom)
-            window.PlatformImpl!.Resize(new Size(800, 800), WindowResizeReason.User);
+            window.PlatformImpl!.Resize(new Size(800, height), WindowResizeReason.User);
         else downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(Config.DownloadsInspectorDockWidthMinimum);
         downloads.CallWindow("OpenWorkspaceDetails");
         downloads.SelectInspectorTab("InspectorMediaTab");
@@ -2192,14 +2193,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Rect picture = BoundsIn(stage.Frame, stageHost);
         MediaStageLayout layout = Assert.Single(stageHost.GetVisualDescendants().OfType<MediaStageLayout>());
         Assert.True(layout.IsCompactDock && layout.IsOverlay);
-        if (placement == ThreadPreviewPlacement.Right)
+        // The bottom stage now extends beside the header. At 800 DIP the transport
+        // fits below the video. At 700 DIP it must share the picture with the footer.
+        if (placement == ThreadPreviewPlacement.Right || height == 800)
         {
             Assert.True(transport.Top > picture.Bottom);
             Assert.Equal(8, transport.Top - picture.Bottom, 0);
         }
         else
         {
-            Assert.True(picture.Contains(transport));
+            Assert.True(picture.Contains(transport), $"Picture {picture}, transport {transport}, host {stageHost.Bounds}");
             Assert.Equal(DockStageMetrics.CompactFooterHeight + 8, picture.Bottom - transport.Bottom, 0);
         }
         Assert.Equal(DockStageMetrics.TabHeight, layout.Sections.Bounds.Height, 0);
@@ -2551,7 +2554,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             "the staged picture or playable video");
         ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
         media.ScrollIntoView(otherIndex);
-        await UntilAsync(downloads, () => media.ContainerFromIndex(otherIndex) is ListBoxItem, "the other raster tile beside the stage");
+        // A realized container can still belong to the previous compositor frame while
+        // the video stage is appearing. Require the actual tile to accept pointer input.
+        await UntilAsync(downloads, () =>
+        {
+            if (media.ContainerFromIndex(otherIndex) is not ListBoxItem otherTile) return false;
+            ContextGestures.CommitRender(window);
+            Rect visible = PopupContentAssertions.VisibleBounds(otherTile, window);
+            return visible.Width > 0 && visible.Height > 0 && FindMediaPointer(window, otherTile, visible).HasValue;
+        }, "the other raster tile beside the stage to receive the context click");
         tile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(otherIndex));
         ContextMenu tileMenu = RightClick(tile, tile);
         var tileActions = Actions(tileMenu);
