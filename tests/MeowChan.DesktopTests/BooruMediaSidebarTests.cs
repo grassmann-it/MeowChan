@@ -1965,21 +1965,22 @@ public sealed class BooruMediaSidebarTests
                 .ToArray();
             var previews = new Dictionary<string, byte[]>
             {
-                ["landscape"] = Png(320, 180),
-                ["portrait"] = Png(210, 300),
-                ["tall"] = Png(100, 500)
+                ["101"] = Png(320, 180),
+                ["102"] = Png(210, 300),
+                ["103"] = Png(100, 500)
             };
             harness.Previews.OnPreview = post => previews[post.PostId];
             harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
                 BooruUiFixtures.Page(query, page, true,
-                    PostWithSize("landscape", 1920, 1080, tags),
-                    PostWithSize("portrait", 700, 1000, tags),
-                    PostWithSize("tall", 400, 2000, tags))));
-            harness.Queue.States["portrait"] = BooruLocalState.Loaded;
+                    PostWithSize("101", 1920, 1080, tags),
+                    PostWithSize("102", 700, 1000, tags),
+                    PostWithSize("103", 400, 2000, tags))));
+            harness.Queue.States["102"] = BooruLocalState.Loaded;
 
             view.SetResultView(BooruResultView.Grid, save: false);
             view.RestoreMediaSidebarDock(MediaSidebarPlacement.Right, Config.BooruMediaSidebarDockHeightDefault);
             Search(model, view);
+            Assert.Equal(3, model.Search.View.Rows.Length);
             view.ApplyMediaSidebarWidthForTests(Config.MediaPanelWidthMaximum);
             BooruMediaSidebar sidebar = Sidebar(view);
             SettlePreview(sidebar, window);
@@ -2010,9 +2011,9 @@ public sealed class BooruMediaSidebarTests
             // 700x1000 in Saved state grows into the available vertical room without leaving empty space below Info.
             config.TagDock = config.TagDock with { MaximumStage = MediaTagDockPreferences.MaximumStageDefault };
             view.RefreshMediaSidebarPreferences();
-            view.SetCursor("portrait");
+            view.SetCursor("102");
             BooruComponentDispatcher.WaitUntil(() => sidebar.GetVisualDescendants().OfType<Button>()
-                .Any(button => button.Name == "BooruPanelBooruShowInMedia:portrait"), "the saved portrait hit");
+                .Any(button => button.Name == "BooruPanelBooruShowInMedia:102"), "the saved portrait hit");
             SettlePreview(sidebar, window);
 
             void AssertPortraitUsesAvailableHeight()
@@ -2039,7 +2040,7 @@ public sealed class BooruMediaSidebarTests
             // Very tall 400x2000 image still keeps Source tags and Info visible even at MaximumStageMaximum.
             config.TagDock = config.TagDock with { MaximumStage = MediaTagDockPreferences.MaximumStageDefault };
             view.RefreshMediaSidebarPreferences();
-            view.SetCursor("tall");
+            view.SetCursor("103");
             SettlePreview(sidebar, window);
 
             foreach (int configuredMax in new[] { MediaTagDockPreferences.MaximumStageDefault, MediaTagDockPreferences.MaximumStageMaximum })
