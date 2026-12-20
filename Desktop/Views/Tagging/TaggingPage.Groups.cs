@@ -64,7 +64,8 @@ public sealed partial class TaggingPage
     // The combo box builds its selection box while ItemsSource is being swapped, and then the item is null for a moment:
     // the template must tolerate that (an exception here aborted Render and left the queue table empty).
     internal static FuncDataTemplate<TaggingGroupChoice> GroupChoiceTemplate() =>
-        new((choice, _) => new TrimTipTextBlock { Text = choice?.Label });
+        new((choice, _) => new IconLabel(CommandBindings.IconFromKey("folder", deferMask: true),
+            new TrimTipTextBlock { Text = choice?.Label }));
 
     private void InitializeGroups()
     {

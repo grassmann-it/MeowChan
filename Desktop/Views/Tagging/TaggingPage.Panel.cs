@@ -42,7 +42,11 @@ public sealed partial class TaggingPage
         Background = Brushes.Transparent
     };
     private readonly SidebarToggleGroup _panelSlot = new() { Name = "TaggingSidebarToggles" };
-    private readonly ToggleButton _panelToggle = new() { Name = "TaggingPanelToggle" };
+    private readonly ToggleButton _panelToggle = new()
+    {
+        Name = "TaggingPanelToggle", Padding = new Thickness(0),
+        Width = WorkspaceMetrics.InputHeight, Height = WorkspaceMetrics.InputHeight
+    };
     private readonly ReaderMediaFollowThrottle _panelThrottle = new();
     private readonly HeldKeyLatch _panelFavoriteKey = new();
     private readonly AdaptiveMediaDockState _panelDockState = new();

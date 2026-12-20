@@ -500,6 +500,8 @@ public sealed class TaggingResponsiveSelectionBarTests
         Settle(window);
 
         string expected = Texts.T("tagging.page.group.all");
+        Assert.Equal(WorkspaceMetrics.InputHeight, page.PanelToggle.Bounds.Width);
+        Assert.Equal(WorkspaceMetrics.InputHeight, page.PanelToggle.Bounds.Height);
         TrimTipTextBlock label = Assert.Single(page.GroupBox.GetVisualDescendants().OfType<TrimTipTextBlock>(),
             text => text.IsEffectivelyVisible && text.Text == expected);
         Assert.False(label.IsTrimmed);

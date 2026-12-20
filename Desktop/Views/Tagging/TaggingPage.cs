@@ -179,7 +179,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             secondMaxSpan: TaggingHeaderSettings.ProgressTrackMax - TaggingHeaderSettings.ProgressTrackFloor) { Name = "TaggingWalk" };
         walk.Initialize();
 
-        _filter.SelectionBoxItemTemplate = new FuncDataTemplate<string>((value, _) => new TrimTipTextBlock { Text = value });
+        _filter.SelectionBoxItemTemplate = new FuncDataTemplate<string>((value, _) =>
+            new IconLabel(CommandBindings.IconFromKey("filter", deferMask: true), new TrimTipTextBlock { Text = value }));
         _group.MaxWidth = TaggingHeaderSettings.GroupMaxWidth;
         _filter.MaxWidth = TaggingHeaderSettings.FilterMaxWidth;
         var filters = new TaggingHeaderPair(_group, _filter, WorkspaceMetrics.Space8,

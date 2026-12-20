@@ -183,7 +183,7 @@ public sealed partial class TaggingPage
             _group.FontSize, _group.Foreground).Width;
         Thickness padding = _group.Padding;
         double chrome = padding.Left + padding.Right + WorkspaceMetrics.ChevronNormal + WorkspaceMetrics.Space12
-            + WorkspaceMetrics.IconTextGap;
+            + WorkspaceMetrics.IconNormal + 2 * WorkspaceMetrics.IconTextGap;
         return Math.Clamp(Math.Ceiling(textWidth + chrome), TaggingHeaderSettings.GroupMinWidth, TaggingHeaderSettings.GroupMaxWidth);
     }
 
