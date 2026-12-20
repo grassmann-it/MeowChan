@@ -544,15 +544,7 @@ public sealed class ReaderMediaSidebarLayoutTests
         Config saved = new() { ReaderMediaSidebar = false };
         page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(saved));
         page.SaveReaderMediaSwitches = (update, _) => { update(saved); return Task.CompletedTask; };
-        Control root = page;
-        if (largeReader)
-        {
-            Grid pane = page.FindControl<Grid>("ArchiveReaderPane")!;
-            ((Grid)pane.Parent!).Children.Remove(pane);
-            typeof(ArchivePage).GetField("_largeReader", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(page, true);
-            root = (Control)typeof(ArchivePage).GetMethod("WrapLargeReader", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(page, [pane])!;
-        }
+        Control root = largeReader ? page.DetachReader() : page;
         root.Width = 1599;
         Window window = new() { Width = 2000, Height = 900, Content = root };
         try
