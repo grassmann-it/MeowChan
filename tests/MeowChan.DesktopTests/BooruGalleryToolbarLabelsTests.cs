@@ -102,8 +102,11 @@ public sealed class BooruGalleryToolbarLabelsTests
             MenuItem[] againItems = againPopup.Items.OfType<MenuItem>().ToArray();
             MenuItem reverseSearch = Assert.Single(MediaMenuBuilder.MenuItems(againPopup),
                 item => AutomationProperties.GetAutomationId(item) == "media.menu.reverseSearch");
-            MenuItem[] searchServices = reverseSearch.Items.OfType<MenuItem>().ToArray();
-            Assert.NotEmpty(searchServices);
+            Assert.Empty(reverseSearch.Items);
+            MenuItem[] searchServices = MediaMenuBuilder.MenuItems(againPopup).Where(item =>
+                AutomationProperties.GetAutomationId(item)?.StartsWith("media.menu.reverseSearch.", StringComparison.Ordinal) == true).ToArray();
+            Assert.Equal(new[] { "media.menu.reverseSearch.saucenao", "media.menu.reverseSearch.iqdb", "media.menu.reverseSearch.lens" },
+                searchServices.Select(AutomationProperties.GetAutomationId));
             page.View.ShowWatchers();
             ContextGestures.Settle(host);
             Assert.All(againItems.Where(item => item.Command != null).Concat(searchServices),

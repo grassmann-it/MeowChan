@@ -348,7 +348,8 @@ public sealed class BooruTagDraftTests
             Button chip = fixture.Chip("solo");
             ChipOutline outline = Assert.IsType<ChipOutline>(chip.Content);
             Rect before = fixture.Bounds(chip);
-            var idleStroke = outline.Stroke;
+            Assert.DoesNotContain(WorkspaceChips.Selected, outline.Classes);
+            Assert.DoesNotContain(WorkspaceChips.Exclude, outline.Classes);
             Border categoryMark = Assert.Single(outline.GetVisualDescendants().OfType<Border>(),
                 mark => mark.Classes.Contains(WorkspaceChips.CategoryMark));
             var categoryBrush = categoryMark.Background;
@@ -357,8 +358,9 @@ public sealed class BooruTagDraftTests
             fixture.Window.KeyTextInput("SoLo");
             fixture.Settle();
             Assert.Same(chip, fixture.Chip("solo"));
+            Assert.Contains(WorkspaceChips.Selected, outline.Classes);
             Assert.False(outline.IsDashed);
-            Assert.NotEqual(idleStroke, outline.Stroke);
+            Assert.Equal(chip.FindResource(chip.ActualThemeVariant, "Workspace.Accent"), outline.Stroke);
             string category = Texts.T("booru.ui.tagCategory.General");
             string tagAndCategory = Texts.T("media.breakdown.summary", category, "solo");
             Assert.Equal(Texts.T("booru.ui.tags.alreadyInSearch", tagAndCategory), AutomationProperties.GetName(chip));
@@ -366,8 +368,9 @@ public sealed class BooruTagDraftTests
             fixture.Input.SelectAll();
             fixture.Window.KeyTextInput("-sOlO");
             fixture.Settle();
+            Assert.Contains(WorkspaceChips.Exclude, outline.Classes);
             Assert.True(outline.IsDashed);
-            Assert.NotEqual(idleStroke, outline.Stroke);
+            Assert.Equal(chip.FindResource(chip.ActualThemeVariant, "Workspace.Error"), outline.Stroke);
             Assert.Same(categoryBrush, categoryMark.Background);
             Assert.Equal(Texts.T("media.filter.combo.excluded", tagAndCategory), AutomationProperties.GetName(chip));
             Assert.Equal(AutomationProperties.GetName(chip), ToolTip.GetTip(chip));
