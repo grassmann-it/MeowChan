@@ -397,7 +397,8 @@ check_prerequisites() {
 
 # Check whether the built MeowChan.DesktopSmoke.dll advertises the dedicated `ui-render-matrix` scenario.
 detect_execution_mode() {
-    DIRECT_MATRIX_INVOCATION=(normal normal+MEOWCHAN_UI_RENDER_MATRIX_ONLY MEOWCHAN_UI_RENDER_MATRIX_ONLY=1)
+    # Dry runs cannot query the assembly. Only discovery supplies executable arguments.
+    DIRECT_MATRIX_INVOCATION=("<mode from --list-scenarios>" "<scenario for ui-render-matrix>")
     if [[ "$MODE" == "smoke-reuse" ]]; then
         EFFECTIVE_MODE="smoke-reuse"
         return 0

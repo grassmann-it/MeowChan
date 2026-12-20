@@ -114,11 +114,10 @@ Wichtig: `matrix-manifest.json` und `index.html` weisen **jede nicht exakt getro
 
 ### Modus `direct-matrix` (Schnittstelle für das C#-Folgeszenario `ui-render-matrix`)
 
-Ein eigener Renderer für `ui-render-matrix` fehlt. Daher verwendet `--mode auto` weiterhin `smoke-reuse`. Sobald eine Assembly ein ausführbares Root-Szenario `ui-render-matrix` registriert, gilt für `direct-matrix` der folgende Vertrag.
+Ein eigener Renderer für `ui-render-matrix` fehlt. Daher verwendet `--mode auto` weiterhin `smoke-reuse`. Sobald eine Assembly ein ausführbares Root-Szenario `ui-render-matrix` registriert, übernimmt `direct-matrix` Modus, Szenarionamen und Selektoren aus `--list-scenarios`. Der Trockenlauf zeigt dafür Platzhalter. Zusätzlich setzt das Skript die folgenden Variablen.
 
 | Umgebungsvariable | Beispielwert | Beschreibung |
 |---|---|---|
-| `MEOWCHAN_UI_RENDER_MATRIX_ONLY` | `1` | Aktiviert das Root-Szenario `ui-render-matrix`. |
 | `MEOWCHAN_UI_MATRIX_SURFACES` | `plugins,details,watchers,settings,firstrun,booru-gallery` | Zu rendernde Flächen. |
 | `MEOWCHAN_UI_MATRIX_WIDTHS` | `800,1414,1920` | Zielbreiten in DIP. |
 | `MEOWCHAN_UI_MATRIX_HEIGHT` | `920` | Zielhöhe in DIP. |
