@@ -267,9 +267,18 @@ public sealed class SettingsActionLayoutTests
 
             editor.SelectCategory("settings.interface");
             ContextGestures.Settle(window);
-            Assert.False(table.IsAttachedToVisualTree());
+            // Visited categories stay mounted so their editors retain the draft.
+            Assert.Same(window, TopLevel.GetTopLevel(table));
+            Assert.False(table.IsEffectivelyVisible);
             Assert.Equal(ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
             Assert.True(scroll.Viewport.Height > 0);
+
+            editor.SelectCategory("settings.workviews");
+            ContextGestures.Settle(window);
+            Assert.True(table.IsEffectivelyVisible);
+            Assert.Equal(ScrollBarVisibility.Disabled, scroll.VerticalScrollBarVisibility);
+            Assert.Equal(ScrollBarVisibility.Auto, table.VerticalScrollBarVisibility);
+            Assert.InRange(table.Bounds.Height - smallTableHeight, growth - 1, growth + 1);
         }
         finally { window.Close(); }
     });
