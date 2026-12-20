@@ -73,7 +73,13 @@ public sealed class TagManagerDialogMergeTargetTests
             // The opened selector wraps every name over several lines instead of cutting it: both entries show their different ending.
             dialog.MergeTarget.BringIntoView();
             Assert.True(dialog.MergeTarget.IsEffectivelyEnabled);
-            ContextGestures.KeyStroke(dialog.MergeTarget, Key.F4, PhysicalKey.F4);
+            ContextGestures.Settle(dialog);
+            ContextGestures.CommitRender(dialog);
+            Assert.True(dialog.MergeTarget.Focus(NavigationMethod.Tab));
+            Assert.False(dialog.MergeTarget.IsDropDownOpen);
+            dialog.KeyPressQwerty(PhysicalKey.F4, RawInputModifiers.None);
+            dialog.KeyReleaseQwerty(PhysicalKey.F4, RawInputModifiers.None);
+            ContextGestures.Settle(dialog);
             Assert.True(dialog.MergeTarget.IsDropDownOpen);
             foreach (TagManagerRow row in dialog.Session.Rows)
             {
