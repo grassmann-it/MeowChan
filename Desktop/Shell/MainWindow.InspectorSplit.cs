@@ -210,6 +210,8 @@ public partial class MainWindow
         InspectorSplitGrip.ResetRequested = () => ResizeInspectorSplitWithKey(Key.Enter);
         InspectorPostBody.SizeChanged += (_, _) => QueueInspectorContentLayout();
         InspectorRecentPosts.SizeChanged += (_, _) => QueueInspectorContentLayout();
+        InspectorHeader.SizeChanged += (_, e) => { if (e.HeightChanged && InspectorHeadBesideStage) QueueInspectorContentLayout(); };
+        InspectorPreviewHeader.SizeChanged += (_, e) => { if (e.HeightChanged && InspectorHeadBesideStage) QueueInspectorContentLayout(); };
         InspectorPreviewSlot.SizeChanged += (_, _) => QueueInspectorContentLayout();
         WorkspaceContentGrid.LayoutUpdated += (_, _) =>
         {
@@ -266,6 +268,26 @@ public partial class MainWindow
         ? (_downloadsDetailsAtTop ? ThreadPreviewSlot.Top : ThreadPreviewSlot.Bottom)
         : _downloadsDetailsOnLeft ? ThreadPreviewSlot.Left : ThreadPreviewSlot.Right;
 
+    // At the default share let a known portrait give spare width back to the
+    // text and replies. Use capture dimensions on both tabs, never a late decode.
+    private int HorizontalStagePercent(GalleryEntry? entry)
+    {
+        double? aspect = InspectorPostMediaLayout.Aspect(entry?.Attachment?.Width, entry?.Attachment?.Height);
+        return FitHorizontalStagePercent(_config.InspectorStageBottomPercent, InspectorPreviewSlot.Bounds.Width,
+            InspectorLayout.Bounds.Height, aspect, _config.DownloadsPostsLayout);
+    }
+
+    internal static int FitHorizontalStagePercent(int share, double width, double height, double? aspect,
+        DownloadsPostsLayoutSettings posts)
+    {
+        if (share != Config.InspectorStageBottomPercentDefault || aspect is not > 0
+            || height <= 0 || !ThreadPreviewRules.FitsBeside(width)) return share;
+        double span = width - DetailsDockRules.Grip;
+        double reading = posts.SidePostTextMinWidth + posts.SideReplyMaxWidth;
+        double stage = Math.Max(ThreadPreviewRules.SplitMediaMinimum, Math.Max(span - reading, height * aspect.Value));
+        return (int)Math.Clamp(Math.Ceiling(100 * stage / span), 100 - Config.InspectorSplitPostsPercentMaximum, share);
+    }
+
     private void ApplyInspectorSplit()
     {
         if (_inspectorSplitFollowTimer == null) return;
@@ -290,7 +312,8 @@ public partial class MainWindow
         if (beside != wasBeside || stacked != wasStacked)
             InspectorRecentList.KeepSelectedViewportPosition();
         double span = width - DetailsDockRules.Grip;
-        int stagePercent = _config.InspectorStagePercent(_downloadsDetailsAtBottom, stacked, posts: true);
+        int stagePercent = beside && _downloadsDetailsAtBottom ? HorizontalStagePercent(InspectorSplitCurrent)
+            : _config.InspectorStagePercent(_downloadsDetailsAtBottom, stacked, posts: true);
         double mediaWidth = beside ? Math.Clamp(span * stagePercent / 100, ThreadPreviewRules.SplitMediaMinimum,
             span - ThreadPreviewRules.SplitPostsMinimum) : width;
         var source = InspectorSplitMedia.Load.ShownKey == InspectorSplitMedia.DescribedMediumKey
@@ -313,6 +336,9 @@ public partial class MainWindow
         bool focusedMedia = available && InspectorSplitMedia.IsKeyboardFocusWithin;
         InspectorSplitPane.IsVisible = split;
         InspectorSplitGrip.IsVisible = split;
+        if (!InspectorMediaBody.IsVisible)
+            FitInspectorHeadBesideStage(_downloadsDetailsAtBottom && !_downloadsDetailsFullHeight && beside && split
+                && !InspectorPostNotice.IsVisible ? mediaWidth : 0);
         if (split) InspectorSplitMedia.SetDockPlacement(_downloadsDetailsAtBottom, mediaWidth);
         if (!split) SetInspectorSplitPaused(true);
         InspectorRecentList.SplitMode = splitLayout;
@@ -346,7 +372,9 @@ public partial class MainWindow
             config.GetLayoutProfile(profile).InspectorSplitModeOverride = InspectorSplitMode.Off), "downloads.posts.close-stage");
     }
 
-    private int InspectorPostsPercent() => 100 - _config.InspectorStagePercent(_downloadsDetailsAtBottom, InspectorSplitStacked, posts: true);
+    private int InspectorPostsPercent() => 100 - (_downloadsDetailsAtBottom && !InspectorSplitStacked
+        ? HorizontalStagePercent(InspectorSplitCurrent)
+        : _config.InspectorStagePercent(_downloadsDetailsAtBottom, InspectorSplitStacked, posts: true));
 
     internal bool InspectorSplitStacked => InspectorSplitGrip.Orientation == Orientation.Horizontal;
 
@@ -849,10 +877,10 @@ public partial class MainWindow
     }
 
     private bool InspectorPostsCanShareStage => InspectorReadingLayout != InspectorSplitMode.Off
-        && InspectorStageFits(_downloadsDetailsAtBottom, InspectorPreviewSlot.Bounds.Width, InspectorPreviewSlot.Bounds.Height);
+        && InspectorStageFits(_downloadsDetailsAtBottom, InspectorPreviewSlot.Bounds.Width, InspectorListHeight);
 
     private bool InspectorPostsExpectsSplit() => InspectorPostsCanShareStage
-        || (InspectorPreviewSlot.Bounds.Height >= DetailsDockRules.SplitMinimumContentHeight
+        || (InspectorListHeight >= DetailsDockRules.SplitMinimumContentHeight
             && ThreadPreviewRules.Split(InspectorReadingLayout,
                 InspectorPostBody.Bounds.Width > 0 ? InspectorPostBody.Bounds.Width : InspectorPreviewSlot.Bounds.Width));
 

@@ -100,7 +100,8 @@ public partial class MainWindow
             _inspectorStageDragChanged = false;
             _inspectorStageDragBeside = _inspectorStageBeside;
             _inspectorStageDragOnRight = _inspectorStageOnRight;
-            _inspectorStageDragStartPercent = _inspectorStageDragPercent = _config.InspectorStagePercent(bottom, !_inspectorStageBeside);
+            _inspectorStageDragStartPercent = _inspectorStageDragPercent = bottom && _inspectorStageBeside
+                ? HorizontalStagePercent(InspectorMediaGrid.PreviewSelection) : _config.InspectorStagePercent(bottom, !_inspectorStageBeside);
             if (_inspectorStageBeside)
             {
                 double total = InspectorMediaContent.Bounds.Width - DetailsDockRules.Grip;
@@ -186,7 +187,7 @@ public partial class MainWindow
 
         bool bottom = _downloadsDetailsAtBottom;
         Size slotSize = InspectorPreviewSlot.Bounds.Size;
-        bool fits = tabVisible && InspectorStageFits(bottom, slotSize.Width, slotSize.Height);
+        bool fits = tabVisible && InspectorStageFits(bottom, slotSize.Width, InspectorListHeight);
         bool hasSelection = InspectorMediaGrid.IsVisible && InspectorMediaGrid.PreviewSelection != null;
         bool showStage = fits && hasSelection;
         bool wasSplit = wasShowing || gridInSplitSlot;
@@ -228,7 +229,13 @@ public partial class MainWindow
         Grid.SetRow(InspectorMediaGrid, above ? 2 : 0);
         Grid.SetColumn(InspectorMediaGrid, beside && !stageOnRight ? 2 : 0);
         InspectorMediaStageHost.Margin = default;
-        InspectorMediaGrid.Margin = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space4);
+        if (tabVisible)
+        {
+            double span = slotSize.Width - DetailsDockRules.Grip;
+            FitInspectorHeadBesideStage(bottom && !_downloadsDetailsFullHeight && stageOnRight && !InspectorMediaNotice.IsVisible
+                ? ThreadPreviewRules.EffectiveBesideStageWidth(span, HorizontalStagePercent(InspectorMediaGrid.PreviewSelection),
+                    Config.InspectorStageMinimumPaneWidth, Config.InspectorStageMinimumPaneWidth) : 0);
+        }
         InspectorMediaGrid.Height = double.NaN;
         InspectorMediaGrid.VerticalAlignment = VerticalAlignment.Stretch;
 
@@ -298,7 +305,10 @@ public partial class MainWindow
     {
         _config.SetInspectorStagePercent(bottom, percent, !_inspectorStageBeside);
         if (InspectorMediaStageGrip.IsVisible && _downloadsDetailsAtBottom == bottom)
+        {
             ApplyInspectorStageShare(_inspectorStageBeside, split: true);
+            if (bottom) UpdateInspectorMediaLayout();
+        }
     }
 
     private void OrderInspectorMediaChildren(bool stageOnRight)
@@ -319,7 +329,8 @@ public partial class MainWindow
 
     private void ApplyInspectorStageShare(bool beside, bool split)
     {
-        int share = _config.InspectorStagePercent(_downloadsDetailsAtBottom, !beside);
+        int share = beside && _downloadsDetailsAtBottom ? HorizontalStagePercent(InspectorMediaGrid.PreviewSelection)
+            : _config.InspectorStagePercent(_downloadsDetailsAtBottom, !beside);
         double percent = beside ? share : DockStageMetrics.StackedStageWeight(InspectorMediaContent.Bounds.Height, share);
         GridLength stage = split ? new GridLength(percent, GridUnitType.Star) : GridLength.Star;
         GridLength tiles = split ? new GridLength(100 - percent, GridUnitType.Star) : new GridLength(0);
@@ -359,7 +370,8 @@ public partial class MainWindow
     {
         bool bottom = _downloadsDetailsAtBottom;
         bool beside = _inspectorStageBeside;
-        int current = _config.InspectorStagePercent(bottom, !beside);
+        int current = bottom && beside ? HorizontalStagePercent(InspectorMediaGrid.PreviewSelection)
+            : _config.InspectorStagePercent(bottom, !beside);
         int? percent;
         if (beside)
         {

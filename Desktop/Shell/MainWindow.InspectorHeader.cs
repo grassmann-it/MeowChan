@@ -16,6 +16,35 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private bool _inspectorSingleLineHead;
+    private double _inspectorHeaderStageSpace;
+    private double InspectorHeadWidth => Math.Max(0, InspectorLayout.Bounds.Width - _inspectorHeaderStageSpace);
+    private bool InspectorHeadBesideStage => _inspectorHeaderStageSpace > 0;
+    private double InspectorListHeight => InspectorHeadBesideStage
+        ? InspectorLayout.RowDefinitions[3].ActualHeight : InspectorPreviewSlot.Bounds.Height;
+
+    // Span the existing preview slot so the player, its flyouts and its focus stay mounted.
+    // Only the list needs to start below the title and tabs. Both tabs use the same split.
+    private void FitInspectorHeadBesideStage(double stageWidth)
+    {
+        double space = stageWidth > 0 ? stageWidth + DetailsDockRules.Grip : 0;
+        if (space > 0 && InspectorLayout.Bounds.Width - space < ThreadPreviewRules.SplitPostsMinimum - 1) space = 0;
+        if (_inspectorHeaderStageSpace != space)
+        {
+            _inspectorHeaderStageSpace = space;
+            bool beside = InspectorHeadBesideStage;
+            Grid.SetRow(InspectorPreviewSlot, beside ? 0 : 3);
+            Grid.SetRowSpan(InspectorPreviewSlot, beside ? 4 : 1);
+            InspectorHeader.ZIndex = InspectorPreviewHeader.ZIndex = InspectorMediaSection.ZIndex = beside ? 1 : 0;
+            InspectorHeader.Margin = new Thickness(12, 4, 12 + space, 0);
+            InspectorMediaSection.Margin = new Thickness(12, 0, 12 + space, 0);
+            InspectorPreviewHeader.Margin = new Thickness(4, 0, 4 + space, 0);
+            ArrangeInspectorHeader();
+        }
+        double top = InspectorHeadBesideStage ? Math.Max(0, InspectorLayout.Bounds.Height - InspectorListHeight) : 0;
+        InspectorPostListHost.Margin = new Thickness(0, top, 0, 0);
+        InspectorMediaGrid.Margin = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space4 + top,
+            WorkspaceMetrics.Space8, WorkspaceMetrics.Space4);
+    }
     private DeferredLayoutUpdate? _inspectorHeaderLayoutUpdate;
     private Button? _inspectorHeaderInMedia;
     private string? PresentedInspectorTitle => InspectorThreadTitleLink.Text ?? InspectorTitle.Text;
@@ -96,6 +125,7 @@ public partial class MainWindow
 
         // The title menu carries the same command when the header needs the space for its origin links.
         _inspectorHeaderInMedia.IsVisible = width >= InspectorInfoNarrowWidth
+            && (!InspectorHeadBesideStage || width >= _config.DownloadsInfoLayout.HeaderWidth)
             && InspectorSelection.IsVisible && SingleSelectedThread() != null;
         _inspectorHeaderInMedia.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy;
         bool wide = width >= _config.DownloadsInfoLayout.HeaderLabelsWidth;
@@ -128,9 +158,10 @@ public partial class MainWindow
     private void ArrangeInspectorHeader()
     {
         if (InspectorMoreActions.Flyout?.IsOpen == true) return;
-        double width = InspectorLayout.Bounds.Width;
+        double width = InspectorHeadWidth;
         PresentDownloadsHeaderActions(width);
-        bool singleLine = _downloadsDetailsBar || (_downloadsDetailsAtBottom && width >= _config.DownloadsInfoLayout.HeaderWidth);
+        bool compactSplit = InspectorHeadBesideStage && width < _config.DownloadsInfoLayout.HeaderWidth;
+        bool singleLine = compactSplit || _downloadsDetailsBar || (_downloadsDetailsAtBottom && width >= _config.DownloadsInfoLayout.HeaderWidth);
         _inspectorSingleLineHead = singleLine;
         InspectorHeader.Height = singleLine ? 40 : double.NaN;
         // The 32 DIP buttons share the 48 DIP title axis inside the 40 DIP single-line header.
@@ -163,7 +194,10 @@ public partial class MainWindow
         double actionBudget = Math.Max(170, width - chrome - barSummary - 20 - DownloadsTitleLine.MinimumTitleWidth
             - favoriteWidth - 24);
         if (_downloadsDetailsAtBottom && width < 850) actionBudget = Math.Min(actionBudget, 310);
-        bool coreActionsOptional = !singleLine || _downloadsDetailsBar;
+        if (compactSplit)
+            actionBudget = Math.Max(WorkspaceMetrics.InputHeight, width - chrome - favoriteWidth
+                - DownloadsTitleLine.MinimumTitleWidth - 2 * WorkspaceMetrics.Space12 - WorkspaceMetrics.Space4);
+        bool coreActionsOptional = compactSplit || !singleLine || _downloadsDetailsBar;
         InspectorActionRow.PreferOptionalLabels = !coreActionsOptional;
         if (ActionLabelRow.GetOptional(InspectorReadPosts) != coreActionsOptional)
         {
@@ -181,7 +215,7 @@ public partial class MainWindow
         if (_downloadsDetailsBar && InspectorCondensedStatistics.IsVisible)
         {
             double progressWidth = MeasureInspectorHeaderText(InspectorCondensedStatistics.Text!, InspectorCondensedStatistics);
-            double room = width - InspectorHeader.Margin.Left - InspectorHeader.Margin.Right - buttonsWidth
+            double room = InspectorLayout.Bounds.Width - InspectorHeader.Margin.Left - InspectorHeader.Margin.Right - buttonsWidth
                 - progressWidth - InspectorBarStatistics.Margin.Left - InspectorTitleRow.Margin.Right - favoriteWidth;
             actionBudget = Math.Clamp(room, WorkspaceMetrics.InputHeight, actionBudget);
         }
@@ -198,8 +232,10 @@ public partial class MainWindow
     /// </summary>
     private void ArrangeInspectorTabs()
     {
-        double width = InspectorLayout.Bounds.Width;
-        bool statistics = _inspectorSingleLineHead && !_downloadsDetailsBar;
+        double width = InspectorHeadWidth;
+        bool statistics = _inspectorSingleLineHead && !_downloadsDetailsBar
+            && (!InspectorHeadBesideStage || width >= _config.DownloadsInfoLayout.HeaderWidth);
+        InspectorTabStatistics.IsVisible = statistics;
         int tabs = Math.Max(1, VisibleInspectorTabs().Length);
         GridLength segments = GridLength.Star;
         if (statistics)
@@ -208,7 +244,7 @@ public partial class MainWindow
                 + InspectorTabStatistics.Margin.Left + InspectorTabStatistics.Margin.Right : 0;
             double retryWidth = InspectorTabProblemActions.IsVisible ? InspectorTabProblemActions.Bounds.Width : 0;
             double settingsWidth = InspectorMediaSettings.Bounds.Width + InspectorMediaSettings.Margin.Left + InspectorMediaSettings.Margin.Right;
-            double room = width - InspectorPreviewHeader.Margin.Left - InspectorPreviewHeader.Margin.Right
+            double room = InspectorLayout.Bounds.Width - InspectorPreviewHeader.Margin.Left - InspectorPreviewHeader.Margin.Right
                 - statsWidth - retryWidth - settingsWidth;
             segments = new GridLength(Math.Min(Math.Min(tabs * InspectorTabSegmentWidth, Math.Max(80, width / 2)), Math.Max(0, room)));
         }
@@ -270,7 +306,7 @@ public partial class MainWindow
 
         SetInspectorTip(block, watcher ? _inspectorStatsDetails : string.Join(" · ", parts) + Environment.NewLine + _inspectorStatsDetails);
         double minimum = MeasureInspectorHeaderText(brief, block);
-        double budget = Math.Min(InspectorLayout.Bounds.Width - 420, _downloadsDetailsBar ? 100 : 320);
+        double budget = Math.Min(InspectorHeadWidth - 420, _downloadsDetailsBar ? 100 : 320);
         if (inTabRow) budget = Math.Min(budget, InspectorTabStatistics.Bounds.Width);
         double available = Math.Max(minimum, budget);
         bool minimumChanged = block.MinWidth != minimum;
