@@ -119,7 +119,7 @@ public partial class MainWindow
             _inspectorStatsDetails = string.Join(" · ", _inspectorStatsShort, Texts.T("downloads.watcher.findingsCount", hits),
                 Texts.T("downloads.watcher.count.Local", local), pending);
         }
-        if (selected.Next is { } next)
+        if (selected.Next is { } next && !HasWatcherRetry(selected, watcher))
         {
             _inspectorStatsParts = [.. _inspectorStatsParts, next];
             _inspectorStatsDetails += " · " + next;
@@ -154,9 +154,12 @@ public partial class MainWindow
         }
     }
 
-    private static ThreadStatusPresentation WatcherStatus(WatcherRow selected, BooruWatcherRowView row)
+    private static bool HasWatcherRetry(WatcherRow selected, BooruWatcherView watcher) =>
+        watcher.PauseUntilUtc == null && DownloadsWatcherProjection.RetryAt(watcher, selected.Owner.Services.Clock.GetUtcNow()).HasValue;
+
+    private ThreadStatusPresentation WatcherStatus(WatcherRow selected, BooruWatcherRowView row)
     {
-        bool retrying = DownloadsWatcherProjection.RetryAt(row.Watcher, selected.Owner.Services.Clock.GetUtcNow()).HasValue;
+        bool retrying = HasWatcherRetry(selected, row.Watcher);
         (ThreadStatusTone tone, string icon) = (selected.State, retrying) switch
         {
             (_, true) => (ThreadStatusTone.Warning, "clock"),
@@ -166,7 +169,9 @@ public partial class MainWindow
             (DownloadsWatcherFilter.Waiting, _) => (ThreadStatusTone.Active, "clock"),
             _ => (ThreadStatusTone.Quiet, ThreadStatusPresenter.Dot)
         };
-        string label = retrying ? selected.Next ?? selected.Status : selected.Status;
+        // The table owns the deadline. Keep it in the header when the table or its time column is hidden.
+        bool showRetry = retrying && (_downloadsDetailsFit.ListHidden || _workspaceInspectorOverlayStyle || !WatcherColumnVisible(WatcherColumn.Next));
+        string label = showRetry ? selected.Next ?? selected.Status : selected.Status;
         return new(ThreadStatusKind.Watcher, tone, icon, label, selected.Source + " · " + row.Watcher.Query,
             Tip: selected.Next ?? selected.Status);
     }
@@ -221,7 +226,7 @@ public partial class MainWindow
             var label = new TextBlock
             {
                 Text = Texts.T(factKeys[i]), Tag = factKeys[i], Classes = { "localized", "workspace-meta", "inspector-info-label" },
-                TextWrapping = TextWrapping.Wrap
+                TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
             };
             var value = new SelectableTextBlock
             {
@@ -414,8 +419,8 @@ public partial class MainWindow
 
     private string? WatcherNextTime(WatcherRow selected, BooruWatcherView watcher)
     {
-        if (watcher.PauseUntilUtc != null || DownloadsWatcherProjection.RetryAt(watcher, selected.Owner.Services.Clock.GetUtcNow()) != null)
-            return selected.Next;
+        if (HasWatcherRetry(selected, watcher)) return null;
+        if (watcher.PauseUntilUtc != null) return selected.Next;
         if (_session.Projection.IsPaused || selected.State == DownloadsWatcherFilter.Paused) return Texts.T("detail.infoPaused");
         return selected.State is DownloadsWatcherFilter.Waiting or DownloadsWatcherFilter.Checking
             && watcher.NextCheckAt is { } next ? BooruText.Time(next) : null;

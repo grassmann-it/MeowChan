@@ -1432,9 +1432,9 @@
                                                 <TextBlock x:Name="DownloadsWatcherCheckNotice" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
                                             </StackPanel>
                                             <Grid x:Name="DownloadsWatcherNextCheck" Classes="inspector-info-fact" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" IsVisible="False">
-                                                <TextBlock x:Name="DownloadsWatcherNextCheckLabel" Classes="localized workspace-meta inspector-info-label"
+                                                <TextBlock x:Name="DownloadsWatcherNextCheckLabel" VerticalAlignment="Center" Classes="localized workspace-meta inspector-info-label"
                                                            Tag="detail.infoNextCheck" TextWrapping="Wrap" />
-                                                <TextBlock x:Name="DownloadsWatcherMetric4" Classes="inspector-info-value media-fact-value tnum"
+                                                <TextBlock x:Name="DownloadsWatcherMetric4" VerticalAlignment="Center" Classes="inspector-info-value media-fact-value tnum"
                                                            TextWrapping="Wrap" AutomationProperties.LabeledBy="{Binding ElementName=DownloadsWatcherNextCheckLabel}" />
                                             </Grid>
                                         </StackPanel>
