@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -29,7 +30,10 @@ public sealed class DockedMediaFlyoutTests
     public void MediaAndArchiveSaveThroughTheSamePopupOnAllDocks(bool left, bool bottom, int width, MediaSidebarPlacement placement) =>
         RateAndTagWindowFixture.RunMediaPage(async (window, page, session) =>
         {
-            window.PlatformImpl!.Resize(new Size(width, 900), WindowResizeReason.User);
+            // Exercise the flyout fallback even on a wide side dock. The compact
+            // drawer may use 45% of the stage height for inline editing.
+            session.Config.TagDock = session.Config.TagDock with { InlineHeight = MediaTagDockPreferences.InlineHeightMaximum };
+            window.PlatformImpl!.Resize(new Size(width, bottom ? 900 : 560), WindowResizeReason.User);
             ContextGestures.Settle(window);
             page.ConfigurePanelInfo(ReaderMediaPreferences.Default with
             {
@@ -75,6 +79,8 @@ public sealed class DockedMediaFlyoutTests
                     && panel.IsBottomDock == bottom && panel.Load.ShownKey == panel.DescribedMediumKey;
             }, $"the verified {placement} Archive dock at {width} DIP with the picture arranged");
 
+            await archive.MediaSidebarTask;
+            ContextGestures.Settle(window);
             ReaderMediaSidebar archivePanel = archive.MediaSidebar!;
             Assert.Equal(bottom, archivePanel.IsBottomDock);
             if (!bottom)
@@ -117,10 +123,7 @@ public sealed class DockedMediaFlyoutTests
             {
                 ContextGestures.Click(anchor);
                 ContextMenu context = Assert.IsType<ContextMenu>(anchor.ContextMenu);
-                MenuItem view = Assert.Single(context.Items.OfType<MenuItem>(), item => Equals(item.Tag, "view.name"));
-                view.IsSubMenuOpen = true;
-                ContextGestures.Settle(window);
-                MenuItem locations = Assert.Single(view.Items.OfType<MenuItem>(),
+                MenuItem locations = Assert.Single(context.Items.OfType<MenuItem>(),
                     item => Equals(item.Tag, "media.stage.overflow.Occurrences"));
                 ContextGestures.ClickMenuItem(locations, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(locations)));
                 FlyoutPresenter presenter = Assert.IsAssignableFrom<FlyoutPresenter>(PopupContentAssertions.Opened<FlyoutPresenter>(window, anchor));
@@ -141,6 +144,8 @@ public sealed class DockedMediaFlyoutTests
         sidebar.RevealBars();
         await BooruTestSupport.WaitAsync(() => sidebar.InfoToggle.IsAttachedToVisualTree()
             && sidebar.InfoToggle.IsEffectivelyVisible && sidebar.InfoToggle.Bounds.Width > 0, "the mounted details button");
+        await sidebar.MetadataTask;
+        ContextGestures.Settle(TopLevel.GetTopLevel(sidebar)!);
         var frame = sidebar.Frame.Bounds;
         Assert.True(frame.Height > 0);
         ContextGestures.Click(sidebar.InfoToggle);
@@ -231,11 +236,14 @@ public sealed class DockedMediaFlyoutTests
         }
         surface.Suggestions = new DelegateQuickTagSuggestions(request =>
             [new(request.Snapshot.Find(tag)!.Name, tag, 9, QuickTagReason.Recent, 4)]);
-        await BooruTestSupport.WaitAsync(() => surface.SuggestionButtons.Count == 1, "the published mouse tag suggestion");
+        await BooruTestSupport.WaitAsync(() => surface.SuggestionButtons is [{ } button]
+            && button.IsAttachedToVisualTree() && button.IsEffectivelyVisible && button.Bounds.Width > 0,
+            "the mounted mouse tag suggestion");
         Button suggestion = Assert.Single(surface.SuggestionButtons);
-        suggestion.BringIntoView();
         AssertSuggestionMounted();
         TopLevel suggestionRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(suggestion));
+        ContextGestures.Settle(suggestionRoot);
+        suggestion.BringIntoView();
         ContextGestures.Settle(suggestionRoot);
         ContextGestures.CommitRender(suggestionRoot);
         AssertSuggestionMounted();
@@ -245,6 +253,9 @@ public sealed class DockedMediaFlyoutTests
         ContextGestures.Click(suggestion);
         await BooruTestSupport.WaitAsync(() => HasTag(mouseTag), "the mouse tag to be stored");
         popup.Close();
+        // Closing completes Result before the host refreshes the dock and restores focus.
+        await popup.Result;
+        await Dispatcher.UIThread.InvokeAsync(() => ContextGestures.Settle(mouseRoot), DispatcherPriority.ApplicationIdle);
         await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current == null && focus.Focus(), "focus in the media dock");
 
         TopLevel top = TopLevel.GetTopLevel(focus)!;
@@ -261,6 +272,9 @@ public sealed class DockedMediaFlyoutTests
         root.KeyRelease(Key.D5, RawInputModifiers.Shift, PhysicalKey.Digit5, "%");
         BooruComponentDispatcher.RecordPhase($"waiting for the keyboard rating of {prefix} asset {key}");
         await BooruTestSupport.WaitAsync(() => session.GetMediaRating(key) == 5, $"the keyboard rating to be stored for {key}");
+        await keyboard.DecisionWrite;
+        Assert.True(keyboard.IsOpen && ReferenceEquals(keyboard, QuickTagPopover.Current),
+            $"{prefix} lost its editor after rating, reason={keyboard.Reason}, attached={keyboard.Anchor.IsAttachedToVisualTree()}");
         QuickTagSurface input = Assert.IsType<QuickTagSurface>(keyboard.Surface);
         input.FocusField();
         Assert.True(input.Input.IsKeyboardFocusWithin);
@@ -289,6 +303,9 @@ public sealed class DockedMediaFlyoutTests
                 Surface: { AwaitingFirstTarget: false, Input.IsEffectivelyEnabled: true } } popup && popup.Frame.GetVisualDescendants().OfType<MediaColorLabelEditor>().Any(),
                 "the rating, label and tag popup");
             var open = QuickTagPopover.Current!;
+            await open.MetadataTask;
+            Assert.True(open.IsOpen);
+            ContextGestures.Settle(TopLevel.GetTopLevel(open.Frame)!);
             var picker = Assert.Single(open.Frame.GetVisualDescendants().OfType<MediaColorLabelEditor>());
             var dot = Assert.IsType<Avalonia.Controls.Shapes.Ellipse>(picker.Content);
             Assert.Equal(new Size(11, 11), new Size(dot.Width, dot.Height));

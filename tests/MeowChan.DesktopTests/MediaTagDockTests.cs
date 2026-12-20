@@ -198,7 +198,11 @@ public sealed class MediaTagDockTests
 
                 for (int cycle = 0; cycle < 2; cycle++)
                 {
+                    Assert.True(sidebar.CanExposeStageSections);
                     _ = sidebar.EditTagsFromShortcutAsync();
+                    ContextGestures.Settle(window);
+                    Assert.Equal(0, fallbackPopups);
+                    Assert.True(tags.Expanded, $"cycle {cycle}: {tags.Bounds}, {stage.Bounds}");
                     BooruComponentDispatcher.WaitUntil(() =>
                         tags.GetVisualDescendants().OfType<QuickTagSurface>().Any(editor => editor.IsEffectivelyVisible),
                         "the inline tag editor in the Tags drawer");
