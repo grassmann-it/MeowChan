@@ -922,9 +922,9 @@ public sealed class PhotoHashSessionTests
         ResourceId thread = new("4chan", "an", "5176115");
         string directory = ArchiveCleanupFixtures.DirectoryFor(downloads, thread);
 
-        byte[] henry = GradientJpeg(128, 128);
-        byte[] henrySmall = GradientJpeg(64, 64);
-        byte[] siblingToTrash = GradientJpeg(96, 96);
+        byte[] henry = PatternJpeg(128, 128);
+        byte[] henrySmall = PatternJpeg(64, 64);
+        byte[] siblingToTrash = PatternJpeg(96, 96);
         await ArchiveCleanupFixtures.AssetsAsync(directory,
             new ArchiveCleanupFixtures.Asset("1796943740279614", "original", "Henry.jpg", "1796943740279614.jpg", henry),
             new ArchiveCleanupFixtures.Asset("1796943740279615", "original", "henry-small.jpg", "1796943740279615.jpg", henrySmall),
@@ -935,11 +935,17 @@ public sealed class PhotoHashSessionTests
             CapturedPost[] posts =
             [
                 new("5180506", 1, PostFieldPresence.All, Html: "Henry turned 13 today!",
-                    Attachments: [new(0, "1796943740279614", Url: "https://offline.invalid/Henry.jpg", OriginalFileName: "Henry.jpg")]),
+                    Attachments: [new(0, "1796943740279614", Url: "https://offline.invalid/Henry.jpg", OriginalFileName: "Henry.jpg",
+                        PlannedPath: Path.Combine(directory, "Henry.jpg"), ExpectedSize: henry.Length,
+                        ExpectedMd5: Convert.ToBase64String(System.Security.Cryptography.MD5.HashData(henry)))]),
                 new("5180507", 2, PostFieldPresence.All, Html: "Smaller copy",
-                    Attachments: [new(0, "1796943740279615", Url: "https://offline.invalid/henry-small.jpg", OriginalFileName: "henry-small.jpg")]),
+                    Attachments: [new(0, "1796943740279615", Url: "https://offline.invalid/henry-small.jpg", OriginalFileName: "henry-small.jpg",
+                        PlannedPath: Path.Combine(directory, "henry-small.jpg"), ExpectedSize: henrySmall.Length,
+                        ExpectedMd5: Convert.ToBase64String(System.Security.Cryptography.MD5.HashData(henrySmall)))]),
                 new("5180508", 3, PostFieldPresence.All, Html: "Removed copy",
-                    Attachments: [new(0, "1796943740279616", Url: "https://offline.invalid/trashed.jpg", OriginalFileName: "trashed.jpg")])
+                    Attachments: [new(0, "1796943740279616", Url: "https://offline.invalid/trashed.jpg", OriginalFileName: "trashed.jpg",
+                        PlannedPath: Path.Combine(directory, "trashed.jpg"), ExpectedSize: siblingToTrash.Length,
+                        ExpectedMd5: Convert.ToBase64String(System.Security.Cryptography.MD5.HashData(siblingToTrash)))])
             ];
             await catalog.CapturePreservingRevisionsAsync(new(thread, "https://offline.invalid/5176115",
                 "/kot/ - Cat General", MeowChan.Interfaces.ThreadSourceState.Archived, DateTimeOffset.UtcNow, directory, posts));
@@ -996,13 +1002,13 @@ public sealed class PhotoHashSessionTests
         Assert.Equal(DesktopSessionState.Ready, host.State);
         host.ManualImportFreeSpaceForTests = _ => null;
 
-        await File.WriteAllBytesAsync(Path.Combine(source.Path, "01-valid-a.jpg"), GradientJpeg(128, 128), deadline.Token);
-        await File.WriteAllBytesAsync(Path.Combine(source.Path, "02-valid-b.jpg"), GradientJpeg(64, 64), deadline.Token);
+        await File.WriteAllBytesAsync(Path.Combine(source.Path, "01-valid-a.jpg"), PatternJpeg(128, 128), deadline.Token);
+        await File.WriteAllBytesAsync(Path.Combine(source.Path, "02-valid-b.jpg"), PatternJpeg(64, 64), deadline.Token);
         await File.WriteAllBytesAsync(Path.Combine(source.Path, "03-animated.gif"),
             Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"), deadline.Token);
         await File.WriteAllBytesAsync(Path.Combine(source.Path, "04-oversized.png"), SolidPng(1100, 1100), deadline.Token);
-        await File.WriteAllBytesAsync(Path.Combine(source.Path, "05-corrupt.jpg"), GradientJpeg(96, 96), deadline.Token);
-        await File.WriteAllBytesAsync(Path.Combine(source.Path, "06-missing.jpg"), GradientJpeg(80, 80), deadline.Token);
+        await File.WriteAllBytesAsync(Path.Combine(source.Path, "05-corrupt.jpg"), PatternJpeg(96, 96), deadline.Token);
+        await File.WriteAllBytesAsync(Path.Combine(source.Path, "06-missing.jpg"), PatternJpeg(80, 80), deadline.Token);
 
         ManualImportPlan plan = await host.PlanManualImportAsync(new ManualImportRequest([source.Path]),
             _ => Task.FromResult(ManualImportKnownMedia.Empty), null, deadline.Token);
@@ -1061,11 +1067,11 @@ public sealed class PhotoHashSessionTests
         Assert.Equal(DesktopSessionState.Ready, host.State);
         host.ManualImportFreeSpaceForTests = _ => null;
 
-        await File.WriteAllBytesAsync(Path.Combine(source.Path, "01-small-a.jpg"), GradientJpeg(128, 128), deadline.Token);
-        await File.WriteAllBytesAsync(Path.Combine(source.Path, "02-small-b.jpg"), GradientJpeg(64, 64), deadline.Token);
+        await File.WriteAllBytesAsync(Path.Combine(source.Path, "01-small-a.jpg"), PatternJpeg(128, 128), deadline.Token);
+        await File.WriteAllBytesAsync(Path.Combine(source.Path, "02-small-b.jpg"), PatternJpeg(64, 64), deadline.Token);
         // Exceeds PhotoHashFileMiB = 1 (1_048_576 bytes).
         byte[] oversized = new byte[1_200_000];
-        GradientJpeg(64, 64).CopyTo(oversized, 0);
+        PatternJpeg(64, 64).CopyTo(oversized, 0);
         await File.WriteAllBytesAsync(Path.Combine(source.Path, "03-over-file-limit.jpg"), oversized, deadline.Token);
 
         ManualImportPlan plan = await host.PlanManualImportAsync(new ManualImportRequest([source.Path]),
@@ -1128,17 +1134,18 @@ public sealed class PhotoHashSessionTests
         Assert.Equal(2, projection.CountSkippedPhotos(originRow.Row, deadline.Token));
     }
 
-    private static byte[] GradientJpeg(int width, int height)
+    private static byte[] PatternJpeg(int width, int height)
     {
         using SKBitmap bitmap = new(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        // Keep the same spatial detail at each resolution. A linear ramp leaves
+        // most frequency coefficients dependent on JPEG rounding noise.
+        Random random = new(42);
+        SKColor[] cells = Enumerable.Range(0, 64)
+            .Select(_ => new SKColor((byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256)))
+            .ToArray();
         for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
-            {
-                byte r = (byte)(x * 255 / Math.Max(1, width - 1));
-                byte g = (byte)(y * 255 / Math.Max(1, height - 1));
-                byte b = (byte)(((x + y) * 127) / Math.Max(1, width + height - 2));
-                bitmap.SetPixel(x, y, new SKColor(r, g, b));
-            }
+                bitmap.SetPixel(x, y, cells[(y * 8 / height) * 8 + x * 8 / width]);
         using SKData encoded = bitmap.Encode(SKEncodedImageFormat.Jpeg, 92);
         return encoded.ToArray();
     }
