@@ -903,8 +903,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     private static Point MediaPointer(MainWindow window, Control target)
     {
         ContextGestures.Settle(window);
-        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-        Dispatcher.UIThread.RunJobs();
+        target.BringIntoView();
+        ContextGestures.Settle(window);
+        ContextGestures.CommitRender(window);
         Rect visible = PopupContentAssertions.VisibleBounds(target, window);
         Assert.True(visible.Width > 0 && visible.Height > 0, $"Media target has no visible hit area: {target.Bounds}.");
         return FindMediaPointer(window, target, visible)

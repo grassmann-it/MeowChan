@@ -1875,6 +1875,7 @@ public sealed class LegacyTrashWindowTests
                 expander.IsExpanded = true;
                 ContextGestures.Settle(dialog);
                 SelectableTextBlock originalPath = Find<SelectableTextBlock>(expander, "LegacyTrashOriginalPath");
+                ContextGestures.Settle(dialog);
                 originalPath.BringIntoView();
                 ContextGestures.Settle(dialog);
                 Assert.True(InDialog(scroll).Contains(InDialog(originalPath)),

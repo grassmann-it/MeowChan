@@ -342,8 +342,7 @@ public sealed class ToolbarVisualIconAuditTests
             {
                 Assert.True(more.IsEffectivelyVisible);
                 ContextGestures.Settle(window);
-                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                ContextGestures.Settle(window);
+                ContextGestures.CommitRender(window);
                 Rect hitArea = PopupContentAssertions.VisibleBounds(more, window);
                 Assert.True(hitArea.Width > 0 && hitArea.Height > 0);
                 Visual hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(hitArea.Center));

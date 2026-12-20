@@ -89,6 +89,8 @@ public sealed class SavedMediaGalleryFocusTests
                 release.SetResult(true);
                 BooruComponentDispatcher.Wait(Task.WhenAll(held));
                 BooruComponentDispatcher.Wait(page.MediaSidebarTask);
+                BooruComponentDispatcher.Wait(page.MediaSidebarStripTask);
+                BooruComponentDispatcher.Wait(page.ReleaseInlineVideosForShutdown());
             }
         }
     }
