@@ -407,6 +407,7 @@ public sealed class DownloadsDetailsDockTests
 
     [Theory]
     [InlineData(800, 600, DetailsDockSize.Compact)]
+    [InlineData(960, 700, DetailsDockSize.Half)]
     [InlineData(1000, 730, DetailsDockSize.Half)]
     [InlineData(1120, 800, DetailsDockSize.Half)]
     public void BottomDockKeepsFourListRowsAndPutsCoreActionsInTheTitleRow(int width, int height, DetailsDockSize size) =>
@@ -468,7 +469,17 @@ public sealed class DownloadsDetailsDockTests
                     Assert.IsAssignableFrom<IconLabel>(button.Content).ShowLabel);
             });
             Assert.True(inMedia.Bounds.Right <= read.Bounds.Left + 0.5);
-            Assert.True(read.Bounds.Right <= fixture.Find<Button>("DownloadsDockLayoutButton").Bounds.Left + 0.5);
+            Assert.False(fixture.Find<Button>("DownloadsDockLayoutButton").IsEffectivelyVisible);
+            Assert.True(read.Bounds.Right <= fixture.Find<Button>("InspectorCloseButton").Bounds.Left + 0.5);
+            if (width == 960)
+            {
+                Assert.True(content.Bounds.Height >= Config.InspectorStageMinimumPaneHeight);
+                MenuFlyout overflow = fixture.OpenInspectorMenu();
+                MenuItem layout = Assert.Single(overflow.Items.OfType<MenuItem>(), item => item.Name == "DownloadsDockSubmenu");
+                Assert.Contains(layout.Items.OfType<MenuItem>(), item => Equals(item.Tag, MediaLayoutMenu.PanelSideRightId));
+                Assert.Contains(layout.Items.OfType<MenuItem>(), item => Equals(item.Tag, MediaLayoutMenu.LockId));
+                overflow.Hide();
+            }
             var status = fixture.Find<ThreadStatus>("InspectorThreadStatus");
             Assert.True(status.MenuButton.IsEffectivelyVisible && status.MenuButton.Bounds.Height >= 28);
             Assert.Equal(CenterY(fixture.Find<InlineLinkRow>("InspectorOriginLinks"), dock), CenterY(status.MenuButton, dock), 0);

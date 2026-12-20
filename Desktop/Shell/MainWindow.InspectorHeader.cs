@@ -107,6 +107,9 @@ public partial class MainWindow
             InspectorReadPosts.Width = wide
                 ? Math.Ceiling(read.WidthForLabel(true)) + 2 * WorkspaceMetrics.Space8 : DockStageMetrics.CompactControl;
         }
+        bool transferLayoutFocus = DownloadsDockLayoutButton.IsFocused && UseDownloadsDockSubmenu;
+        DownloadsDockLayoutButton.IsVisible = !UseDownloadsDockSubmenu;
+        if (transferLayoutFocus) InspectorMoreActions.Focus();
         string layoutLabel = Texts.T("media.layout.name");
         AutomationProperties.SetName(DownloadsDockLayoutButton, layoutLabel);
         ToolTip.SetTip(DownloadsDockLayoutButton, layoutLabel);

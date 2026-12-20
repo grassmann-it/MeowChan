@@ -277,6 +277,7 @@ public partial class MainWindow
         RefreshInspectorSecondaryMenu(single, singleThread, threads.Length > 0);
         RefreshInspectorRemoval(count, boardCount > 1);
         InspectorMoreActions.IsVisible = single || threads.Length > 0;
+        if (DownloadsDockLayoutButton.IsVisible == UseDownloadsDockSubmenu) QueueInspectorHeaderLayout();
         if (InspectorMoreActions.IsVisible)
         {
             string name = Texts.T("detail.moreActions") + " · " + PresentedInspectorTitle;
@@ -364,6 +365,7 @@ public partial class MainWindow
     private void OnInspectorMoreActionsOpening(object? sender, EventArgs e)
     {
         if (sender is not MenuFlyout flyout) return;
+        PresentDownloadsDockSubmenu(flyout);
         _inspectorMenuSelection = CaptureInspectorMenuSelection();
         DownloadMenuTarget? target = _inspectorMenuSelection?.Target;
         ThreadRow[] threads = target is { Boards: false } ? SelectedThreads() : [];

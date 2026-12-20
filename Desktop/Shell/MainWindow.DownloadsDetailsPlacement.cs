@@ -175,7 +175,7 @@ public partial class MainWindow
         if (fitChanged || barChanged) LocalizeDownloadsDetailsDock();
         if (focusContent) DownloadsDetailsCollapse.Focus();
         if (focusList) DownloadsDetailsFull.Focus();
-        if (returnGripFocus && visible) DownloadsDockLayoutButton.Focus();
+        if (returnGripFocus && visible) (UseDownloadsDockSubmenu ? InspectorMoreActions : DownloadsDockLayoutButton).Focus();
     }
 
     private void QueueKeepDownloadsSelectionVisible()
