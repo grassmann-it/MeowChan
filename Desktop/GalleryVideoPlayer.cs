@@ -486,7 +486,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         int SurfaceFrames = 0, bool SurfaceNonUniform = false, bool LoopEnabled = false, int LoopRestarts = 0,
         bool Muted = false, int Volume = 0, long Length = 0, bool Seekable = false,
         int AudioTracks = -1, bool AudioAvailable = false, int DecodedAudio = 0, int PlayedAudioBuffers = -1,
-        long AudioTicks = 0, long AudioProbeRequests = 0, long AudioProbes = 0, long AudioProbePresentations = 0, bool AudioSettled = false, string? DecoderOption = null, string? DecoderFallback = null);
+        long AudioTicks = 0, long AudioProbeRequests = 0, long AudioProbes = 0, long AudioProbePresentations = 0, bool AudioSettled = false, string? DecoderOption = null, string? DecoderFallback = null,
+        bool? SurfaceHasNonBlackFrame = null);
 
     // Managed-only evidence remains readable even when a native getter/Stop holds _operations.
     internal sealed record PlaybackLifecycleEvidence(long Generation, long? PlaybackGeneration,
@@ -519,7 +520,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                     VideoAudioAvailability.IsAvailable(audioTracks, volume, stats.PlayedAudioBuffers), stats.DecodedAudio, stats.PlayedAudioBuffers,
                     probes.Ticks, probes.Requests, probes.Probes, probes.Presentations, probes.Settled,
                     playback.Automatic ? VideoDecodingSession.AutomaticOption : VideoDecodingSession.SoftwareOption,
-                    playback.Fallback?.ToString());
+                    playback.Fallback?.ToString(), playback.Surface?.HasNonBlackFrame);
             }, state => new PlaybackEvidence(state, 0, 0, 0, state == "CleanupFailed" && _playback != null,
                 HasVideoEngine, IsDisposed, _releasedStreams, _cleanupFailures,
                 LoopEnabled: _intent.LoopEnabled, LoopRestarts: _loopRestarts), cancellationToken);
@@ -930,11 +931,12 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         Playback? startingPlayback = null;
         bool automatic = false;
         uint codec = 0;
-        Media OpenMedia(LibVLC engine, bool isoBaseMedia)
+        Media OpenMedia(LibVLC engine, bool isoBaseMedia, string? probeDescriptor = null)
         {
-            PerformanceDiagnostics.Record("video.native.open", nativeFile == null ? "stream" : "file", request,
+            string? path = probeDescriptor ?? nativeFile?.Path;
+            PerformanceDiagnostics.Record("video.native.open", path == null ? "stream" : "file", request,
                 asset: entry.Asset.AssetId, revision: generation, value: entry.Asset.Length);
-            Media opened = nativeFile == null ? new Media(engine, input!) : new Media(engine, nativeFile.Path, FromType.FromPath);
+            Media opened = path == null ? new Media(engine, input!) : new Media(engine, path, FromType.FromPath);
             try
             {
                 AddInitialRotation(opened);
@@ -953,7 +955,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             using (PerformanceDiagnostics.Measure("video.verify", request, asset: entry.Asset.AssetId, revision: generation))
                 stream = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false);
 #pragma warning disable CA2000 // The finally block releases this stream or transfers it to Playback; failed native release retains it.
-            if (stream is FileStream verifiedFile) stream = new GalleryDiskReadStream(verifiedFile, lane: MediaReadLane.NativeInput);
+            FileStream? verifiedFile = stream as FileStream;
+            if (verifiedFile != null) stream = new GalleryDiskReadStream(verifiedFile, lane: MediaReadLane.NativeInput);
 #pragma warning restore CA2000
             _lifetime.Cleanup.Owns("native operation, verified stream, engine");
             token.ThrowIfCancellationRequested();
@@ -976,10 +979,16 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                 if (automatic && VideoDecoding.HasCodecFailures)
                 {
                     // Local verified input only. Let the bounded parse finish before reuse or release.
-                    using Media probe = OpenMedia(GetVideoEngine(automatic: false, request, generation), isoBaseMedia);
+                    LibVLC probeEngine = GetVideoEngine(automatic: false, request, generation);
+                    // VLC 3 skips preparsing callback inputs on Linux. A procfs descriptor
+                    // opens the verified inode with an independent offset. The owning stream
+                    // remains alive until the probe has been disposed, even on cancellation.
+                    string? descriptor = OperatingSystem.IsLinux() && verifiedFile != null
+                        ? $"/proc/self/fd/{verifiedFile.SafeFileHandle.DangerousGetHandle()}" : null;
+                    using Media probe = OpenMedia(probeEngine, isoBaseMedia, descriptor);
                     try
                     {
-                        await probe.Parse(nativeFile == null ? MediaParseOptions.ParseNetwork : MediaParseOptions.ParseLocal,
+                        await probe.Parse(descriptor == null && nativeFile == null ? MediaParseOptions.ParseNetwork : MediaParseOptions.ParseLocal,
                             timeout: 1500, cancellationToken: CancellationToken.None).ConfigureAwait(false);
                         codec = VideoCodec(probe);
                     }

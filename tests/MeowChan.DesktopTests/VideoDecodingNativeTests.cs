@@ -23,7 +23,7 @@ public sealed class NativeVideoDecodingFactAttribute : FactAttribute
 [Collection("Localization")]
 public sealed class VideoDecodingNativeTests(ITestOutputHelper output)
 {
-    [NativeVideoDecodingFact(Skip = "1.2.1: the black intro fixture fails the exact RGB-uniformity probe after native color conversion.")]
+    [NativeVideoDecodingFact]
     public async Task PlaybackRestartsInSoftwareAndKeepsTheFailureScoped()
     {
         string fixtures = Environment.GetEnvironmentVariable("MEOWCHAN_VIDEO_DECODING_FIXTURES")!;
@@ -88,14 +88,14 @@ public sealed class VideoDecodingNativeTests(ITestOutputHelper output)
             await player.ShowAsync(dark, token);
             var first = await WaitAsync(player, sample => sample.Time >= 200 && sample.SurfaceFrames > 0, token);
             Assert.Equal(VideoDecodingSession.AutomaticOption, first.DecoderOption);
-            Assert.False(first.SurfaceNonUniform);
+            Assert.False(first.SurfaceHasNonBlackFrame);
             long generation = player.InspectPlaybackLifecycle().Generation;
             var recovered = await WaitAsync(player, sample => sample.DecoderFallback == "BlackFrames", token);
             Assert.Equal(VideoDecodingSession.SoftwareOption, recovered.DecoderOption);
             Assert.Equal(first.ReleasedStreams + 1, recovered.ReleasedStreams);
             Assert.Equal(generation, player.InspectPlaybackLifecycle().Generation);
             Assert.False(File.Exists(marker));
-            var color = await WaitAsync(player, sample => sample.SurfaceNonUniform && sample.Time > 3000, token);
+            var color = await WaitAsync(player, sample => sample.SurfaceNonUniform && sample.SurfaceHasNonBlackFrame == true && sample.Time > 3000, token);
             Assert.Equal("BlackFrames", color.DecoderFallback);
             Assert.False(session.HasCodecFailures); // A real black opening also appears on the CPU.
             output.WriteLine($"Black intro retried in software in generation {generation} and displayed the color portion.");
