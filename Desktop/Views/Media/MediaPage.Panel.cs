@@ -1632,6 +1632,12 @@ public sealed partial class MediaPage
     private void OnPanelPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         _panelPointerContext.Released(e.InitialPressMouseButton);
+        // The stale poster receives the click itself. Its release cannot activate the new
+        // medium, so the slot's play button never gets a chance to return focus.
+        if (!e.Handled && e.InitialPressMouseButton == MouseButton.Left && e.KeyModifiers == KeyModifiers.None
+            && _panel is { IsShowingStalePicture: true } pending && ReferenceEquals(e.Source, pending.Picture)
+            && _panelVideo?.IsOffered == true)
+            FocusGridAfterPointerPlay();
         if (!MiddleClickTracker.IsRelease(e)) return;
         MediaLibraryTileRow? row = !e.Handled && _panelShown && !_panelObscured && _panel is { } panel
             && panel.IsCurrentMediaSurface(MiddleClickTracker.HitAt(e, panel), e.GetPosition(panel), _panelVideo) ? _panelRow : null;

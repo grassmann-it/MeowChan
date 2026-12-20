@@ -1239,7 +1239,7 @@ public sealed class SidebarContextGestureTests
     [Fact]
     public void RejectedPlayClickReturnsFocusToTheReaderPosts() => RejectedPlayClickReturnsFocusToTheWorkingList(reader: true);
 
-    [Fact(Skip = "1.2.1: the media page does not return focus to the grid when play is rejected during a poster transition.")]
+    [Fact]
     public void RejectedPlayClickReturnsFocusToTheMediaGrid() => RejectedPlayClickReturnsFocusToTheWorkingList(reader: false);
 
     private static void RejectedPlayClickReturnsFocusToTheWorkingList(bool reader) => Run(async (window, files) =>
@@ -1248,7 +1248,8 @@ public sealed class SidebarContextGestureTests
         MediaPage? media = window.MediaPageForTests;
         await (reader ? window.ArchivePage.MediaSidebarTask : media!.PanelTask);
         ContextGestures.Settle(window);
-        ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(reader ? window.ArchivePage.SidebarInlineVideo : media!.PanelVideo);
+        ReaderInlineVideoSlot slot = reader ? Assert.IsType<ReaderInlineVideoSlot>(window.ArchivePage.SidebarInlineVideo)
+            : media!.EnsurePanelVideo(sidebar);
         ReaderInlineVideoController controller = reader ? window.ArchivePage.InlineVideo : media!.PanelVideoController;
         await controller.ConfigureAsync(controller.Options with { Enabled = true, SidebarAutoplay = false });
         Control work = reader ? SidePanelDesignTests.ById<ListBox>(window.ArchivePage, "ArchivePosts") : media!.Grid;
@@ -1265,6 +1266,7 @@ public sealed class SidebarContextGestureTests
             else FocusMediaTile(window, media!);
             slot.Offer(controller, "pending-video", _ => { starts++; return Task.FromResult<GalleryEntry?>(null); },
                 "b.mp4", posterKey: reader ? null : MediaPage.PanelVideoKey(media!.PanelRow!.Entry));
+            Assert.True(slot.IsOffered);
             Assert.True(sidebar.IsShowingStalePicture);
             ContextGestures.Settle(window);
             Image picture = Picture(sidebar);
