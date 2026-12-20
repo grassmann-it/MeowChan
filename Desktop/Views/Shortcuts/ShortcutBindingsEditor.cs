@@ -574,6 +574,13 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private void RefreshNotes()
     {
         List<string> notes = (_context.NoteKeys ?? Array.Empty<string>()).Select(ReaderShortcutHelp.Note).ToList();
+        if (_context.Area is null or ShortcutGroups.Gallery)
+        {
+            var bindings = _session.Snapshot();
+            if (!_session.Draft.HasOverride("window.fullscreen")
+                && bindings.For("window.fullscreen", "gallery").Any(GalleryShortcutScheme.IsFullscreenKey))
+                notes.Add(Texts.T("viewer.help.fullscreen", GalleryShortcutScheme.FullscreenKey.Display(bindings.Platform)));
+        }
         if (_context.Area is null or "booru")
         {
             ShortcutPlatform platform = _session.Snapshot().Platform;
@@ -811,7 +818,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         title.Classes.Add("section-title");
         _detail.Children.Add(title);
         var context = LocalizedText(() => Texts.T("shortcuts.window.selected",
-            string.Join(", ", ShortcutGroups.Areas(command).Select(ShortcutGroups.Label))), _detailTexts);
+            string.Join(", ", _model.Rows.Single(row => row.CommandId == command.Id).Areas.Select(ShortcutGroups.Label))), _detailTexts);
         context.Classes.Add("workspace-meta");
         _detail.Children.Add(context);
         var gestures = _session.Requested(_selected);
@@ -1225,15 +1232,21 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private string BuildPlainText()
     {
         ShortcutHelpContext context = _context;
+        EffectiveShortcutBindings bindings = _session.Snapshot();
+        string? Keys(string id) => context.Area == ShortcutGroups.Gallery
+            ? CommandCatalog.ShortcutTooltipDisplay(id, bindings.Platform == ShortcutPlatform.MacOS, "gallery", bindings)
+            : CommandCatalog.ShortcutDisplay(id);
         string[] ids = context.Preferred.Distinct(StringComparer.Ordinal)
-            .Where(id => CommandCatalog.TryGet(id, out _) && CommandCatalog.ShortcutDisplay(id) != null).ToArray();
-        string HelpLine(string id) => ActionLabel(id) + "   " + CommandCatalog.ShortcutDisplay(id)
+            .Where(id => CommandCatalog.TryGet(id, out _) && Keys(id) != null).ToArray();
+        bool IsShellCommand(string id) => !(context.Area == ShortcutGroups.Gallery && id == "window.fullscreen")
+            && CommandCatalog.Get(id).ExecutionContexts.Contains("shell");
+        string HelpLine(string id) => ActionLabel(id) + "   " + Keys(id)
             + (!CommandCatalog.HasGenericScope(id) && CommandCatalog.ScopeHint(id, context.ScopeContext) is string hint ? " · " + hint : string.Empty)
             + (context.UnderMore?.Invoke(id) == true ? " · " + Texts.T("workview.underMore") : string.Empty);
         List<string> sections = new();
         foreach ((string label, bool shell) in new[] { ("help.scope.current", false), ("help.scope.application", true) })
         {
-            string[] lines = ids.Where(id => CommandCatalog.Get(id).ExecutionContexts.Contains("shell") == shell).Select(HelpLine).ToArray();
+            string[] lines = ids.Where(id => IsShellCommand(id) == shell).Select(HelpLine).ToArray();
             if (lines.Length > 0) sections.Add(Texts.T(label) + Environment.NewLine + string.Join(Environment.NewLine, lines));
         }
         foreach (string key in context.NoteKeys ?? Array.Empty<string>())

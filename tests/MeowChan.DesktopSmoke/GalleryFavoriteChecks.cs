@@ -53,6 +53,9 @@ internal static class GalleryFavoriteChecks
             FavoriteAssetKey key = FavoriteAssetKey.From(requested.Key.Thread, requested.Asset);
             Set(requested, !queue.Target(key, window.SessionHost.IsFavorite(requested)));
         }
+        int fullscreenRequests = 0;
+        void Fullscreen() => fullscreenRequests++;
+        viewer.FullscreenRequested += Fullscreen;
         viewer.FavoriteSetRequested += Set;
         viewer.FavoriteToggleRequested += Toggle;
         viewer.DiagnosticNotice += errors.Add;
@@ -82,7 +85,14 @@ internal static class GalleryFavoriteChecks
             Program.CaptureWindow(window, "smoke-favorite-marked-hidden.png");
             Press(Key.M); await latest; RequireBadge(true); // idempotent repeat
             Press(Key.U); await latest; RequireBadge(false);
-            Press(Key.F); await latest; RequireBadge(true); // F on a non-favorite adds (set-true, no question)
+            int beforeFullscreen = writes;
+            Press(Key.F);
+            Require(fullscreenRequests == 1 && writes == beforeFullscreen && !viewer.IsFavoriteConfirmOpen,
+                "Plain F must request fullscreen without writing a favorite.");
+            RequireBadge(false);
+            // A saved F toggle keeps the old confirmation and held-key behavior.
+            ShortcutService.Publish(new ShortcutBindingsSection().Set("favorites.toggle", [ShortcutGesture.Parse("F")]));
+            Press(Key.F); await latest; RequireBadge(true);
 
             // FAV-01: F on a saved favorite only asks; Enter/F keep without a write, U removes exactly once.
             FavoriteAssetKey favoriteKey = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
@@ -105,6 +115,8 @@ internal static class GalleryFavoriteChecks
             Require(writes == baseline + 1 && savedIntents[^1] == false && !window.SessionHost.IsFavorite(entry)
                 && !viewer.IsFavoriteConfirmOpen, "U in the confirmation did not remove exactly once.");
             RequireBadge(false);
+            Require(fullscreenRequests == 1, "The explicit F toggle also requested fullscreen.");
+            ShortcutService.Publish(new());
             // Decision #132 (defaults revision 21, eaafca362): B is no key of "Add favorite" any more, M alone adds; B writes nothing.
             int writesBeforeB = writes;
             var b = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.B, Source = viewer };
@@ -152,11 +164,12 @@ internal static class GalleryFavoriteChecks
             await CheckShellFailureOwnershipAsync(window, entry);
             await viewer.StopAsync();
             Require(!Badge().IsVisible, "Retired gallery retained the favorite indicator.");
-            Console.WriteLine("SMOKE gallery favorites: hidden controls + truthful saved/pending badge, M/U repeat/opposite, F add and F-confirm (Enter/F keep, U remove once), synthetic failure/retry, exact-key navigation and EN/DE passed; disposable session store only.");
+            Console.WriteLine("SMOKE gallery favorites: hidden controls + truthful saved/pending badge, M/U repeat/opposite, F fullscreen, custom F add and F-confirm (Enter/F keep, U remove once), synthetic failure/retry, exact-key navigation and EN/DE passed; disposable session store only.");
         }
         finally
         {
             hold?.TrySetResult();
+            viewer.FullscreenRequested -= Fullscreen;
             viewer.FavoriteSetRequested -= Set;
             viewer.FavoriteToggleRequested -= Toggle;
             viewer.DiagnosticNotice -= errors.Add;

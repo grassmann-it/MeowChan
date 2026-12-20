@@ -448,9 +448,8 @@ public static class CommandCatalog
         new("tags.queue.card-3", "command.tags.queue.card-3", "Choose card 3", "Karte 3 wählen", "check", "D3", CommandScope.Gallery, new[] { "gallery-tagging" }, new[] { "gallery-tagging" }),
         new("tags.queue.card-4", "command.tags.queue.card-4", "Choose card 4", "Karte 4 wählen", "check", "D4", CommandScope.Gallery, new[] { "gallery-tagging" }, new[] { "gallery-tagging" }),
         new("tags.queue.card-5", "command.tags.queue.card-5", "Choose card 5", "Karte 5 wählen", "check", "D5", CommandScope.Gallery, new[] { "gallery-tagging" }, new[] { "gallery-tagging" }),
-        // Tom's decision of 15.11.2026 (defaults revision 20): M adds and U removes a favourite, F toggles, uniformly wherever a medium is shown or selected: the
-        // reader's post (the medium of the shared resolver, ReaderMediaActivation), its media sidebar, the archive's media tiles and list, the Media page's grid
-        // (every selected tile) and panel, and the gallery. B stays a second key of "Add favorite" (the gallery's key of revision 13). Mute moved to Shift+M.
+        // M adds and U removes. In the gallery F switches fullscreen (revision 51).
+        // Keep the gallery scope for clicks and user-defined favourite toggles.
         new("favorites.toggle", "command.favorites.toggle", "Add / remove favorite", "Als Favorit markieren / entfernen", "heart", "F", CommandScope.Reader | CommandScope.Gallery | CommandScope.Media | CommandScope.Archive, new[] { "reader-inline-media", "gallery-toolbar", "media-tile", "media-context-menu", "archive-media" }),
         new("favorites.add", "command.favorites.add", "Add favorite", "Favorit hinzufügen", "heart", "M", CommandScope.Reader | CommandScope.Gallery | CommandScope.Media | CommandScope.Archive, new[] { "gallery-toolbar", "gallery-keyboard", "reader-inline-media", "media-tile", "archive-media" }),
         new("favorites.remove", "command.favorites.remove", "Remove favorite", "Favorit entfernen", "x", "U", CommandScope.Reader | CommandScope.Gallery | CommandScope.Media | CommandScope.Archive, new[] { "gallery-toolbar", "gallery-keyboard", "reader-inline-media", "media-tile", "archive-media" }),
@@ -606,7 +605,7 @@ public static class CommandCatalog
     {
         EffectiveShortcutBindings snapshot = bindings ?? ShortcutService.Current;
         var platform = macOS ? ShortcutPlatform.MacOS : ShortcutPlatform.Windows;
-        return snapshot.For(id)
+        return snapshot.For(id, context)
             .Where(g => context == null || EffectiveShortcutBindings.ObjectShortcutApplies(id, context)
                 && ShortcutHelp.ActsHere(id, g, context, snapshot))
             .Select(g => g.Display(platform)).Distinct(StringComparer.Ordinal).ToArray();

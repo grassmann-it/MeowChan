@@ -5,6 +5,10 @@
 - On wide pages, sidebars may reopen once after the update. Close a sidebar
   there to keep it closed on wide pages, including after a restart.
 
+### Improved
+
+- **F** toggles fullscreen in the media viewer. Use **M** to add a favorite and **U** to remove it. **F** still toggles favorites in the Reader, Media, Archive and Tagging.
+
 ## 1.2.1 – 2026-12-19
 
 ### Highlights

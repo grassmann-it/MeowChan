@@ -330,13 +330,19 @@ public sealed class GalleryPanelPresentationTests
 
             viewer.SetFavorite(true);
             viewer.FocusGallerySurface();
-            ContextGestures.KeyStroke(viewer, Key.F, PhysicalKey.F);
-            Settle(window);
-            Assert.True(viewer.IsFavoriteConfirmOpen);
-            Button keep = Assert.Single(viewer.GetVisualDescendants().OfType<Button>(), button => button.Name == "GalleryFavoriteConfirmKeep");
-            Assert.True(keep.IsEffectivelyVisible && BoundsIn(keep).Bottom <= BoundsIn(picture).Top + 0.5);
-            ContextGestures.Click(keep);
-            Assert.False(viewer.IsFavoriteConfirmOpen);
+            ShortcutBindingsSection previous = ShortcutService.CurrentSection;
+            try
+            {
+                ShortcutService.Publish(previous.Set("favorites.toggle", [ShortcutGesture.Parse("G")]));
+                ContextGestures.KeyStroke(viewer, Key.G, PhysicalKey.G);
+                Settle(window);
+                Assert.True(viewer.IsFavoriteConfirmOpen);
+                Button keep = Assert.Single(viewer.GetVisualDescendants().OfType<Button>(), button => button.Name == "GalleryFavoriteConfirmKeep");
+                Assert.True(keep.IsEffectivelyVisible && BoundsIn(keep).Bottom <= BoundsIn(picture).Top + 0.5);
+                ContextGestures.Click(keep);
+                Assert.False(viewer.IsFavoriteConfirmOpen);
+            }
+            finally { ShortcutService.Publish(previous); }
 
             Rect BoundsIn(Control control) => new(Assert.IsType<Point>(control.TranslatePoint(default, window)), control.Bounds.Size);
         });

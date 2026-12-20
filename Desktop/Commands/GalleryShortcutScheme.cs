@@ -11,10 +11,9 @@ namespace MeowChan.Desktop.Commands;
 /// <item><b>Shift + letter</b> shows or hides a panel or block: <c>Shift+H</c> tools, <c>Shift+Z</c> info line, <c>Shift+K</c> cards of the tagging mode, <c>Shift+N</c> hint row,
 /// <c>Shift+L</c> filmstrip, <c>Shift+O</c> controls overlay, <c>Shift+P</c> post panel, <c>Shift+T</c> view / tag mode,
 /// <c>Shift+I</c> facts and <c>Shift+A</c> post-panel placement in the gallery.</item>
-/// <item><b>Plain letters</b> act on what plays: <c>L</c> repeat and <c>A</c> the A–B loop. The older plain letters of the gallery (<c>F</c> toggles a favourite, <c>I</c> details, <c>Q</c> queue, <c>R</c> rating,
-/// <c>T</c> show in thread) stay.</item>
-/// <item><b>Favourites, uniformly everywhere</b> (Tom's decision of 15.11.2026, revision 20): <c>M</c> adds, <c>U</c> removes and <c>F</c> toggles, in the gallery as in
-/// the reader, its media sidebar, the archive's media and the Media page's grid and panel. <c>B</c> (revision 13's "add") is gone since revision 21 (Tom's decision #132 of 16.11.2026); a binding saved with B keeps it.</item>
+/// <item><b>Plain letters</b> include <c>L</c> repeat, <c>A</c> the A–B loop and <c>F</c> fullscreen (revision 51).
+/// Plain F conflicts with no macOS system or menu shortcut. The window keeps ⌃⌘F and F11.</item>
+/// <item><b>Favourites</b>: <c>M</c> adds and <c>U</c> removes. <c>F</c> toggles only in the reader, media, archive and tagging by default.</item>
 /// <item><b>Exceptions to the Shift rule</b>: <c>Shift+M</c> mutes (revision 20; <c>M</c> is "add favourite") and <c>Shift+R</c> turns the medium. Snapshot uses <c>Shift+S</c> and slideshow <c>Shift+D</c> (revision 22; S skips and D marks tagging items done). These act on the
 /// shown medium rather than showing or hiding a block (<see cref="ShiftLetterActionIds"/>).</item>
 /// <item><b>Ctrl (⌘)</b> stays for commands of the whole application; inside the gallery ⌘ is never used for panels (macOS owns ⌘H, ⌘M, ⌘Q, ⌘W). The one panel switch with
@@ -53,7 +52,10 @@ public static class GalleryShortcutScheme
     /// <summary>The Shift-letter switches available only outside the gallery: the Media page's focus mode (Shift+F).</summary>
     public static IReadOnlyList<string> ShiftLetterOtherPanelIds { get; } = Array.AsReadOnly(new[] { "media.focus-mode" });
 
-    /// <summary>The favourite keys (revision 20), the same on every surface that shows or selects a medium: M adds, U removes, F toggles.</summary>
+    internal static ShortcutGesture FullscreenKey { get; } = ShortcutGesture.Parse("F");
+    internal static bool IsFullscreenKey(ShortcutGesture gesture) => gesture.Key == FullscreenKey.Key && IsPlainLetter(gesture);
+
+    /// <summary>The gallery still supports a user-defined favourite toggle in addition to M and U.</summary>
     public static IReadOnlyList<string> FavoriteKeyIds { get; } = Array.AsReadOnly(new[] { "favorites.add", "favorites.remove", "favorites.toggle" });
 
     /// <summary>

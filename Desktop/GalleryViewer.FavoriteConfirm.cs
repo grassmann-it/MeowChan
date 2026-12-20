@@ -18,7 +18,7 @@ internal enum GalleryFavoriteKeyAction { Add, Confirm, Ignore }
 
 internal static class GalleryFavoriteKeyPolicy
 {
-    // Keyboard F never inverts a stored or pending state. Not a favorite (or still unknown):
+    // A bound favourite toggle never inverts a stored or pending state. Not a favorite (or still unknown):
     // the idempotent set-true path. Persisted favorite: ask first. A write in flight for a
     // favorite is ambiguous from here (remove or re-add), so it is neither confirmed nor taken back.
     internal static GalleryFavoriteKeyAction Decide(bool known, bool selected, bool pending) =>
@@ -90,8 +90,8 @@ internal sealed partial class GalleryViewer
         string title = Texts.T("viewer.favorite.confirm.title");
         _favoriteConfirmTitle.Text = title;
         AutomationProperties.SetName(_favoriteConfirmPanel, title);
-        string? toggle = CommandCatalog.ShortcutDisplay("favorites.toggle");
-        string? remove = CommandCatalog.ShortcutDisplay("favorites.remove");
+        string? toggle = CommandCatalog.ShortcutTooltipDisplay("favorites.toggle", _shortcutContext);
+        string? remove = CommandCatalog.ShortcutTooltipDisplay("favorites.remove", _shortcutContext);
         _favoriteConfirmHint.Text = toggle != null && remove != null
             ? Texts.T("viewer.favorite.confirm.hint", toggle, remove) : string.Empty;
         _favoriteConfirmHint.IsVisible = !string.IsNullOrEmpty(_favoriteConfirmHint.Text);
@@ -198,7 +198,7 @@ internal sealed partial class GalleryViewer
         if (e.Key == _favoriteGestureKey) _favoriteGestureKey = null;
     }
 
-    // A window that lost the activation never sees the key-up: the next F is a new press.
+    // A window that lost the activation never sees the key-up: the next toggle is a new press.
     private void OnHostWindowDeactivated(object? sender, EventArgs e)
     {
         _favoriteGestureKey = null;

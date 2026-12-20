@@ -157,14 +157,21 @@ public sealed class BooruResultViewerContractTests
     }
 
     [Fact]
-    public void TheMacGalleryFullscreenBindingKeepsPlainFAndMissionControlFree()
+    public void TheMacGalleryUsesPlainFLocallyAndKeepsMissionControlFree()
     {
         EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(null, ShortcutPlatform.MacOS);
         Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.F11 }, "window.fullscreen", "gallery"));
         Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.F, KeyModifiers = KeyModifiers.Control | KeyModifiers.Meta },
             "window.fullscreen", "gallery"));
-        Assert.False(bindings.Matches(new KeyEventArgs { Key = Key.F }, "window.fullscreen", "gallery"));
-        Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.F }, "favorites.toggle", "gallery"));
+        var plain = new KeyEventArgs { Key = Key.F };
+        Assert.False(EffectiveShortcutBindings.IsMacSystemKey(Key.F, KeyModifiers.None));
+        Assert.True(bindings.Matches(plain, "window.fullscreen", "gallery"));
+        Assert.False(bindings.Matches(plain, "favorites.toggle", "gallery"));
+        foreach (string context in new[] { "booru", CommandCatalog.BooruInlineGallery, CommandCatalog.BooruViewer })
+        {
+            Assert.False(bindings.Matches(plain, "window.fullscreen", context));
+            Assert.False(bindings.Matches(plain, "favorites.toggle", context));
+        }
         var missionControl = new KeyEventArgs { Key = Key.Up, KeyModifiers = KeyModifiers.Control };
         Assert.False(bindings.Matches(missionControl, "gallery.previous", "gallery"));
     }

@@ -91,7 +91,7 @@ internal sealed partial class GalleryViewer
         // The name is the thing ("Favorite"), the toggle state says saved or not; a pending write adds " · saving".
         string label = Texts.T("gallery.decision.favorite");
         if (_favoritePending) label += " · " + Texts.T("gallery.saving");
-        // The keys of every favourite star (F toggles, M adds, U removes: FavoriteKeys.Tooltip).
+        // M adds, U removes. A custom toggle is shown only when active in the gallery.
         string tip = FavoriteKeys.Tooltip(_favoriteSelected, "gallery");
         foreach (ToggleButton badge in new[] { _favoriteIndicator, _nativeFavoriteIndicator })
         {
@@ -125,7 +125,7 @@ internal sealed partial class GalleryViewer
         host.Children.Move(at, at < back ? back : back + 1);
     }
 
-    // A click on the badge toggles like the toolbar star (the keyboard's F keeps its confirmation of a removal). The shown state is the viewer's,
+    // A click on the badge toggles like the toolbar star (a custom toggle key still asks before removal). The shown state is the viewer's,
     // so it is set again before the request goes out; a pending write ignores the click and keeps the focus where it is.
     private void OnFavoriteBadgeClick(ToggleButton badge)
     {
