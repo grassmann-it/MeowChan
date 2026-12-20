@@ -76,19 +76,28 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
             {
                 ContextGestures.CommitRender(window);
                 int wideStep = bar.SpaceStep;
-                var wideProjection = Projection(bar);
                 foreach (string name in new[] { "ArchiveReadPosts", "ArchiveOpenGallery", "ReaderThreadOpen", "ReaderSettingsOpen" })
                     Assert.True(HasLabel(Find<Button>(archive, name)), name);
                 Assert.Contains(Find<Button>(archive, "ArchivePostLinkOpen"), bar.DirectHost!.Children);
 
-                BooruReviewTestPlatform.Resize(window, 950);
-                WindowClipGuardTests.Layout(window);
-                CheckProjection(window, bar);
-                BooruReviewTestPlatform.Resize(window, 1920);
-                WindowClipGuardTests.Layout(window);
-                ContextGestures.CommitRender(window);
-                CheckProjection(window, bar);
-                Assert.Equal(wideStep, bar.SpaceStep);
+                // Returning labels need extra room. Compare two returns from the
+                // same narrow layout, keeping the initial wide step as the baseline.
+                ReturnToWide();
+                var wideProjection = Projection(bar);
+                ReturnToWide();
+
+                void ReturnToWide()
+                {
+                    BooruReviewTestPlatform.Resize(window, 950);
+                    WindowClipGuardTests.Layout(window);
+                    CheckProjection(window, bar);
+                    BooruReviewTestPlatform.Resize(window, 1920);
+                    WindowClipGuardTests.Layout(window);
+                    ContextGestures.CommitRender(window);
+                    CheckProjection(window, bar);
+                    Assert.Equal(wideStep, bar.SpaceStep);
+                }
+
                 Assert.Collection(Projection(bar), wideProjection.Select(expected =>
                     (Action<(Control Item, bool Inline, bool Labelled)>)(actual =>
                     {
