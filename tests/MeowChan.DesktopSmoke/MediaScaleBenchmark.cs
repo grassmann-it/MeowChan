@@ -48,7 +48,7 @@ internal static class MediaScaleBenchmark
 
     private static readonly TimeSpan Long = TimeSpan.FromMinutes(25);
     private static readonly TimeSpan Short = TimeSpan.FromMinutes(5);
-    private const int FirstViewBudgetMs = 300;
+    internal const int FirstViewBudgetMs = 300;
     private const int RestoreBudgetMs = 100;
     private const int UiGapBudgetMs = 50;
     private const int IdleCpuBudgetPercent = 10;

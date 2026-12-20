@@ -63,7 +63,7 @@ internal static partial class MediaPageChecks
             MediaLibraryTileRow live = page.Grid.ItemsSource!.Cast<MediaLibraryTileRow>().First();
             await page.OpenTileAsync(live);
             Require(opened.Count == 1 && opened[0] == live.Entry, "The verified tile did not open its own gallery target.");
-            Console.WriteLine(FormattableString.Invariant($"SMOKE early-media: activation to first visible tile\t{tileMs:F1}\tms\tsmall fixture, 600 ms target met: {tileMs <= 600}"));
+            Console.WriteLine(FormattableString.Invariant($"SMOKE early-media: activation to first visible tile\t{tileMs:F1}\tms\tsmall fixture, {MediaScaleBenchmark.FirstViewBudgetMs} ms target met: {tileMs < MediaScaleBenchmark.FirstViewBudgetMs}"));
         }
         finally
         {

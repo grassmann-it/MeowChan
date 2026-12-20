@@ -31,6 +31,7 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
 {
     private const double MaxUiGapMs = 50;
+    private const double FirstTileBudgetMs = 300;
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
 
     [Fact]
@@ -150,7 +151,7 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
             ContextGestures.Settle(window);
-            using var diagnostics = PerformanceDiagnostics.BeginRun("warm-media-index", "", "two-warm-entries");
+            using var diagnostics = PerformanceDiagnostics.BeginRun("warm-media-index", "", "two-warm-entries", countEveryEvent: true);
             int uiThread = Environment.CurrentManagedThreadId;
             long probeStart = Stopwatch.GetTimestamp();
             probe.Start();
@@ -213,6 +214,16 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
                 "the selected stage while the shared refresh is held");
             Assert.False(page.BuildTask.IsCompleted);
 
+            await BooruTestSupport.WaitAsync(() => page.Grid.GetVisualDescendants().OfType<MediaLibraryTileView>()
+                .Any(tile => tile.IsEffectivelyVisible && tile.HasThumbnail && tile.Bounds.Width > 0 && tile.Bounds.Height > 0),
+                "a visible warm-index thumbnail before releasing the live reader");
+            PerformanceEvent[] events = diagnostics.Snapshot().Events;
+            double SinceActivation(string phase) => Stopwatch.GetElapsedTime(probeStart,
+                Assert.Single(events, item => item.Thread == uiThread && item.Phase == phase && item.Outcome == "end").Timestamp).TotalMilliseconds;
+            double firstLayout = SinceActivation("media.grid.firstLayout");
+            double firstImage = SinceActivation("media.panel.firstThumbnailAssigned");
+            output.WriteLine($"First tile layout {firstLayout:F1} ms, first thumbnail {firstImage:F1} ms from activation.");
+
             // Capture under the same writer lease so the held refresh also keeps its reader generation.
             await Task.Run(() => CaptureFileAsync(catalogWriter, downloads, 4, "zeta-cat.bmp"));
             Mark("test.release");
@@ -232,6 +243,7 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
             WriteResponsiveness(output, probeStart, uiThread, probe.Samples, responsiveness, diagnostics.Snapshot(), page.ToolbarWidthProbes);
             Assert.True(responsiveness.HardStalls == 0,
                 $"The Media UI watchdog recorded {responsiveness.HardStalls} stalls. The longest gap was {responsiveness.MaxGapMilliseconds:F1} ms.");
+            Assert.InRange(Math.Max(firstLayout, firstImage), 0, FirstTileBudgetMs);
             if (enforceFrameBudget)
                 Assert.True(responsiveness.MaxGapMilliseconds <= MaxUiGapMs,
                     $"UI thread max gap during Media activation, interaction and index update was {responsiveness.MaxGapMilliseconds:F1} ms (> {MaxUiGapMs} ms).");
