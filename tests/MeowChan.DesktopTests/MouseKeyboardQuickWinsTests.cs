@@ -198,8 +198,8 @@ public sealed class MouseKeyboardQuickWinsTests : IDisposable
     public void TheSidebarStripAndTheFilmstripShareTheNotch()
     {
         string sidebar = Read("Desktop/Views/Archive/ReaderMediaSidebar.cs");
-        Assert.Contains("private readonly PostMediaFilmstrip _strip = new()", sidebar);
-        Assert.Contains("_strip.Show(count, current, nameOf, samePost,", sidebar);
+        Assert.Contains("PostMediaFilmstrip Filmstrip => _strip ??= CreateFilmstrip()", sidebar);
+        Assert.Contains("Filmstrip.Show(count, current, nameOf, samePost,", sidebar);
         string filmstrip = Read("Desktop/Controls/GalleryFilmstrip.cs");
         Assert.Contains("StripWheel.NextOffset(_offset, e.Delta, GalleryFilmstripPlan.Pitch(_tile, _gap))", filmstrip);
         Assert.DoesNotContain("ScrollNotchTiles", filmstrip);

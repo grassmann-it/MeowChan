@@ -322,6 +322,8 @@ public sealed class MotionRuntimeTests
             ("ursa|ClosableTag.chip", "feedback"),
             ("WrapPanel.reader-cross", "surfaces"),
             ("Border.media-sidebar-overlay", "surfaces"),
+            (":is(Panel).dock-controls-fade", "surfaces"),
+            ("Border.dock-controls-fade", "surfaces"),
             ("Border.motion-overlay", "surfaces"),
             ("Button.filmstrip-chevron", "surfaces"),
             ("ursa|ClosableTag.chip.chip-filter", "content"),

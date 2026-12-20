@@ -263,7 +263,7 @@ public sealed class BooruTransportRetentionRegressionTests
         lock (Field<object>(host, "_booruSync")) refresh = Field<Task>(host, "_booruRefresh");
         await refresh;
         await (Task)typeof(DesktopSessionHost).GetMethod("EnsureBooruComposedAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(host, new object[] { binding, false })!;
+            .Invoke(host, new object[] { binding, false, true })!;
     }
 
     private static bool LifecycleIdle(BooruSessionComposition composition) =>
