@@ -1216,9 +1216,8 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
                     foreach (int width in new[] { 1380, 960 })
                     {
                         BooruReviewTestPlatform.Resize(window, width);
-                        window.ApplyStartupVerificationSnapshot(StartupVerificationIndicator.Resolve(
+                        fixture.ShowStartupPhase(StartupVerificationIndicator.Resolve(
                             DesktopSessionState.Ready, true, true, false));
-                        fixture.Layout();
                         if (width == 1380)
                             Assert.True(fixture.Find<Grid>("TransferLayoutGrid").IsEffectivelyVisible, language.Code);
 
@@ -1230,8 +1229,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
                         ];
                         foreach (var phase in phases.OrderBy(phase => phase.Label.Length))
                         {
-                            window.ApplyStartupVerificationSnapshot(phase);
-                            fixture.Layout();
+                            fixture.ShowStartupPhase(phase);
                             Assert.True(window.StartupVerificationControl!.IsEffectivelyVisible);
                             Menu menu = fixture.Find<Menu>("WorkspaceMenuBar");
                             StackPanel captions = fixture.Find<StackPanel>("WindowCaptionButtons");

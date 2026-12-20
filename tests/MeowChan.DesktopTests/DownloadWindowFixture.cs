@@ -149,6 +149,22 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
         Assert.Equal(entries.Select(entry => entry.WatchId).Order(), Window.UrlList.Select(row => row.WatchId).Order());
     }
 
+    internal void ShowStartupPhase(StartupVerificationSnapshot phase)
+    {
+        // A scheduled status refresh reads the projection again during Layout.
+        // Keep the simulated session and the visible phase in sync for that refresh.
+        DesktopSessionProjection current = host.Projection;
+        Publish(host, current with
+        {
+            Version = current.Version + 1,
+            View = current.View with { State = phase.IsVisible ? DesktopSessionState.Starting : DesktopSessionState.Ready }
+        });
+        Window.SetStartupVerificationCapabilities(phase.Phase != StartupVerificationPhase.Catalog,
+            phase.Phase is StartupVerificationPhase.Downloads or StartupVerificationPhase.Hidden);
+        Layout();
+        Assert.Equal(phase, Window.StartupVerificationControl!.Current);
+    }
+
     internal void SetSessionPaused(bool paused)
     {
         DesktopSessionProjection current = host.Projection;
