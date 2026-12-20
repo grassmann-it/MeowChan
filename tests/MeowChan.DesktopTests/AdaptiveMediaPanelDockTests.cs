@@ -1464,7 +1464,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
 
     [Theory]
     [InlineData(false)]
-    [InlineData(true, Skip = "1.2.1: detached Reader at 640×900 adds extra toolbar layouts during redocking (r256 U3).")]
+    [InlineData(true, Skip = "1.2.2 r328 A-Reader: coordinate detached dock sizing and toolbar metrics to stay within three fits at 640×900.")]
     public void ReaderMediaSidebarDocksAcrossMatrixPreservesLiveVideoFocusAndPersistsHeight(bool largeReader) =>
         BooruComponentDispatcher.Run(async () =>
         {
