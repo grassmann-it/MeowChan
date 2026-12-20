@@ -32,7 +32,7 @@ internal static class R08dSettingsCatalog
         ("destination.normalized", "Absolute destination (links not resolved): {0}", "Absolutes Ziel (Verknüpfungen nicht aufgelöst): {0}"),
         ("destination.noPreview", "No absolute destination preview: correct the path first.", "Keine absolute Zielvorschau: zuerst den Pfad korrigieren."),
         ("destination.NotChecked", "Not checked. Changing text does not access the folder.", "Nicht geprüft. Texteingabe greift nicht auf den Ordner zu."),
-        ("destination.Ready", "Folder write check passed; capacity currently meets the reserve. This is a snapshot, not a reservation or a guarantee for later downloads.", "Schreibprobe erfolgreich; die Kapazität erfüllt derzeit die Reserve. Dies ist eine Momentaufnahme, keine Reservierung oder Garantie für spätere Downloads."),
+        ("destination.Ready", "Folder write check passed. Free space currently meets the reserve.", "Schreibprobe erfolgreich. Der freie Platz reicht derzeit für die Reserve."),
         ("destination.InvalidSyntax", "Enter a valid download folder path.", "Einen gültigen Downloadordnerpfad eingeben."),
         ("destination.Missing", "Folder not found. Select an existing folder; this check does not create folders.", "Ordner nicht gefunden. Einen vorhandenen Ordner wählen; diese Prüfung erstellt keine Ordner."),
         ("destination.NotDirectory", "The selected destination is a file, not a folder.", "Das gewählte Ziel ist eine Datei, kein Ordner."),

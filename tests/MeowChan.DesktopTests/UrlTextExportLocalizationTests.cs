@@ -27,8 +27,8 @@ public sealed class UrlTextExportLocalizationTests : IDisposable
     [InlineData("zh-Hans")]
     public void EveryConsentAndResultKeyIsRegisteredAndPreservesOnlyItsDeclaredArgument(string language)
     {
-        Assert.Equal(30, UrlTextExportCatalog.Entries.Length);
-        Assert.Equal(30, UrlTextExportCatalog.Entries.Select(e => e.Key).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(27, UrlTextExportCatalog.Entries.Length);
+        Assert.Equal(27, UrlTextExportCatalog.Entries.Select(e => e.Key).Distinct(StringComparer.Ordinal).Count());
         Texts.SetLanguage(language);
         JsonDocument? pack = null;
         try

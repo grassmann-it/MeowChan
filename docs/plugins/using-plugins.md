@@ -48,12 +48,10 @@ are required for the corresponding plugin operations. See
    opens the related source and its watched entries when available.
 3. Use **Actions** → **Open settings** to reach available plugin/source options.
    Review your changes and choose **Save for next start**, then restart MeowChan
-   to use them. An **Unsaved draft** has not been saved; **Saved for next start**
-   is separate from the build and settings currently in use.
+   to use them.
 4. To start acquiring media, add a supported board or thread URL in
    **Downloads**. If its source is disabled, review the activation dialog and the
-   checks below. A listed or enabled plugin does not guarantee that its website
-   is reachable.
+   checks below.
 5. To try the supplied dimensions filter, open Media rules for one intended
    source/thread, choose it under **Image filter**, set its width/height or
    orientation criteria, and **Grant required access for this scope**. Save the
@@ -242,7 +240,6 @@ integrity failures for these three sources. Their deployed cause, including any
 EXIF processing, has not been established. The later [three-source consent
 follow-up](live-sources-2026-10-24.md#experimental-source-consent-follow-up-freeze09)
 passed for the selected originals after explicit permission and manual retry.
-Release readiness and broader source availability remain separate assessments.
 
 ## Install a source file
 
@@ -307,9 +304,8 @@ To use the tested build for downloads, explicitly choose **Use this build next
 start**, restart MeowChan, then add the supported URL in Downloads. A test or
 **Refresh status** does not activate the tested build.
 
-**Cancel operation** cancels the test; late results are ignored. A passing probe
-establishes neither normal acquisition nor persistence across restart. Those
-need the [full source validation path](validation.md#source-and-filter-validation).
+**Cancel operation** cancels the test; late results are ignored. For downloads and
+persistence across restarts, follow the [full source validation path](validation.md#source-and-filter-validation).
 
 ## Understand the selected version
 

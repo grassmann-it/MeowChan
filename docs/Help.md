@@ -918,11 +918,9 @@ limits withdraws any stale offer and re-evaluates the current clipboard under
 the new limits while respecting deliberate dismissals for unchanged text and
 active hosts.
 
-The monitor does not keep a persistent clipboard history. This is not a blanket
-claim that no URL can occur in diagnostics: if optional performance diagnostics
-are active, classified URL targets may be retained in that bounded in-memory
-diagnostic run even before confirmation. This is not a blanket no-logging
-guarantee. See the [detailed clipboard and download limits guide (German)](user-guide/clipboard-and-download-limits.md).
+The monitor does not keep a persistent clipboard history. When optional performance
+diagnostics are active, the current in-memory log may contain classified URL
+targets even before confirmation. See the [detailed clipboard and download limits guide (German)](user-guide/clipboard-and-download-limits.md).
 
 ### Close and minimize to tray
 
@@ -1611,8 +1609,8 @@ also saturates at the technical maximum representable date; this does not remove
 the configured cap.
 
 Lowering the setting can shorten an existing in-memory provider pause when the
-host next checks it; it does not promise an immediate watcher check. It neither
-resumes a paused watcher nor automatically replays a failed search or post lookup.
+host next checks it. The change does not trigger an immediate watcher check.
+It neither resumes a paused watcher nor automatically replays a failed search or post lookup.
 A 429 ends the current metadata job without retry. Later eligible work uses a new
 job and still obeys pacing and pause state; it does not change the submitted query
 or add a rating filter.
@@ -1625,8 +1623,6 @@ response returned to the plugin, a valid Retry-After beyond the live cap is boun
 too; it does not authorize another host retry. A metadata operation has at most 20 sends
 including retries, a 120-second lifetime including waits and a 15-second deadline
 per response. Metadata response limits are 2 MiB on the wire and 4 MiB decoded.
-These are fixed transport safeguards, not a promise that a search always returns
-100 posts.
 
 The local Danbooru catalog of posts, findings and watchers has a configurable
 write limit under Settings → **Storage and limits**. It defaults to 32 MiB and
@@ -1678,7 +1674,6 @@ applies to them together. **Plugin details** opens the second level for settings
 repair, testing and technical information; **Back to source** returns to the source.
 In narrow windows, the list and details appear one after the other. The
 collapsed overview shows only a disclosure arrow and any warning counts.
-Registration or a plugin's session status does not prove website availability.
 
 **Any type** uses a grouped list, sorted within groups by localized name,
 with a stable ID to break ties. Multiple builds of one plugin share a row.
@@ -1753,8 +1748,7 @@ ein Plugin mehrere Quellen, gilt seine Einstellung für sie zusammen.
 **Plugin-Details** öffnet die zweite Ebene für Einstellungen, Reparatur, Tests und
 technische Angaben; **Zurück zur Quelle** führt dich zur Quelle zurück. In schmalen
 Fenstern folgen Liste und Details aufeinander. Die eingeklappte Übersicht zeigt
-nur den Aufklapppfeil und gegebenenfalls Hinweiszähler. Registrierung und
-Sitzungsstatus belegen nicht, dass die Website erreichbar ist.
+nur den Aufklapppfeil und gegebenenfalls Hinweiszähler.
 
 Unter **Alle Typen** sind die Zeilen gruppiert und innerhalb der Gruppen nach
 lokalisiertem Namen sortiert. Bei gleichen Namen entscheidet eine stabile ID.
@@ -3882,7 +3876,7 @@ Bundled archives and AppImages avoid a separate VLC installation. Linux still ne
 
 A damaged bundled runtime or invalid package metadata shows a package repair hint instead: re-extract the complete archive or obtain a fresh AppImage. Bundled packages never silently switch to system VLC. Corrupt, unreadable or unsupported media files remain individual preview/playback errors and leave their originals intact.
 
-Desktop packages contain the application, runtime, icon and legal notices. This guide, screenshots, release notes and developer documentation stay on GitHub; they are not extra files to look for inside the download.
+Desktop packages contain the application, runtime, icon and legal notices. This guide, screenshots, release notes and developer documentation stay on GitHub.
 
 ### Linux window effects and compositor recipes
 
@@ -6285,9 +6279,8 @@ Keep the original export folder and its update receipt locally.
 `meowchan-export.json` (single thread) and `meowchan-collection-export.json`
 (collection) record source URLs, export identity and generation, the media
 choice and the file inventory. Keep the profile's `export-history.json`,
-`collection-export-history.json` and any backup folders local as well. Before
-copying to a public server, check the exported text and media and make sure
-you have permission to publish them. After a local update, assemble a fresh
+`collection-export-history.json` and any backup folders local as well.
+After a local update, assemble a fresh
 web copy from the new output so older media do not linger there.
 
 **Deutsch:** Für eine Kopie auf einem statischen HTTP-Server übernimmst du die
@@ -6312,9 +6305,7 @@ Behalte den ursprünglichen Exportordner samt Aktualisierungsbeleg lokal.
 `meowchan-export.json` (Einzelthread) und `meowchan-collection-export.json`
 (Sammlung) enthalten Quell-URLs, Export-ID und Generation, die Medienwahl und
 die Dateiliste. Auch `export-history.json` und `collection-export-history.json`
-aus dem Profil sowie Sicherungsordner bleiben lokal. Prüfe vor dem Kopieren auf
-einen öffentlichen Server die exportierten Texte und Medien sowie deine
-Berechtigung, sie zu veröffentlichen.
+aus dem Profil sowie Sicherungsordner bleiben lokal.
 Stelle nach einer lokalen Aktualisierung die Webkopie frisch aus der neuen
 Ausgabe zusammen, damit dort keine alten Mediendateien liegen bleiben.
 

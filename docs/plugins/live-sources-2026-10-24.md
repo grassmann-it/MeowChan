@@ -5,9 +5,7 @@ HostHttp and the productive downloader. **Three selected sources passed download
 archive and offline verification; three selected originals failed integrity.**
 The overall six-source live acceptance remains **FAIL**. Each live run contains
 one actual executed xUnit case (FAIL, zero skips), with separate per-source results.
-This was a local Linux-x64 source-built check. These are bounded observations
-of selected threads, not a provider-wide health
-or historical-completeness guarantee.
+The runs used a local Linux-x64 build and the threads listed below.
 
 The UI names are 4chan, 8kun, Lainchan, Kohlchan, Wizchan and Endchan. Display-name
 changes preserve IDs, routes, capabilities and technical `plugins/Examples/` paths.

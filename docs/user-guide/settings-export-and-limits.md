@@ -1,8 +1,6 @@
 # Einstellungen: Tagfilter- und URL-Textexportgrenzen
 
-Referenz für den Quellstand von oChan/MeowChan 1.1.0. Die beschriebenen
-Einstellungen und Caller sind implementiert; diese Referenz ist kein Nachweis
-einer ausgeführten Laufzeit- oder Plattformabnahme.
+Referenz für den Quellstand von oChan/MeowChan 1.1.0.
 
 ## Welche Einstellung begrenzt was?
 
@@ -17,9 +15,7 @@ unter **Oberfläche**. Änderungen im Einstellungsentwurf werden erst mit
 | Slash-Tagvorschläge (`SlashTagSuggestionCount`) | 8 | 3–20 | Zahl erkannter `/name/`-Marker, die als Vorschlagskandidaten aus Threadtexten übernommen werden. |
 | Fenster beim Wechsel zu Minimal verkleinern (`ShrinkWindowForBarebones`) | an | an/aus | Automatische Verkleinerung und zugehörige Größenwiederherstellung beim Arbeitsansichtswechsel. |
 
-Ein MiB sind **1.048.576 Bytes**. Zahlenbereiche sind keine Zusage, dass jeder
-Export dieses Volumen erzeugen kann: Format-, Identitäts- und Pfadprüfungen gelten
-zusätzlich.
+Ein MiB sind **1.048.576 Bytes**. Format-, Identitäts- und Pfadprüfungen gelten zusätzlich.
 
 ## Tagfilter nach einer Senkung von 128 auf 8
 
@@ -51,9 +47,7 @@ Nach dem Speichern der Grenze **8** gilt:
 
 Im Archiv sind Änderungen am Filterentwurf erst nach **Suchen** angewendet; die
 Medienseite filtert bei Änderungen direkt. Ein gelöschter Tag oder ein nicht
-verfügbarer Tagindex kann die Ausführung weiterhin verhindern. Die App darf dann
-nicht still den Tagfilter weglassen und mehr Treffer anzeigen. Ein höherer
-Aufnahmegrenzwert repariert keinen fehlenden Tagindex.
+verfügbarer Tagindex kann die Ausführung weiterhin verhindern. Der Tagfilter bleibt aktiv.
 
 ## URL-Textdatei: drei unabhängige Grenzen
 
@@ -61,7 +55,7 @@ Der Archivbefehl **Linkliste exportieren…** exportiert derzeit **genau eine
 Seiten-URL des gewählten archivierten Threads**, als UTF-8 mit abschließendem
 Zeilenumbruch. Es werden keine Medien, Tags, Aufträge oder Zugangsdaten exportiert
 und kein anderes Programm gestartet. Nur passende, unterstützte Threadseiten von
-4chan oder 8kun werden zugelassen; eine Bestätigung garantiert keine Erreichbarkeit.
+4chan oder 8kun werden zugelassen.
 Die Seiten-URL kann beim Weitergeben Leseinteressen offenlegen.
 
 1. **Einstellbares Writerbudget: 1–64 MiB, Standard 1 MiB.** Die Operation bindet

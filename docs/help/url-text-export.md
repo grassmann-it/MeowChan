@@ -18,8 +18,7 @@ Dieser Export speichert **eine Seiten-URL eines einzelnen gespeicherten
    gespeicherte URL als eine UTF-8-Zeile ohne BOM mit abschließendem Zeilenumbruch.
    Bestehende Dateien werden **nicht überschrieben**, auch nicht nach einer
    Überschreibbestätigung des Betriebssystemdialogs. Wähle dann einen anderen Namen
-   und starte den Export erneut. Es gibt keinen automatischen Wiederholungsversuch;
-   für einen weiteren Versuch öffnest und bestätigst du den Export neu.
+   und starte den Export erneut.
 
 **Nur ein Link:** Keine Medien oder Offlineinhalte, keine privaten Tags,
 Favoriten, Notizen, Jobs oder Zugangsdaten werden mitgegeben. Die URL selbst kann
@@ -30,25 +29,15 @@ exportiert. MeowChan rekonstruiert oder repariert den Link nicht. Dieser Export
 umfasst keine Boards, einzelnen Postanker, Mehrfachauswahl oder gesamte Ergebnislisten.
 
 **Abbruch und unklare Ergebnisse:** Schließen/Abbrechen vor der Bestätigung oder
-Abbruch der Dateiauswahl startet keinen Schreibvorgang. Nach Schreibbeginn ist
-Abbruch nur nach bestem Bemühen möglich: Eine möglicherweise unvollständige Datei
-kann zurückbleiben. Auch wenn die Dateierstellung nicht bestätigt werden konnte,
-kann am Ziel eine Datei existieren. MeowChan löscht sie nicht automatisch. Prüfe
-vor einem neuen Versuch das Ziel und seinen Inhalt; lösche eine Datei nicht allein
-aufgrund einer Fehler- oder Abbruchmeldung. Schließen des Dialogs ist kein
-Erfolgsnachweis und keine Zusage, dass keine Datei existiert.
+Abbruch der Dateiauswahl startet keinen Schreibvorgang. Nach Schreibbeginn kann
+bei Abbruch oder unbestätigter Dateierstellung eine unvollständige Datei
+zurückbleiben. MeowChan löscht sie nicht automatisch. Prüfe vor einem neuen
+Versuch das Ziel und seinen Inhalt. Lösche eine Datei nicht allein aufgrund
+einer Fehler- oder Abbruchmeldung.
 
-**Keine Download- oder Transferzusage:** MeowChan startet durch diesen Export
-keinen Zielclient, erstellt keine Jobs und lädt nichts herunter. Wenn du die Datei
-später einem Zielprogramm übergibst, entscheidet dieses über Annahme,
-Authentifizierung und mögliche Downloads. Der Export prüft keine Erreichbarkeit:
-Auch ein offline gespeicherter oder inzwischen gelöschter Thread kann einen
-zulässigen gespeicherten Link haben, der heute nicht mehr funktioniert. Die Datei
-rettet keine toten Links. Dies ist **kein nativer MeowChan-Archivtransfer** und kein
-Nachweis eines Grabber-/JDownloader-Roundtrips oder der Unterstützung durch einen
-bestimmten Client. Ein lokaler Pfad ist zudem keine Garantie für ein physisch
-lokales Laufwerk: Dateiauswahl, Netzmounts oder verbundene Laufwerke können
-Betriebssystem-Netzwerkzugriffe verursachen.
+Der Export prüft die Erreichbarkeit der Seite nicht. Er startet kein anderes
+Programm und lädt nichts herunter. Die Dateiauswahl und eingebundene
+Netzlaufwerke können Netzwerkzugriffe des Betriebssystems auslösen.
 
 ## English
 
@@ -68,7 +57,6 @@ not the thread's contents.
    stored URL as one UTF-8 line without a BOM, with a final newline.
    Existing files are **never overwritten**, even after an operating-system
    overwrite confirmation. Use a different name and start the export again.
-   There is no automatic retry; reopen and confirm the export for another attempt.
 
 **A link only:** No media or offline content, private tags, favorites, notes,
 jobs or credentials are included. The URL itself may reveal your reading interests;
@@ -80,18 +68,10 @@ multiple selections or whole result lists.
 
 **Cancellation and uncertain outcomes:** Closing/canceling before confirmation,
 or canceling the file picker, starts no write. After writing starts, cancellation
-is best effort: a possibly incomplete file may remain. A file may also exist when
-creation could not be confirmed. MeowChan does not automatically delete it. Check
-the destination and its contents before trying again; do not delete a file solely
-because an error or cancellation was reported. Closing the dialog is neither
-proof of success nor a promise that no file exists.
+or unconfirmed file creation can leave a partial file. MeowChan does not
+automatically delete it. Check the destination and its contents before trying
+again. Do not delete a file solely because of an error or cancellation message.
 
-**No download or transfer promise:** This export starts no target client,
-creates no jobs and downloads nothing. If you later give the file to another
-program, that program decides whether to accept it, authenticate or download.
-The export does not check reachability: an offline-saved or now-deleted thread may
-still have a valid stored link that no longer works. The file cannot recover dead
-links. This is **not a native MeowChan archive transfer**, nor evidence of a
-Grabber/JDownloader roundtrip or support by a particular client. A local path is
-also not proof of a physically local drive: the file picker, network mounts or
-mapped drives may cause operating-system network access.
+The export does not check page availability, launch another program or download
+anything. The file picker and mapped drives may trigger network access by the
+operating system.

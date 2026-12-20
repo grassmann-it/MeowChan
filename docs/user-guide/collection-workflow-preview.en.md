@@ -1,7 +1,5 @@
 # Collection workflow in MeowChan 1.2.0
 
-**Status:** MeowChan 1.2.0. This page describes features exposed in the user interface. It is not a complete import/export solution or a Grabber replacement.
-
 ## Offered now
 
 MeowChan keeps saved Chan media local. You can view and navigate it in Archive and Gallery and mark individual media as favorites. Threads can also be marked as thread favorites. A favorites-related Archive overview can search existing favorites by current thread, selected threads, filtered results, or the whole archive; check them locally; view them; remove them; and export the displayed originals. Local viewing and checking alone does not start a download.
@@ -18,8 +16,8 @@ In the Archive action bar and Reader toolbar, **Search captured filenames** open
 
 - The query is a literal substring of the stored `original_name` claim. Letter case is ignored; input is not trimmed, spaces are preserved, and wildcards plus path or query languages are not interpreted. An empty input explicitly requests every captured name. At most 512 UTF-16 code units and no NUL are accepted.
 - Each result page reads its total count and rows in the same catalog transaction. Moving to another page is a new request and can therefore observe a newer committed catalog state.
-- Rows show source, board, thread, post, attachment position, variant, attachment/catalog revision, and deletion observations. Deleted observations remain searchable. No file or path is opened; a hit proves neither current media bytes nor current file existence.
-- **Return selected metadata** reads the target thread after selection with a fresh passive reader and validates source, board, thread, catalog thread revision, post including deletion state, plus attachment position, variant, original filename, attachment revision, and attachment deletion state. Only after this revalidation is the target post loaded and shown. On a mismatch, the destination is instead reported unavailable locally. There is no first-post fallback, gallery/path/URL reconstruction, file verification, network retrieval, current-filesystem search, global-library search, or similarity search.
+- Rows show source, board, thread, post, attachment position, variant, attachment/catalog revision, and deletion observations. Deleted observations remain searchable. The search does not check files on disk.
+- **Return selected metadata** reads the target thread after selection with a fresh passive reader and validates source, board, thread, catalog thread revision, post including deletion state, plus attachment position, variant, original filename, attachment revision, and attachment deletion state. Only after this revalidation is the target post loaded and shown. On a mismatch, the destination is instead reported unavailable locally.
 
 ## Finding text in a saved thread
 
@@ -48,13 +46,11 @@ The favorites overview resolves the chosen scope through saved local manifests. 
 
 In the Archive header, open **Import archive…**, then use **Choose archive…** in the dialog to select an existing local ZIP file. MeowChan validates it with the production package reader and shows a bounded inventory: threads, posts, unique payloads, byte size, and the status of contained originals, previews, and retained bindings. A supported package can then be explicitly imported using the displayed plan.
 
-The Apply path is deliberately bounded:
-
 - Inspection is read-only. Apply is a separate explicit user action against the displayed generation.
 - Merging supplements existing threads and reports media conflicts. The importer rejects unsupported packages and stale plans.
 - No source provider or network is used.
 - Inspection writes a temporary staging copy in its own work directory, then attempts to remove its staging files and directories. Inspection and finalization wait for that cleanup, which can block completion. Retained temporary data or an uncertain cleanup state is reported.
-- Apply reconciles receipts and recovery states. Cancellation or a lost response is not misreported as a guaranteed non-apply; retrying the same operation is idempotent.
+- After cancellation or a lost response, check the recovery status. Retrying the same import does not duplicate data.
 
 **Export archive…** in the Archive header creates transfer packages for selected threads or the whole archive. Choose **Metadata only**, **Originals**, or **Everything** for the media scope. The original-file export from the favorites overview is a separate action.
 
@@ -90,13 +86,11 @@ Source limits, bandwidth, media verification, and disk capacity still apply. Dow
 
 English and German are built in. Ten [bundled language previews](../../Desktop/Localization/Packs/README.md) can be selected in Settings without a separate download.
 
-“Untested” means no qualified linguistic review or native UI acceptance. Missing or deliberately untranslated surfaces fall back to English, and some helpers plus native controls can remain English. This is not Windows, macOS, or other platform proof.
+“Untested” means no qualified linguistic review or native UI acceptance. Untranslated text appears in English.
 
 ## Early inert startup preview
 
 When session restoration is enabled and a clean, complete shutdown produced a display cache, the next start can show a clearly labelled, text-only view of the previous session before restoration finishes. It shows the capture time, total counts, and limited rows containing source, board, title, and media counts.
-
-The startup preview is deliberately inert:
 
 - It contains no URLs, paths, links, thumbnails, or real session objects.
 - It creates no watches and initiates no network work.
@@ -104,7 +98,7 @@ The startup preview is deliberately inert:
 - It disappears permanently after the first complete authoritative data frame.
 - A missing, damaged, oversized, or unknown cache is ignored; normal restoration continues.
 
-There is no preview after a first start, crash, or other unclean exit without a suitable cache. This is not a latency guarantee and does not replace restoration.
+There is no preview after a first start, crash, or other unclean exit without a suitable cache.
 
 ## Other local collection tools
 

@@ -133,8 +133,7 @@ failed response and then accept a later 304 against data never captured.
 Use `SourceFieldPresence` for every supplied post field. An absent field preserves
 previously captured data; a present empty string or null is distinguishable.
 Missing posts are not deletion markers. `SourceThreadSnapshot` has no separate
-coverage field: do not equate one successful response with proof of a complete
-historical thread. Catalog `IsComplete` describes that observation only.
+coverage field. Catalog `IsComplete` describes that observation only.
 
 Declare `PostOrderKind.StableOrdinal` when your source can supply a stable,
 nonnegative order hint across partial responses. Declare `DecimalPostId` for

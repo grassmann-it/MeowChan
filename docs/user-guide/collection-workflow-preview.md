@@ -1,7 +1,5 @@
 # Sammlungs-Workflow in MeowChan 1.2.0
 
-**Stand:** MeowChan 1.2.0. Diese Seite beschreibt Funktionen, die in der Oberfläche nutzbar sind. Sie ist keine vollständige Import-/Exportlösung und keine Grabber-Alternative.
-
 ## Was heute nutzbar ist
 
 MeowChan verwahrt bereits gespeicherte Chan-Medien lokal. Sie können sie im Archiv und in der Galerie ansehen, navigieren und als Medienfavoriten markieren. Threads lassen sich zusätzlich als Threadfavoriten markieren. Ein favoritenbezogener Archiv-Überblick kann vorhandene Favoriten nach aktuellem, ausgewähltem, gefiltertem oder ganzem Archivumfang suchen, lokal prüfen, anzeigen, entfernen und die angezeigten Originale exportieren. Lokales Ansehen und Prüfen allein startet keinen Download.
@@ -18,8 +16,8 @@ In der Archivaktionsleiste und in der Readerleiste öffnet **Erfasste Dateinamen
 
 - Gesucht wird ein wörtlicher Teiltext des gespeicherten `original_name`-Claims. Groß-/Kleinschreibung wird ignoriert; der Eingabetext wird nicht getrimmt, Leerzeichen bleiben erhalten, und Wildcards sowie Pfad- oder Suchsprachen werden nicht interpretiert. Eine leere Eingabe fordert ausdrücklich alle erfassten Namen an. Erlaubt sind höchstens 512 UTF-16-Codeeinheiten und kein NUL.
 - Jede Ergebnisseite liest Gesamtzahl und Zeilen in derselben Katalogtransaktion. Ein Seitenwechsel ist eine neue Anfrage und kann daher einen neueren kommittierten Katalogstand sehen.
-- Die Zeilen zeigen Quelle, Board, Thread, Beitrag, Anhangposition, Variante, Anhang-/Katalogrevision und Löschbeobachtungen. Gelöschte Beobachtungen bleiben suchbar. Dabei wird keine Datei und kein Pfad geöffnet; ein Treffer belegt weder aktuelle Medienbytes noch aktuelle Dateiexistenz.
-- **Gewählte Metadaten zurückgeben** liest den Zielthread nach der Auswahl mit einem neuen passiven Reader und prüft Quelle, Board, Thread, Katalogthreadrevision, Beitrag samt Löschzustand sowie Anhangposition, Variante, Originalnamen, Anhangrevision und Anhanglöschzustand. Der Zielbeitrag wird erst nach dieser erneuten Prüfung geladen und angezeigt. Bei Abweichung wird der Zielort stattdessen als lokal nicht verfügbar gemeldet. Es gibt keinen First-Post-Fallback, keine Galerie-, Pfad- oder URL-Rekonstruktion, keine Dateiverifikation, keinen Netzwerkabruf und keine aktuelle Dateisystem-, globale Bibliotheks- oder Ähnlichkeitssuche.
+- Die Zeilen zeigen Quelle, Board, Thread, Beitrag, Anhangposition, Variante, Anhang-/Katalogrevision und Löschbeobachtungen. Gelöschte Beobachtungen bleiben suchbar. Die Suche prüft keine Dateien auf dem Datenträger.
+- **Gewählte Metadaten zurückgeben** liest den Zielthread nach der Auswahl mit einem neuen passiven Reader und prüft Quelle, Board, Thread, Katalogthreadrevision, Beitrag samt Löschzustand sowie Anhangposition, Variante, Originalnamen, Anhangrevision und Anhanglöschzustand. Der Zielbeitrag wird erst nach dieser erneuten Prüfung geladen und angezeigt. Bei Abweichung wird der Zielort stattdessen als lokal nicht verfügbar gemeldet.
 
 ## Text im gespeicherten Thread suchen
 
@@ -86,13 +84,11 @@ Quellenlimits, Bandbreite, Medienprüfung und Festplattenkapazität gelten unabh
 
 Englisch und Deutsch sind eingebaut. Zehn [mitgelieferte Sprachvorschauen](../../Desktop/Localization/Packs/README.md) lassen sich ohne separaten Download in den Einstellungen auswählen.
 
-„Untested“ bedeutet hier: keine qualifizierte sprachliche oder native UI-Abnahme. Fehlende oder bewusst nicht übersetzte Flächen fallen auf Englisch zurück; einzelne Helfer und native Steuerungen können weiterhin Englisch zeigen. Aus dieser Vorschau folgt keine Windows-, macOS- oder sonstige Plattformabnahme.
+„Untested“ bedeutet hier: keine qualifizierte sprachliche oder native UI-Abnahme. Nicht übersetzte Texte erscheinen auf Englisch.
 
 ## Früher, inerter Start der letzten Sitzung
 
 Wenn Sitzungswiederherstellung aktiv ist und ein sauberer, vollständiger Abschluss einen Anzeigecache erzeugt hat, zeigt MeowChan beim nächsten Start früh eine deutlich gekennzeichnete, rein textliche Übersicht der letzten Sitzung: Zeit, Gesamtzahlen und begrenzte Zeilen mit Quelle, Board, Titel sowie Medienzahlen.
-
-Diese Vorschau ist bewusst inert:
 
 - Sie enthält keine URLs, Pfade, Verweise, Thumbnails oder Objekte der echten Sitzung.
 - Sie erstellt keine Watches und löst kein Netzwerk aus.
@@ -100,7 +96,7 @@ Diese Vorschau ist bewusst inert:
 - Nach dem ersten vollständigen echten Datenrahmen verschwindet sie dauerhaft.
 - Ein fehlender, beschädigter, zu großer oder unbekannter Cache wird ignoriert; die normale Wiederherstellung läuft weiter.
 
-Nach einem Absturz, unsauberen Beenden oder ersten Start ohne geeigneten Cache gibt es diese Vorschau nicht. Sie ist keine Latenzgarantie und ersetzt keine Wiederherstellung.
+Nach einem Absturz, unsauberen Beenden oder ersten Start ohne geeigneten Cache gibt es diese Vorschau nicht.
 
 ## Weitere lokale Sammlungswerkzeuge
 

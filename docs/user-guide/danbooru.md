@@ -337,9 +337,9 @@ Zusätzlich sättigt die Kalenderrechnung am technisch maximal darstellbaren Dat
 das hebt den eingestellten Deckel nicht auf.
 
 Ein Absenken der Einstellung kann eine bestehende Providerpause im Arbeitsspeicher
-beim nächsten Prüfen durch den Host verkürzen; es verspricht keine sofortige
-Beobachtungsprüfung. Es setzt weder eine pausierte Suchbeobachtung fort noch
-wiederholt es automatisch eine fehlgeschlagene Suche oder einen Postabruf.
+beim nächsten Prüfen durch den Host verkürzen. Die Änderung löst keine sofortige
+Beobachtungsprüfung aus. Sie setzt weder eine pausierte Suchbeobachtung fort noch
+wiederholt sie automatisch eine fehlgeschlagene Suche oder einen Postabruf.
 Ein 429 beendet den aktuellen Metadatenjob ohne Wiederholung. Später zulässige
 Arbeit verwendet einen neuen Job und beachtet weiterhin Pacing und Pausenzustand;
 die gesendete Query wird dabei nicht geändert und kein Ratingfilter ergänzt.

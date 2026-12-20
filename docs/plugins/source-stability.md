@@ -7,10 +7,8 @@ switches and permissions.
 Scope: the 27 registerable sources across the 17 bundled source-plugin entries
 (12 Chan adapters with 18 sources and 5 Booru adapters with 9 sources), plus the
 separate Szurubooru instance template. **Stable** and **Beta** describe MeowChan's
-verified adapter coverage for the shipped build; neither is website-operator
-approval, a promise about provider availability, content or completeness, or a
-grant of execution authority. Every source keeps running in the plugin worker;
-nothing moves into the app process.
+verified adapter coverage for the shipped build. Both tiers require the usual
+permissions and run in the plugin worker.
 
 ## 1. Maturity tiers and what the code switches control
 

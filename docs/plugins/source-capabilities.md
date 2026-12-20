@@ -6,9 +6,7 @@ for every new source**: before a source is announced, add one row and fill each
 column with *yes*, *no* or *not verified* plus the date and the evidence. A blank
 cell means "not checked", never "yes".
 
-The matrix describes what MeowChan implements and documents for each source. It is
-not a provider-wide health or completeness guarantee; live observations are bounded
-snapshots (see [live results 2026-10-24](live-sources-2026-10-24.md)).
+For observations on selected threads, see the [live results from 2026-10-24](live-sources-2026-10-24.md).
 
 ## Columns
 

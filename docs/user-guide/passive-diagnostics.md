@@ -1,7 +1,6 @@
 # Passive Diagnose
 
-**Stand:** MeowChan 1.2.0. Diese Anleitung beschreibt den Diagnosebereich unter
-**Status → Diagnose**.
+**Stand:** MeowChan 1.2.0.
 
 ## Einen Eintrag verstehen
 
@@ -17,7 +16,7 @@ Textfilter erhalten bleiben. Die Details trennen:
 - **Beobachtetes Ergebnis:** vorhandene Fehlerfakten, HTTP-Status und gegebenenfalls
   Diagnosecode oder gemeldeter Wiederholungszeitpunkt.
 - **Nächster Schritt:** ein Hinweis, beispielsweise auf Quellenprüfung, Speicherziel
-  oder eine vorhandene Wiederholungsaktion. Der Hinweis führt nichts selbst aus.
+  oder eine vorhandene Wiederholungsaktion.
 
 **Beobachtete URL (nicht unbedingt der fehlgeschlagene Endpunkt)** bezeichnet den
 beobachteten Thread-/Boardkontext. Sie ist nicht zwingend die Adresse des
@@ -27,44 +26,35 @@ fehlgeschlagenen Medienabrufs oder dessen CDN-Servers.
 
 | Anzeige | Bedeutung und Grenze |
 | --- | --- |
-| **HTTP 403** | Der Server hat die Anfrage abgelehnt. Das allein beweist weder eine Sperre noch ein Loginproblem. Prüfen Sie Quellenkonfiguration und gemeldeten Status vor einem erneuten Versuch. |
+| **HTTP 403** | Der Server hat die Anfrage abgelehnt. Prüfe vor dem nächsten Versuch die Quelleinstellungen und den gemeldeten Status. |
 | **HTTP 404 bei einer Mediendatei** | Diese Datei wurde nicht gefunden. Daraus folgt nicht, dass der Thread verschwunden ist. |
-| **HTTP 429** | Der Server drosselt Anfragen. Der Code allein belegt weder einen aktuell laufenden Cooldown noch eine bereits geplante Wiederholung. |
-| **Browser-Prüfung** | Markierte Cloudflare- oder Browser-Prüfungen (einschließlich CAPTCHA-Seiten) werden ausdrücklich getrennt gemeldet; `Retry-After` und Hostsperren gelten weiterhin ohne blinde Sofort-Wiederholung. |
-| **DNS-, Verbindungs- oder TLS-Fehler** | Diese Einordnung erscheint nur bei entsprechend typisierten Fehlerdaten, nicht aufgrund einzelner Wörter im Fehlertext. Ein TLS-Fehler beweist insbesondere keinen Zertifikatsfehler. |
-| **Abbruch oder Zeitüberschreitung** | Ein Abbruch ist kein nachgewiesener Netzwerk-Timeout. Eine abgelaufene Frist benennt nicht automatisch die betroffene Netzwerkphase. |
-| **Unbekannte Ursache** | Die verfügbaren Daten reichen nicht aus. Fehlende Zusatzdaten, etwa nach einem Neustart, werden nicht nachträglich aus alten Meldungen rekonstruiert. |
+| **HTTP 429** | Der Server drosselt Anfragen. |
+| **Browser-Prüfung** | Markierte Cloudflare- oder Browser-Prüfungen (einschließlich CAPTCHA-Seiten) werden ausdrücklich getrennt gemeldet; `Retry-After` und Hostsperren gelten weiterhin. |
+| **DNS-, Verbindungs- oder TLS-Fehler** | MeowChan erkennt den fehlgeschlagenen Schritt an strukturierten Fehlerdaten. |
+| **Abbruch oder Zeitüberschreitung** | Der Vorgang wurde abgebrochen oder die Frist ist abgelaufen. |
+| **Unbekannte Ursache** | Die verfügbaren Daten reichen nicht aus. |
 
-Lokale Speicherprobleme, nicht verarbeitbare Daten und Filterentscheidungen sind
-nicht automatisch Netzwerkfehler. Folgen Sie dem passenden Hinweis; bei einem
-Speicherproblem etwa Speicherziel und freien Platz prüfen.
+Prüfe bei Speicherfehlern das Speicherziel und den freien Platz.
 
 ## Warten anzeigen und erneut versuchen
 
 Bei aktiviertem **Nur Probleme** ergänzt **Auch wartende Vorgänge anzeigen** die
 Liste um Anfragezeilen und ausstehende Arbeit. Die Zusatzoption ist zunächst aus;
 Quellen- und Textfilter gelten weiter. Ohne **Nur Probleme** sind diese Zeilen
-bereits enthalten. Sichtbarkeit macht einen Wartezustand nicht zum Fehler und
-nimmt ihn nicht automatisch in eine Sammelwiederholung auf.
+bereits enthalten. Die Anzeige ändert die Auswahl für Sammelwiederholungen nicht.
 
-Achten Sie auf den konkreten Status: **Wartet auf Anfragefreigabe** und
-**Anfragepause** beschreiben tatsächliches Warten, **Wird geprüft** einen laufenden
-Abruf. Ein **Gemeldeter Wiederholungszeitpunkt** allein bestätigt keinen aktuellen
-Wiederholungsplan und verspricht keinen Erfolg.
+**Wartet auf Anfragefreigabe** und **Anfragepause** zeigen Wartezeiten an,
+**Wird geprüft** einen laufenden Abruf. **Gemeldeter Wiederholungszeitpunkt**
+zeigt die Zeitangabe der Quelle.
 
-Nutzen Sie nur verfügbare Wiederholungsaktionen. Warteschlange, Pause,
-Quellenlimits und Anfragefreigabe bleiben unverändert; umgehen Sie keine
-Anfragepause. Sammelaktionen gelten für die beim Start erfassten Threads/Boards,
-nicht für die gesamte Sitzung. Medienwiederholungen betreffen fehlende Dateien
-dieser Threads, nicht zwingend nur die ausgewählte Datei. „Eingeplant“ bedeutet
-nicht „behoben“.
+Für Wiederholungen gelten Warteschlange, Pause und Quellenlimits.
+Sammelaktionen betreffen die beim Start erfassten Threads und Boards.
+Medienwiederholungen betreffen fehlende Dateien dieser Threads.
 
 ## Details vorsichtig teilen
 
 **Details kopieren** bestätigt den Kopiervorgang und kann unveränderte URLs, lokale Pfade und rohe Fehlermeldungen
-in die Zwischenablage übernehmen. Diese Werte können privat sein. Prüfe und
-bereinige den Text selbst, bevor du ihn weitergibst: Dies ist **kein
-bereinigter oder anonymisierter Supportbericht**.
+in die Zwischenablage übernehmen. Entferne private Angaben vor dem Teilen.
 
 Die passive Diagnose fügt keine automatische Telemetrie oder aktiven
 Verbindungsproben hinzu. Anzeigen, Aktualisieren und Kopieren starten keine
