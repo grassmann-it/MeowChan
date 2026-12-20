@@ -121,6 +121,7 @@ public sealed class ArchiveListPreviewSelectionTests(ITestOutputHelper output)
         {
             Assert.Equal(0, warmHashes);
             Assert.Equal(warmBinds, memoHits);
+            Assert.Equal(warmBinds, Count("archive.list.preview", "cached"));
         }
 
         // Delete the original just before handoff, after it was verified and the bitmap was leased.

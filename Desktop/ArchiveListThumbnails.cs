@@ -93,6 +93,23 @@ internal static class ArchiveListThumbnails
             return true;
         }
 
+        // The worker has just resolved the current post. Keep its occurrence proof through the UI handoff.
+        internal Bitmap? TryGetCachedSized(PixelSize size)
+        {
+            if (OperatingSystem.IsWindows() || TryGetCachedImage(_row, size) is not { } hit) return null;
+            bool verified = false;
+            try
+            {
+                verified = TryUseMemo();
+                if (verified) PerformanceDiagnostics.Record("archive.list.preview", "cached", asset: _row.Asset.AssetId);
+                return verified ? hit : null;
+            }
+            finally
+            {
+                if (!verified) MediaTileThumbnails.Release(hit);
+            }
+        }
+
         internal void Retain(Stream source)
         {
             _originalHandle = source;

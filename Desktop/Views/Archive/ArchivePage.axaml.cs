@@ -1455,7 +1455,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
                         { AttachmentResolution = resolved };
                         ArchiveAssetRow assetRow = new(resolved.Snapshot, resolved.Asset);
                         if (ArchiveListThumbnails.Kind(assetRow) == SavedMediaKind.Image) occurrence = new(assetRow);
-                        bitmap = await ArchiveListThumbnails.LoadAsync(assetRow, posterCacheDirectory: null, loading.Token,
+                        bitmap = occurrence?.TryGetCachedSized(size) ?? await ArchiveListThumbnails.LoadAsync(assetRow, posterCacheDirectory: null, loading.Token,
                             _thumbnailGate, target: size, verifyOccurrence: true, imageOccurrence: occurrence);
                     }
                 }

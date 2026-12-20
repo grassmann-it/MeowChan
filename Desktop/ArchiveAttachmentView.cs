@@ -646,7 +646,7 @@ public sealed class ArchiveAttachmentView : UserControl
         TopLevel? scaleOwner = null;
         void OnPreviewScaleChanged(object? sender, EventArgs e)
         {
-            if (_visible && DataContext is ArchiveAttachmentRow { Compact: true } row && (row.LoadListPreview != null || row.LoadSized != null))
+            if (_visible && DataContext is ArchiveAttachmentRow { Compact: true } row && (row.LoadListPreview != null || row.LoadSized != null || row.TryGetCachedSized != null))
                 RefreshThreadListPreview();
         }
         AttachedToVisualTree += (_, _) =>
@@ -1058,7 +1058,8 @@ public sealed class ArchiveAttachmentView : UserControl
         if (!_visible || !IsEffectivelyVisible || _bitmap != null || DataContext is not ArchiveAttachmentRow row) return;
         var loadList = row.LoadListPreview;
         var loadSized = row.Compact ? row.LoadSized : null;
-        if (loadList == null && loadSized == null && row.LoadThumbnail == null) return;
+        var cached = row.Compact && loadList == null ? row.TryGetCachedSized : null;
+        if (loadList == null && loadSized == null && row.LoadThumbnail == null && cached == null) return;
         if (GetLoadingSuspended(this))
         {
             Interlocked.Increment(ref LoadsSkippedWhileSuspended);
@@ -1073,6 +1074,15 @@ public sealed class ArchiveAttachmentView : UserControl
             return;
         }
         _reloadAfterDrain = false;
+        int edge = loadList != null || loadSized != null || cached != null
+            ? (int)Math.Ceiling(GetValue(ThreadListPreviewSizeProperty) * (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1)) : 0;
+        if (cached?.Invoke(edge, edge) is { } hit)
+        {
+            ScrollWorkProbe.Count(ScrollWorkProbe.Phase.ThumbnailCacheHit);
+            PresentBitmap(hit);
+            return;
+        }
+        if (loadList == null && loadSized == null && row.LoadThumbnail == null) return;
         ClearPreviewStatus();
         // The compact slot already shows its loading placeholder; a text line would force a second text layout after Arrange.
         if (!row.Compact) _status.Text = Texts.T("archive.loadingThumbnail");
@@ -1106,6 +1116,12 @@ public sealed class ArchiveAttachmentView : UserControl
             _image.Source = bitmap;
             _image.IsVisible = bitmap != null;
             if (bitmap != null && WantsEnlarged) OpenActions.Start(EnlargeAsync, "reader.preview.enlarge");
+            if (bitmap != null && row.Compact)
+            {
+                _status.IsVisible = false;
+                _retry.IsVisible = false;
+                return;
+            }
             bool video = !row.IsPreviewOnly && MeowChan.Gallery.SavedMediaTypes.Classify(row.Shown.OriginalFileName ?? string.Empty)
                 == MeowChan.Gallery.SavedMediaKind.Video;
             _status.IsVisible = bitmap == null && !(video && row.IsDifferentSavedVersion && InlineVideoOffered);
@@ -1119,8 +1135,6 @@ public sealed class ArchiveAttachmentView : UserControl
             {
                 if (loadList != null || loadSized != null)
                 {
-                    double scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-                    int edge = (int)Math.Ceiling(GetValue(ThreadListPreviewSizeProperty) * scaling);
                     if (loadList != null) list = loadList(edge, edge, Current, PresentBitmap, loading.Token);
                     else pending = loadSized!(edge, edge, loading.Token);
                 }

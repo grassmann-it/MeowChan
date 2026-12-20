@@ -31,8 +31,7 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
     // One 60 Hz frame on desktop. Headless measures layout and dispatcher work separately from Skia.
     internal const double NativeStepP95Milliseconds = 16;
     private const double HeadlessAppStepP95Milliseconds = 33;
-    // Existing archive bind and loading-thumbnail work are tracked for optimization in 1.2.1.
-    private const double ArchiveListAppStepP95Milliseconds = 100;
+    private const double ArchiveListAppStepP95Milliseconds = HeadlessAppStepP95Milliseconds;
     private const double LoadingMediaAppStepP95Milliseconds = 100;
     private const double MediaMeasureP95Milliseconds = 8;
     // Managed UI-thread bytes, averaged over the scroll. Skia pixel buffers and worker allocations are separate.
@@ -277,6 +276,50 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
                 Assert.False(star.IsVisible);
                 Assert.Same(content, star.Content);
             }
+        }
+        finally
+        {
+            try { page.EndLifetime(); }
+            finally { window.Close(); }
+        }
+    });
+
+    [Fact]
+    public void ArchiveListReusesCachedThumbnailsWithoutStartingLoads() => Run(() =>
+    {
+        ArchivePage page = new() { ArchiveLayoutPreference = "List" };
+        ListBox list = page.FindControl<ListBox>("ArchiveThreads")!;
+        int loads = 0;
+        list.ItemsSource = Enumerable.Range(0, TileCount).Select(index =>
+        {
+            string id = index.ToString(CultureInfo.InvariantCulture);
+            return new ArchiveThreadRow(new ArchiveThreadSummary(new ResourceId("offline", "archive", id),
+                "https://offline.invalid/" + id, "Thread " + id, string.Empty,
+                ThreadSourceState.Archived, false, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, 1, 1))
+            {
+                PreviewText = "Archived excerpt " + id,
+                PreviewAttachment = new ArchiveAttachmentRow(new CapturedAttachment(1, id, OriginalFileName: id + ".png"))
+                {
+                    Compact = true,
+                    KnownAspect = 1,
+                    TryGetCachedSized = (_, _) => new WriteableBitmap(new PixelSize(1, 1), new Vector(96, 96)),
+                    LoadSized = (_, _, _) => { Interlocked.Increment(ref loads); return Task.FromResult<Bitmap?>(null); }
+                }
+            };
+        }).ToArray();
+        Window window = new() { Width = 1280, Height = 800, Content = page, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            ScrollViewer scroll = ScrollOf(list);
+            Control first = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(0));
+            ScrollResult result = MeasureList("Archive list (warm preview cache)", window, list, scroll,
+                Math.Max(1, first.Bounds.Height / 2), appBudgetMs: HeadlessAppStepP95Milliseconds);
+            Assert.InRange(result.MeanBindBytes, 0, ArchiveListMaxMeanBindBytesPerStep);
+            Assert.True(result.CacheHits > 0);
+            Assert.Equal(0, result.ThumbnailRequests);
+            Assert.Equal(0, loads);
         }
         finally
         {
