@@ -372,7 +372,9 @@ public sealed class NarrowShellLayoutTests : IDisposable
             Assert.Equal("columns", MenuIcons.KeyOf(Assert.IsType<Border>(box.Child)));
         else
         {
-            TextBlock label = Assert.IsType<TextBlock>(box.Child);
+            StackPanel selection = Assert.IsType<StackPanel>(box.Child);
+            Assert.Equal("columns", MenuIcons.KeyOf(Assert.IsType<Border>(selection.Children[0])));
+            TextBlock label = Assert.IsType<TextBlock>(selection.Children[1]);
             Assert.Equal(Texts.T("mode.advanced"), label.Text);
             Assert.Equal(Avalonia.Media.TextTrimming.None, label.TextTrimming);
         }

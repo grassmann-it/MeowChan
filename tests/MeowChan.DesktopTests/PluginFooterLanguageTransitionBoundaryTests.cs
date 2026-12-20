@@ -147,6 +147,8 @@ public sealed class PluginFooterLanguageTransitionBoundaryTests
         presenter.Dispatcher.VerifyAccess();
         Assert.Same(Dispatcher.UIThread, presenter.Dispatcher);
         presenter.UpdateChild();
-        return Assert.IsType<TextBlock>(presenter.Child);
+        StackPanel selection = Assert.IsType<StackPanel>(presenter.Child);
+        Assert.IsType<Border>(selection.Children[0]);
+        return Assert.IsType<TextBlock>(selection.Children[1]);
     }
 }

@@ -28,6 +28,7 @@ public sealed class ButtonRoleStyleTests
         }
         Assert.Equal(activeHeight, Setting("TextBox, NumericUpDown", "MinHeight"));
         Assert.Equal("{StaticResource Workspace.Size.HeaderIcon}", Setting("Button.header-icon", "Height"));
+        Assert.Equal("{DynamicResource Workspace.Layout.Band.Footer}", Setting("ComboBox.footer-mode", "MinHeight"));
     }
 
     [Fact]

@@ -1767,7 +1767,7 @@
     <Style Selector="WrapPanel[Orientation=Horizontal] > CheckBox, StackPanel[Orientation=Horizontal] > CheckBox">
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="ComboBox.footer-mode"><Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" /></Style>
+    <Style Selector="ComboBox.footer-mode"><Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.Band.Footer}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" /></Style>
     <Style Selector="controls|PageHeader">
         <Setter Property="Spacing" Value="{DynamicResource Workspace.Layout.Space.PageInset}" />
     </Style>
