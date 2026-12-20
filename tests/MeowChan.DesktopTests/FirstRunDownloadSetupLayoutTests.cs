@@ -63,6 +63,10 @@ public sealed class FirstRunDownloadSetupLayoutTests
                 for (int i = 0; i < cells.Length; i++)
                 {
                     Rect cell = cells[i];
+                    CheckBox toggle = Assert.IsType<CheckBox>(list.Children[i]);
+                    TextBlock caption = Assert.IsType<TextBlock>(toggle.Content);
+                    Assert.Single(caption.TextLayout.TextLines);
+                    Assert.Equal(AutomationProperties.GetName(toggle), ToolTip.GetTip(toggle));
                     Assert.InRange(cell.Left - cells[i % 2].Left, -1, 1);
                     Assert.InRange(cell.Top, 0, viewport.Bounds.Height);
                     Assert.InRange(cell.Bottom, cell.Top, viewport.Bounds.Height);
