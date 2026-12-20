@@ -42,7 +42,7 @@ internal static class RateAndTagWindowFixture
         RunMediaPage((window, page, _) => test(window, page), duplicateBytes: false);
 
     internal static void RunMediaPage(Func<MainWindow, MediaPage, DesktopSessionHost, Task> test,
-        bool duplicateBytes, WorkView workView = WorkView.Advanced, double width = 1440) =>
+        bool duplicateBytes, WorkView workView = WorkView.Advanced, double width = 1440, bool selectFirst = true) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -78,7 +78,7 @@ internal static class RateAndTagWindowFixture
                     return page.Grid.ItemCount == 1 && page.Grid.ContainerFromIndex(0) != null
                         && page.Tiles is [{ } tile] && tile.Occurrences.Count == (duplicateBytes ? 2 : 1);
                 }, "the Media page to show the saved picture");
-                page.Grid.SelectedIndex = 0;
+                if (selectFirst) page.Grid.SelectedIndex = 0;
                 try { await test(window, page, session); }
                 finally { QuickTagPopover.Current?.Close(); }
             }

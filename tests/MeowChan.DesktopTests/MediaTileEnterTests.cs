@@ -181,10 +181,9 @@ public sealed class MediaTileEnterTests
 
     [Fact]
     public void TheMediaPanelWithoutSelectionShowsTheQuietSharedStateUntilATileIsSelected() =>
-        RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page, _) =>
         {
             page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
-            page.Grid.SelectedIndex = -1;
             ContextGestures.Settle(window);
             Assert.Equal(-1, page.Grid.SelectedIndex);
             ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
@@ -204,7 +203,7 @@ public sealed class MediaTileEnterTests
             await BooruTestSupport.WaitAsync(() => page.PanelRow?.Index == 0 && panel.CanUseMediaActions
                 && panel.Load.ShownKey == panel.DescribedMediumKey, "the first verified picture in the panel");
             Assert.False(empty.IsEffectivelyVisible);
-        });
+        }, duplicateBytes: false, selectFirst: false);
 
     [Fact]
     public void TheFocusedPanelFrameOnlyOpensItsMediumThroughTheGalleryBinding() => Run(fixture =>
