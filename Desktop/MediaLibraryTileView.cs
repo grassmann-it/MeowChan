@@ -1043,9 +1043,12 @@ internal sealed partial class MediaLibraryTileView : UserControl
                 Interlocked.Decrement(ref _pendingLoads);
         }
 
-        internal void CancelAndRelease()
+        // CancelAsync marks the token immediately. Keep the tile's reference until callbacks
+        // (including the decoder and semaphore wait) have finished away from scroll layout.
+        internal async Task CancelAndReleaseAsync()
         {
-            try { _cts.Cancel(); }
+            try { await _cts.CancelAsync().ConfigureAwait(false); }
+            catch (AggregateException error) { Serilog.Log.Warning(error, "A thumbnail cancellation callback failed"); }
             finally { Release(); }
         }
 
@@ -1157,7 +1160,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         if (_loading is { } loading)
         {
             _loading = null;
-            loading.CancelAndRelease();
+            _ = loading.CancelAndReleaseAsync();
         }
         _tile.SetLoading(false);
         _tile.Thumbnail = null;

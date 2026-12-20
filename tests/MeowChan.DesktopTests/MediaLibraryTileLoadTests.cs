@@ -22,6 +22,7 @@ public sealed class MediaLibraryTileLoadTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         int pendingBefore = MediaLibraryTileView.PendingThumbnailLoads;
+        TaskCompletionSource<bool> cancelledOnUi = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<bool> enteredCancelable = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<bool> enteredLate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<Bitmap?> lateResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -33,6 +34,7 @@ public sealed class MediaLibraryTileLoadTests
             Height = 200,
             ThumbnailLoader = async (_, token) =>
             {
+                token.Register(() => cancelledOnUi.TrySetResult(Dispatcher.UIThread.CheckAccess()));
                 enteredCancelable.TrySetResult(true);
                 await Task.Delay(Timeout.InfiniteTimeSpan, token);
                 return null;
@@ -64,6 +66,7 @@ public sealed class MediaLibraryTileLoadTests
             host.IsVisible = false;
             BooruComponentDispatcher.WaitUntil(() => MediaLibraryTileView.PendingThumbnailLoads == pendingBefore,
                 "cancelled thumbnail load to retire off the UI thread");
+            Assert.False(BooruComponentDispatcher.Wait(cancelledOnUi.Task));
 
             Assert.Equal(cancelledBefore + 1, MediaLibraryTileView.CancelledThumbnailLoads);
             Assert.Equal(completedBefore, MediaLibraryTileView.CompletedThumbnailLoads);

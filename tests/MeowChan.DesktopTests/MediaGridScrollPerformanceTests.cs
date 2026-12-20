@@ -32,7 +32,7 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
     internal const double NativeStepP95Milliseconds = 16;
     private const double HeadlessAppStepP95Milliseconds = 33;
     private const double ArchiveListAppStepP95Milliseconds = HeadlessAppStepP95Milliseconds;
-    private const double LoadingMediaAppStepP95Milliseconds = 100;
+    private const double LoadingMediaAppStepP95Milliseconds = HeadlessAppStepP95Milliseconds;
     private const double MediaMeasureP95Milliseconds = 8;
     // Managed UI-thread bytes, averaged over the scroll. Skia pixel buffers and worker allocations are separate.
     private const long MaxMeanBytesPerStep = 512 * 1024;
@@ -124,6 +124,7 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
     {
         int pendingBefore = MediaLibraryTileView.PendingThumbnailLoads;
         int started = 0, cancelled = 0;
+        TaskCompletionSource<CancellationToken> firstDecode = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<Bitmap?> late = new(TaskCreationOptions.RunContinuationsAsynchronously);
         MediaLibraryTileRow[] rows = Enumerable.Range(0, TileCount).Select(index => CreateRow(index, null)).ToArray();
         MediaPage page = new(_ => throw new InvalidOperationException("The scroll fixture uses synthetic rows."))
@@ -133,6 +134,7 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             {
                 if (Interlocked.Increment(ref started) != 1) return MakeBitmap();
                 using CancellationTokenRegistration registration = token.Register(() => Interlocked.Increment(ref cancelled));
+                firstDecode.SetResult(token);
                 return await late.Task;
             }
         };
@@ -146,8 +148,9 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             BooruComponentDispatcher.WaitUntil(() =>
             {
                 window.UpdateLayout();
-                return Volatile.Read(ref started) > 1 && ShownContainers().Any();
+                return firstDecode.Task.IsCompletedSuccessfully && Volatile.Read(ref started) > 1 && ShownContainers().Any();
             }, "some synthetic thumbnails to be visible while the first decode is pending");
+            CancellationToken firstToken = BooruComponentDispatcher.Wait(firstDecode.Task);
             MediaTilePanel panel = Assert.IsType<MediaTilePanel>(grid.ItemsPanelRoot);
             ScrollViewer scroll = ScrollOf(grid);
             ListBoxItem focused = ShownContainers().First();
@@ -172,7 +175,10 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             host.IsVisible = false;
             Assert.Equal(0, panel.MediaContainerCounts.Spare);
             Assert.Equal(0, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.MediaGrid).Leases);
-            Assert.True(Volatile.Read(ref cancelled) > 0);
+            // CancelAsync must cancel the token immediately. Its worker callback must finish before the late result.
+            Assert.True(firstToken.IsCancellationRequested);
+            BooruComponentDispatcher.WaitUntil(() => Volatile.Read(ref cancelled) > 0, "the cancelled decoder's callback");
+            Assert.Equal(1, Volatile.Read(ref cancelled));
             Log("page hidden", panel);
 
             grid.ItemsSource = Enumerable.Range(0, TileCount).Select(index => CreateRow(index, null)).ToArray();
