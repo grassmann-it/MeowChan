@@ -81,7 +81,12 @@ public sealed class MediaPageSelectionLayoutTests
         page.AttachMediaTrash(() => Task.CompletedTask,
             (_, _, _) => throw new InvalidOperationException("Layout must not move any files."), delete: null);
         page.IsAvailable = true;
-        page.ApplyLayout(page.PageLayout with { Panel = false, TagList = false }, save: false);
+        // Measure the selection strip without a panel on both sides of the wide threshold.
+        page.ApplyLayout(page.PageLayout with
+        {
+            Panel = false, TagList = false,
+            PanelClosedWide = page.PageLayout.PanelClosedWide.Set(WorkView.Advanced, true)
+        }, save: false);
         page.ApplyWorkView(WorkView.Advanced, viewChanged: true);
         ((Decorator)fixture.RootControl).Child = null;
         Window window = new() { Content = page, Width = 1200, Height = 750 };
@@ -108,6 +113,7 @@ public sealed class MediaPageSelectionLayoutTests
             {
                 BooruReviewTestPlatform.Resize(window, width);
                 Layout();
+                Assert.False(page.IsPanelShown);
                 Assert.True(row.IsEffectivelyVisible && row.Bounds.Width > 0);
             }
             void CheckActions(string[] order, bool widening = false)
