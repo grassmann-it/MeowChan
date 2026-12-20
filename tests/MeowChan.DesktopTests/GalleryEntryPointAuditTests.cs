@@ -219,11 +219,16 @@ public sealed class GalleryEntryPointAuditTests
         {
             player.SetExternalTransportHost(new Panel());
             Size viewport = new(800, 600);
-            player.Measure(viewport);
-            player.Arrange(new Rect(viewport));
-            Assert.Equal(new Rect(viewport), player.SurfaceControl.Bounds);
-            Assert.True(GalleryEdgeHit.At(new Point(799, 300), player.SurfaceControl.Bounds.Size).Post);
-            Assert.True(GalleryEdgeHit.At(new Point(400, 599), player.SurfaceControl.Bounds.Size).Controls);
+            Window host = new() { Content = player, Width = viewport.Width, Height = viewport.Height };
+            try
+            {
+                host.Show();
+                ContextGestures.Settle(host);
+                Assert.Equal(new Rect(viewport), player.SurfaceControl.Bounds);
+                Assert.True(GalleryEdgeHit.At(new Point(799, 300), player.SurfaceControl.Bounds.Size).Post);
+                Assert.True(GalleryEdgeHit.At(new Point(400, 599), player.SurfaceControl.Bounds.Size).Controls);
+            }
+            finally { host.Close(); }
         }
     });
 

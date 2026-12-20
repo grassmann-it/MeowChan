@@ -566,13 +566,15 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             if (_transportWindow != null) _transportWindow.Deactivated -= OnWindowDeactivated;
             _transportWindow = null;
         };
-        _lifetime.CleanupAccepted += () => Dispatcher.UIThread.Post(() =>
+        // Cleanup may outlive the session that created this control.
+        Dispatcher owner = Dispatcher.UIThread;
+        _lifetime.CleanupAccepted += () => owner.Post(() =>
         {
             if (!_lifetime.HasCleanupPending) return;
             _isPlaying = false; _canSeek = false;
             EnableTransport(false); RefreshTransportPresentation();
         });
-        _lifetime.Cleanup.Pending += evidence => Dispatcher.UIThread.Post(() =>
+        _lifetime.Cleanup.Pending += evidence => owner.Post(() =>
         {
             // A newer show owns its own status. Cleanup diagnostics never make transport usable.
             VideoCleanupEvidence current = _lifetime.Cleanup.Evidence;

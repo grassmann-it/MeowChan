@@ -517,7 +517,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
     }
 
     [Fact]
-    public void GearPlacementEntriesStayOnReaderAndTaggingAndAreSuppressedOnMedia()
+    public void GearPlacementEntriesStayOnReaderAndTaggingAndAreSuppressedOnMedia() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
         foreach ((string context, bool expectGearPlacement) in new[] { ("reader", true), ("tagging", true), ("media", false) })
@@ -538,7 +538,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         MenuFlyout lateMenu = Assert.IsType<MenuFlyout>(lateMedia.SettingsButton.Flyout);
         Assert.DoesNotContain(lateMenu.Items.OfType<MenuItem>(),
             item => item.Name?.StartsWith("ReaderMediaSidebarPlacement", StringComparison.Ordinal) == true);
-    }
+    });
 
     // ---- 3. Media page matrix (640/950/1280/1920 × 480/900), horizontal layout, resize, Esc/✕, live video ----
 
