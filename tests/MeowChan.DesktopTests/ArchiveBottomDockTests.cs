@@ -125,6 +125,8 @@ public sealed class ArchiveBottomDockTests
         {
             KeyEventArgs press = new() { RoutedEvent = InputElement.KeyDownEvent, Source = source, Key = key, KeyModifiers = modifiers };
             source.RaiseEvent(press);
+            // The popover tracks held keys across openings to swallow repeats.
+            source.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Source = source, Key = key, KeyModifiers = modifiers });
             return press;
         }
     });
