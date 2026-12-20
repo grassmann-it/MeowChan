@@ -620,6 +620,10 @@ public sealed class BooruListLayoutTests
         Assert.True(retryLoad.IsEffectivelyEnabled);
         Assert.Contains("KiB", Find<TextBlock>(local, "BooruListStatus:101").Text);
         Assert.True(Find<Border>(local, "BooruResultLocal:101").IsVisible);
+        Border savedLabel = Find<Border>(local, "BooruResultLocal:101");
+        Assert.False(savedLabel.IsHitTestVisible);
+        Assert.Equal(default(Thickness), savedLabel.BorderThickness);
+        Assert.Equal("✓ " + Texts.T("booru.panel.saved"), Assert.IsType<TextBlock>(savedLabel.Child).Text);
         Border withdrawn = fixture.Card("104");
         Rect badge = Bounds(Find<Border>(withdrawn, "BooruResultWithdrawn:104"), withdrawn);
         Assert.True(Bounds(fixture.Frame("104"), withdrawn).Contains(badge));
