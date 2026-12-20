@@ -82,8 +82,11 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
 
                 // Returning labels need extra room. Compare two returns from the
                 // same narrow layout, keeping the initial wide step as the baseline.
+                var initial = Projection(bar);
                 ReturnToWide();
                 var wideProjection = Projection(bar);
+                Assert.Equal(initial.Select(item => (item.Item, item.Inline)),
+                    wideProjection.Select(item => (item.Item, item.Inline)));
                 ReturnToWide();
 
                 void ReturnToWide()

@@ -371,6 +371,8 @@ public sealed class ReaderGroupsDialogInteractionTests
                     Assert.Equal(Texts.T("readerGroups.watchedNoPosts"), statusText.Text);
                     Assert.Equal(statusText.Text, ToolTip.GetTip(status));
                     Assert.InRange(status.Bounds.Width, 1, 180);
+                    Assert.Equal(Avalonia.Media.TextWrapping.Wrap, statusText.TextWrapping);
+                    Assert.DoesNotContain(statusText.TextLayout.TextLines, line => line.HasCollapsed);
                     Assert.InRange(statusText.TextLayout.TextLines.Count, 1, 2);
                     Assert.True(statusText.TextLayout.Height <= statusText.Bounds.Height);
 
