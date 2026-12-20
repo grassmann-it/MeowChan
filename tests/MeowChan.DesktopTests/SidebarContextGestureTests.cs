@@ -55,13 +55,18 @@ public sealed class SidebarContextGestureTests
         var row = Assert.Single(list.Items.OfType<TaggingQueueRow>(), row => row.Key == entries[1].Key);
         list.SelectedItem = row;
         page.FocusContent(row.Key);
+        // The post summary is read separately after the picture is exposed. Its
+        // section changes the frame height even when the image metadata is ready.
+        MediaInfoSections sections = Assert.IsType<MediaInfoSections>(sidebar.SectionFocusScope);
+        MediaInfoSection post = Assert.Single(sections.Sections, section => section.Kind == MediaInfoSectionKind.Post);
         await BooruTestSupport.WaitAsync(() =>
         {
             window.UpdateLayout();
             return sidebar.HeaderLine.Contains("b.png", StringComparison.Ordinal)
                 && picture.IsEffectivelyVisible && picture.Source != null && sidebar.CanUseMediaActions
-                && sidebar.MetadataTask.IsCompleted && sidebar.IsLocalPictureExposed && !sidebar.IsShowingStalePicture;
-        }, "the Tagging sidebar image for b.png");
+                && sidebar.MetadataTask.IsCompleted && sidebar.IsLocalPictureExposed && !sidebar.IsShowingStalePicture
+                && post.HasContent;
+        }, "the Tagging sidebar image and archived post for b.png");
         Control frame = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarFrame");
         var clipboard = Assert.IsAssignableFrom<IClipboard>(window.Clipboard);
         await clipboard.SetTextAsync("before the context click");
@@ -77,7 +82,7 @@ public sealed class SidebarContextGestureTests
                 if (picture.TranslatePoint(new Rect(picture.Bounds.Size).Center, window) is not { } center) return false;
                 window.MouseMove(center);
                 ContextGestures.Settle(window);
-                return picture.IsPointerOver && sidebar.CanUseMediaActions && !sidebar.IsShowingStalePicture
+                return post.HasContent && picture.IsPointerOver && sidebar.CanUseMediaActions && !sidebar.IsShowingStalePicture
                     && picture.TranslatePoint(new Rect(picture.Bounds.Size).Center, window) is { } current
                     && current.Equals(center);
             }, "the pointer over the settled b.png picture");
