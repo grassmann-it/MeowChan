@@ -73,7 +73,7 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(false)]
-    [InlineData(true, Skip = "1.2.1: the combined cold layout and warm index probe exceeds 50 ms; profile layout and index work separately.")]
+    [InlineData(true, Skip = "1.2.2 r328 A-Index: split warm publication, tile layout and sidebar mounting to meet the 50 ms UI budget.")]
     public void WarmIndexStaysInteractiveDuringHeldRefresh(bool enforceFrameBudget) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -176,6 +176,7 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
             Button refreshButton = page.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "MediaRefresh");
             Mark("test.refresh");
             refreshButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Mark("test.refresh.dispatched");
             ContextGestures.Settle(window);
             Mark("test.refresh.settled");
 
@@ -191,6 +192,7 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
             // Immediate interaction while index update is still running: select, open in gallery, favorite, tag.
             Mark("test.select");
             page.Grid.SelectedIndex = 0;
+            Mark("test.select.changed");
             ContextGestures.Settle(window);
             Mark("test.select.settled");
             MediaLibraryTileRow firstRow = Assert.IsType<MediaLibraryTileRow>(page.Grid.SelectedItem);
@@ -263,6 +265,13 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
                     + $"{item.Phase} {Stopwatch.GetElapsedTime(0, item.Value).TotalMilliseconds:F1} ms");
             }
         }
+        // These phases need not fall in the three longest gaps. First layout spans binding
+        // through realization, so its elapsed time includes work reported by other scopes.
+        foreach (PerformanceEvent phase in diagnostics.Events.Where(item => item.Thread == uiThread
+            && item.Outcome == "end" && item.Phase is "media.page.dataCallback.cached" or "media.grid.firstLayout"
+                or "media.panel.create" or "media.panel.mountDeferred" or "media.panel.attach" or "media.page.dataCallback.publish"))
+            output.WriteLine($"  {phase.Phase} ended at {Stopwatch.GetElapsedTime(startedAt, phase.Timestamp).TotalMilliseconds:F1} ms "
+                + $"after {Stopwatch.GetElapsedTime(0, phase.Value).TotalMilliseconds:F1} ms");
         foreach (PerformanceEvent marker in diagnostics.Events.Where(item => item.Outcome == "mark"))
             output.WriteLine($"  {Stopwatch.GetElapsedTime(startedAt, marker.Timestamp).TotalMilliseconds:F1} ms {marker.Phase}");
     }
