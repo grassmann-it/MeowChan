@@ -39,6 +39,20 @@ public partial class MainWindow
             NotificationType.Warning, operation: "plugins.repair.review");
     }
 
+    // Reuse the local lists behind the Downloads tab, including all instances of the source.
+    private int? SourceWatcherCount(string sourceId)
+    {
+        int? count = null;
+        foreach (var source in _downloadsWatcherSources.Values)
+        {
+            if (source.Services.Search.ProviderId != sourceId) continue;
+            var view = source.Model.View;
+            if (view.Status is not (BooruWatcherListStatus.Ready or BooruWatcherListStatus.Empty)) return null;
+            count = (count ?? 0) + view.Rows.Count(row => row.Watcher.Status != BooruWatcherStatus.Removed);
+        }
+        return count;
+    }
+
     private void InitializePluginPage()
     {
         _pluginsPage = _sourcesPage!.PluginManagement;
@@ -54,6 +68,7 @@ public partial class MainWindow
         _sourcesPage.GetSourceMediaIntegrityPolicies = _session.GetSourceMediaIntegrityPolicies;
         _sourcesPage.SetSourceMediaIntegrityPermission = _session.SetSourceMediaIntegrityPermissionAsync;
         _sourcesPage.IsBooruSourceActive = _session.IsBooruSourceActive;
+        _sourcesPage.GetBooruWatcherCount = SourceWatcherCount;
         _sourcesPage.ResolveBooruAccountScope = ResolveBooruAccountScope;
         _sourcesPage.OpenBooruAccount = OpenBooruAccount;
         _pluginsPage.ResolveBooruAccountScope = ResolveBooruAccountScope;

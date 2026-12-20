@@ -1196,6 +1196,7 @@
     "sources.overview.pick": "Wybierz źródło, aby zobaczyć szczegóły, ustawienia i konta.",
     "sources.overview.session": "Stan dotyczy bieżącej sesji aplikacji. Dostępność witryn nie jest tutaj sprawdzana.",
     "sources.overview.conflict": "Więcej niż jedna wtyczka deklaruje to źródło.",
+    "sources.overview.idle": "Źródła bez aktywności ({0})",
     "sources.overview.attentionActive.few": "{0} aktywne źródła wymagają uwagi",
     "sources.overview.attentionOff.few": "{0} nieaktywne źródła z nierozwiązanym problemem",
     "sources.overview.noMatches": "Żadne źródło nie pasuje do wyszukiwania i filtra stanu.",

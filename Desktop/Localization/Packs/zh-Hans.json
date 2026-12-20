@@ -1157,6 +1157,7 @@
     "sources.overview.pick": "选择来源以查看详情、设置和账号。",
     "sources.overview.session": "状态反映当前应用会话。此处不会检查网站是否可访问。",
     "sources.overview.conflict": "有多个插件声明了此来源。",
+    "sources.overview.idle": "无活动的来源 ({0})",
     "sources.overview.noMatches": "没有来源符合搜索条件和状态筛选。",
     "settings.reset": "重置此节…",
     "settings.reset.all": "重置所有可编辑设置",

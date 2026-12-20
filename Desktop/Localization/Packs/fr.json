@@ -1181,6 +1181,7 @@
     "sources.overview.pick": "Sélectionnez une source pour voir ses détails, ses paramètres et ses comptes.",
     "sources.overview.session": "L’état décrit la session actuelle. La disponibilité des sites n’est pas vérifiée ici.",
     "sources.overview.conflict": "Plusieurs extensions déclarent cette source.",
+    "sources.overview.idle": "Sources sans activité ({0})",
     "sources.overview.noMatches": "Aucune source ne correspond à la recherche et au filtre d’état.",
     "settings.reset": "Réinitialiser la section…",
     "settings.reset.all": "Réinitialiser tous les paramètres modifiables",

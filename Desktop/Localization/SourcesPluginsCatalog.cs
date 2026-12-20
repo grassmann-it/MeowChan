@@ -31,5 +31,6 @@ internal static class SourcesPluginsCatalog
         ("sources.overview.pick", "Select a source for details, settings and accounts.", "Wähle eine Quelle für Details, Einstellungen und Konten."),
         ("sources.overview.session", "Status describes this app session. Website availability is not checked here.", "Der Status beschreibt diese Sitzung. Ob eine Website erreichbar ist, wird hier nicht geprüft."),
         ("sources.overview.conflict", "More than one plugin declares this source.", "Mehrere Plugins geben dieselbe Quelle an."),
+        ("sources.overview.idle", "Sources without activity ({0})", "Quellen ohne Aktivität ({0})"),
     ];
 }

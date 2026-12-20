@@ -1181,6 +1181,7 @@
     "sources.overview.pick": "Selecciona una fuente para ver sus detalles, ajustes y cuentas.",
     "sources.overview.session": "El estado corresponde a la sesión actual. Aquí no se comprueba la disponibilidad de los sitios.",
     "sources.overview.conflict": "Hay varios complementos que declaran esta fuente.",
+    "sources.overview.idle": "Fuentes sin actividad ({0})",
     "sources.overview.noMatches": "Ninguna fuente coincide con la búsqueda y el filtro de estado.",
     "settings.reset": "Restablecer sección…",
     "settings.reset.all": "Restablecer todos los ajustes editables",

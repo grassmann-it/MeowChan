@@ -1181,6 +1181,7 @@
     "sources.overview.pick": "Seleziona una fonte per vedere dettagli, impostazioni e account.",
     "sources.overview.session": "Lo stato si riferisce alla sessione corrente. Qui non viene verificata la disponibilità dei siti.",
     "sources.overview.conflict": "Più plugin dichiarano questa fonte.",
+    "sources.overview.idle": "Fonti senza attività ({0})",
     "sources.overview.noMatches": "Nessuna fonte corrisponde alla ricerca e al filtro di stato.",
     "settings.reset": "Reimposta sezione…",
     "settings.reset.all": "Reimposta tutte le impostazioni modificabili",

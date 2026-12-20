@@ -1181,6 +1181,7 @@
     "sources.overview.pick": "Selecione uma fonte para ver detalhes, configurações e contas.",
     "sources.overview.session": "O status descreve a sessão atual do aplicativo. A disponibilidade dos sites não é verificada aqui.",
     "sources.overview.conflict": "Mais de um plugin declara esta fonte.",
+    "sources.overview.idle": "Fontes sem atividade ({0})",
     "sources.overview.noMatches": "Nenhuma fonte corresponde à pesquisa e ao filtro de status.",
     "settings.reset": "Redefinir seção…",
     "settings.reset.all": "Redefinir todas as configurações editáveis",

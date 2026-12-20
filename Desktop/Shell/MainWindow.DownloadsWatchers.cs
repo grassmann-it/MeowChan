@@ -120,6 +120,8 @@ public partial class MainWindow
             PublishDownloadsWatcherDetails();
             RenderDownloadsWatchers();
             if (read) ReadDownloadsWatcherDetails();
+            if (read && !_isClosing && _selectedPage == WorkspacePage.Sources)
+                _sourcesPage?.RefreshWatcherCounts();
         }, TimeSpan.FromMilliseconds(500));
         _downloadsWatcherClock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _downloadsWatcherClock.Tick += (_, _) =>
