@@ -56,6 +56,8 @@ public partial class ArchivePage
         _hoverEnlarge?.Configure(media);
         _sidebarDock?.RefreshHeader();
         DescribeThreadListHeader();
+        _archiveWideSidebar?.Request();
+        _readerWideSidebar?.Request();
         LayoutMediaSidebar();
         ApplyInlineVideoLive(media); // R10: inline video settings act live too // R8: the sidebar switch, side and width act live too
     }

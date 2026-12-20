@@ -22,6 +22,8 @@ internal sealed class WideSidebarLayout
     private IDisposable? _resize;
     private bool _dragging;
     private bool _wide;
+    private bool _usingWideChoice;
+    private bool _pendingFit;
 
     internal WideSidebarLayout(Control page, Func<(bool Enabled, int Threshold)> settings, Action refresh)
     {
@@ -91,14 +93,24 @@ internal sealed class WideSidebarLayout
 
     private void Evaluate()
     {
-        if (Paused || _page.Bounds.Width <= 0) return;
         var (enabled, threshold) = _settings();
+        if (enabled && (Paused || _page.Bounds.Width <= 0)) return;
         bool wide = WideSidebarRule.IsWide(_page.Bounds.Width, _wide, enabled, threshold);
-        if (wide == _wide) return;
+        if (wide == _wide && !_pendingFit) return;
+        _pendingFit = false;
         _wide = wide;
         _refresh();
     }
 
-    internal bool UsesWideChoice(MediaSidebarPlacement placement, bool fitsOnSide) =>
-        WideSidebarRule.UseWideChoice(_wide, placement, fitsOnSide);
+    internal bool UsesWideChoice(MediaSidebarPlacement placement, bool fitsOnSide)
+    {
+        bool use = WideSidebarRule.UseWideChoice(_wide, placement, fitsOnSide);
+        // A splitter can make room without changing the outer page width.
+        if (use && !_usingWideChoice && Paused)
+        {
+            _pendingFit = true;
+            return false;
+        }
+        return _usingWideChoice = use;
+    }
 }

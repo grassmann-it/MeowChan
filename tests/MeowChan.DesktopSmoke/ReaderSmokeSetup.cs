@@ -21,7 +21,7 @@ internal static class ReaderSmokeSetup
             ReaderInlineVideoOptions chosen = ReaderInlineVideoOptions.From(scratch);
             next = next with { Video = next.Video with { Enabled = chosen.Enabled, InPost = chosen.InPost } };
         }
-        if (sidebar is { } shown) next = next with { Sidebar = shown };
+        if (sidebar is { } shown) next = next with { Sidebar = shown, WideSidebarAutoOpen = false };
         page.ApplyReaderMediaPreferences(next);
         return before;
     }

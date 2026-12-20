@@ -97,7 +97,7 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
             page.ArchiveLayoutPreference = "List";
             page.ArchiveSplitPreference = 330;
             page.ArchiveThreadListHiddenPreference = false;
-            page.ApplyReaderMediaPreferences(page.ReaderMedia with { Sidebar = false });
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with { Sidebar = false, WideSidebarAutoOpen = false });
             ResourceId id = new("fixture", "g", "42");
             string subject = "A long thread title " + new string('W', 220);
             ArchivedThreadView fixture = new(

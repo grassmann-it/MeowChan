@@ -23,7 +23,7 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
         Snapshot("1280, sidebar open");
         BooruReviewTestPlatform.Resize(window, 1920);
         Snapshot("1920, after resize");
-        archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = false });
+        archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = false, WideSidebarAutoOpen = false });
         Snapshot("1920, sidebar closed");
         archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = true });
         Snapshot("1920, sidebar reopened");
@@ -245,7 +245,7 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
                     archive.ArchiveThreadListHiddenPreference = false;
                     ListBox threads = Find<ListBox>(archive, "ArchiveThreads");
                     await BooruTestSupport.WaitAsync(() => !archive.IsBusy && threads.Items.Count > 0, "the populated archive list");
-                    archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = sidebar, SidebarAlways = sidebar });
+                    archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = sidebar, SidebarAlways = sidebar, WideSidebarAutoOpen = false });
                     var deadline = TimeSpan.FromSeconds(15);
                     await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread)
                         .WaitAsync(deadline, BooruComponentDispatcher.Cancellation);

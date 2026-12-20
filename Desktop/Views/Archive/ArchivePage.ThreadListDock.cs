@@ -274,6 +274,7 @@ public partial class ArchivePage
             });
             layout.SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) fit.Request(); };
             _largeReaderLayout = layout;
+            _readerWideSidebar = TrackSidebarWidth(layout, large: true);
         }
         Reparent(frame, _largeReaderLayout, 0);
         UpdateLayoutMode();
