@@ -944,6 +944,7 @@ public partial class MainWindow
         }
         else if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
         SidebarGifPlayback.SetSuspended(this, covers);
+        SetValue(WideSidebarLayout.CoveredProperty, covers);
         if (covers)
         {
             // Ursa pagination adorners live in the window's AdornerLayer, not in

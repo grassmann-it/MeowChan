@@ -850,6 +850,10 @@
                     </Border>
                     <TextBlock Text="{Binding FontPickerNote}" Classes="workspace-help" TextWrapping="Wrap" Margin="0,4,0,4" />
                     </StackPanel>
+                    <StackPanel Classes="settings-topic" Tag="media.layout.name">
+                        <TextBlock Text="{Binding WideSidebarLayoutLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <StackPanel x:Name="InterfaceWideSidebarRows" Spacing="0" />
+                    </StackPanel>
                     <StackPanel Classes="settings-topic" Tag="settings.topic.header">
                         <TextBlock Text="{Binding HeaderTopicLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <StackPanel x:Name="InterfacePageHeaderRows" Spacing="0" />

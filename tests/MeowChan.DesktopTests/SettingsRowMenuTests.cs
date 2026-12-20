@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -67,6 +68,52 @@ public sealed class SettingsRowMenuTests : IDisposable
         Assert.False(reset.Available);
         Assert.Equal(Texts.T("feedback.working"), reset.Reason);
         Assert.Equal(125m, editor.RecheckTimer);
+    });
+
+    [Theory]
+    [InlineData("WideSidebarAutoOpenInput")]
+    [InlineData("WideSidebarThresholdInput")]
+    public void ResettingWideOpeningClearsDirectChoicesOnlyOnSave(string id) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        Config config = new()
+        {
+            DownloadPath = profile.Path, ReaderMediaSidebarClosedWide = true, TaggingPagePanelClosedWide = true,
+            MediaLayout = (MediaPageLayout.Standard with { PanelClosedWide = new(true, false, false) }).Format()
+        };
+        Config? saved = null;
+        using SettingsEditor editor = new(config, candidate => { saved = candidate; return Task.CompletedTask; }) { IsAvailable = true };
+        Window window = new() { Content = editor, Width = 1100, Height = 850 };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            var inputs = editor.GetLogicalDescendants().OfType<Control>().ToArray();
+            ToggleSwitch toggle = Assert.Single(inputs.OfType<ToggleSwitch>(), c => c.Name == "WideSidebarAutoOpenInput");
+            NumericUpDown width = Assert.Single(inputs.OfType<NumericUpDown>(), c => c.Name == "WideSidebarThresholdInput");
+            Assert.True(toggle.IsChecked);
+            Assert.Equal(1600m, width.Value);
+            Assert.Equal(1200m, width.Minimum);
+            Assert.Equal(3840m, width.Maximum);
+            toggle.IsChecked = false;
+            toggle.IsChecked = true;
+            Control input = id == toggle.Name ? toggle : width;
+            ContextMenuEntry reset = ResetEntry(editor, input);
+            Assert.True(reset.Available, reset.Reason);
+            reset.Invoke!();
+            AssertAtDefault(editor, input);
+            Assert.True(editor.HasUnsavedChanges);
+            Assert.True(config.HasWideSidebarChoices);
+            Assert.Null(saved);
+            editor.FindControl<Button>("SaveSettingsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            BooruComponentDispatcher.WaitUntil(() => !editor.IsBusy, "wide sidebar settings save");
+            Assert.False(editor.HasError, editor.ErrorMessage);
+            Config draft = Assert.IsType<Config>(saved);
+            Assert.True(draft.WideSidebarResetRequested);
+            Assert.False(draft.HasWideSidebarChoices);
+        }
+        finally { window.Close(); }
     });
 
     [Theory]

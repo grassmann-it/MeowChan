@@ -196,6 +196,7 @@ public partial class Config
         [nameof(InspectorExcerptLines)] = new(InspectorExcerptLinesMinimum, InspectorExcerptLinesMaximum),
         [nameof(MediaPanelAutoWidthPercent)] = new(MediaPanelAutoWidthPercentMinimum, MediaPanelAutoWidthPercentMaximum),
         [nameof(MediaDockAutoHeightPercent)] = new(MediaDockAutoHeightPercentMinimum, MediaDockAutoHeightPercentMaximum),
+        [nameof(WideSidebarThreshold)] = new(WideSidebarThresholdMinimum, WideSidebarThresholdMaximum),
         [nameof(MediaDockColumnsFrom)] = new(MediaDockColumnsFromMinimum, MediaDockColumnsFromMaximum),
         [nameof(MediaDockKeepActionsBelow)] = new(MediaDockKeepActionsBelowMinimum, MediaDockKeepActionsBelowMaximum),
         [nameof(InspectorMediaInfoWidth)] = new(InspectorMediaInfoWidthMinimum, InspectorMediaInfoWidthMaximum),

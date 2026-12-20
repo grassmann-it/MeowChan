@@ -382,6 +382,10 @@ public static class SettingsTransfer
             InspectorCompactThumbnailBelow = source.InspectorCompactThumbnailBelow,
             MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent,
             MediaDockAutoHeightPercent = source.MediaDockAutoHeightPercent,
+            WideSidebarAutoOpen = source.WideSidebarAutoOpen,
+            WideSidebarThreshold = source.WideSidebarThreshold,
+            ReaderMediaSidebarClosedWide = source.ReaderMediaSidebarClosedWide,
+            TaggingPagePanelClosedWide = source.TaggingPagePanelClosedWide,
             MediaDockColumnsFrom = source.MediaDockColumnsFrom,
             MediaDockKeepActionsBelow = source.MediaDockKeepActionsBelow,
             InspectorMediaStrip = source.InspectorMediaStrip,
@@ -1175,6 +1179,8 @@ public static class SettingsTransfer
         nameof(Config.MediaPanelAutoWidthPercent) => rawValue is >= Config.MediaPanelAutoWidthPercentMinimum and <= Config.MediaPanelAutoWidthPercentMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.MediaDockAutoHeightPercent) => rawValue is >= Config.MediaDockAutoHeightPercentMinimum and <= Config.MediaDockAutoHeightPercentMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.WideSidebarThreshold) => rawValue is >= Config.WideSidebarThresholdMinimum and <= Config.WideSidebarThresholdMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.MediaDockColumnsFrom) => rawValue is >= Config.MediaDockColumnsFromMinimum and <= Config.MediaDockColumnsFromMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,

@@ -39,6 +39,9 @@ public partial class SettingsEditor
 
     public string BooruDetailLimitsLabel => Texts.T("settings.booruDetails.limits");
 
+    public string WideSidebarLayoutLabel => Texts.T("media.layout.name");
+    private bool _wideSidebarReset;
+
     private void InitializeCatalogLimitRows()
     {
         AddCatalogLimitRow(nameof(Config.ReaderAutomaticReplyLimit), "settings.reader.replies.limit",
@@ -385,6 +388,13 @@ public partial class SettingsEditor
             Config.PageHeaderTitleMinWidthDefault, Config.PageHeaderTitleMinWidthMinimum, Config.PageHeaderTitleMinWidthMaximum,
             config => config.PageHeaderTitleMinWidth, (config, value) => config.PageHeaderTitleMinWidth = value,
             "settings.unitDip", host: InterfacePageHeaderRows, scope: SettingsResetScope.Interface);
+        AddCatalogToggleRow(nameof(Config.WideSidebarAutoOpen), "media.layout.wideAutoOpen", true,
+            config => config.WideSidebarAutoOpen, (config, value) => config.WideSidebarAutoOpen = value,
+            host: InterfaceWideSidebarRows, scope: SettingsResetScope.Interface);
+        AddCatalogLimitRow(nameof(Config.WideSidebarThreshold), "media.layout.wideThreshold",
+            Config.WideSidebarThresholdDefault, Config.WideSidebarThresholdMinimum, Config.WideSidebarThresholdMaximum,
+            config => config.WideSidebarThreshold, (config, value) => config.WideSidebarThreshold = value,
+            "settings.unitDip", host: InterfaceWideSidebarRows, scope: SettingsResetScope.Interface, hintKey: "settings.booruDetails.range");
         AddCatalogLimitRow(nameof(Config.PhotoHashStartupSeconds), "budgets.photoHashStartupSeconds",
             Config.PhotoHashStartupDefault, Config.PhotoHashStartupMin, Config.PhotoHashStartupMax,
             config => config.PhotoHashStartupSeconds, (config, value) => config.PhotoHashStartupSeconds = value,
@@ -705,6 +715,7 @@ public partial class SettingsEditor
 
     private void UpdateCatalogLimitTexts()
     {
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(WideSidebarLayoutLabel)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(BooruDetailLimitsLabel)));
         foreach (LimitRow row in _catalogLimitRows)
         {
@@ -751,7 +762,21 @@ public partial class SettingsEditor
     private IEnumerable<DefaultSetting> CatalogLimitDefaults() => _catalogLimitRows.Select(row =>
         Number(row.Input, () => row.Input.Value, value => row.Input.Value = value, config => row.Read(config)))
         .Concat(_catalogToggleRows.Select(row =>
-            Flag(row.Input, () => row.Input.IsChecked == true, value => row.Input.IsChecked = value, config => row.Read(config))));
+            Flag(row.Input, () => row.Input.IsChecked == true, value => row.Input.IsChecked = value, config => row.Read(config)))).Select(WithWideSidebarReset);
+
+    private DefaultSetting WithWideSidebarReset(DefaultSetting setting)
+    {
+        if (setting.Input is not ("WideSidebarAutoOpenInput" or "WideSidebarThresholdInput")) return setting;
+        return setting with
+        {
+            IsAtDefault = defaults => setting.IsAtDefault(defaults) && (_wideSidebarReset || !_config.HasWideSidebarChoices),
+            Apply = defaults =>
+            {
+                _wideSidebarReset = true;
+                setting.Apply(defaults);
+            }
+        };
+    }
 
     private decimal? _archiveTagFilterTagsPerList = Config.ArchiveTagFilterTagsPerListDefault;
     public decimal? ArchiveTagFilterTagsPerList { get => _archiveTagFilterTagsPerList; set => SetField(ref _archiveTagFilterTagsPerList, value, nameof(ArchiveTagFilterTagsPerList)); }
@@ -816,6 +841,7 @@ public partial class SettingsEditor
 
     private void LoadLimitsDraft(Config config)
     {
+        _wideSidebarReset = false;
         LoadLimitNumbersDraft(config);
         LoadBoardSuggestionDraft(config);
         ShrinkWindowForBarebones = config.ShrinkWindowForBarebones;
@@ -851,6 +877,8 @@ public partial class SettingsEditor
             row.Write(candidate, GetInteger(row.Input.Value, row.Label.Text!, row.Minimum, row.Maximum));
         foreach (ToggleRow row in _catalogToggleRows)
             row.Write(candidate, row.Input.IsChecked == true);
+        candidate.WideSidebarResetRequested = _wideSidebarReset;
+        if (_wideSidebarReset) candidate.ResetWideSidebarChoices();
         candidate.ArchiveTagFilterTagsPerList = GetInteger(ArchiveTagFilterTagsPerList, ArchiveTagFilterTagsPerListLabel, Config.ArchiveTagFilterTagsPerListMinimum, Config.ArchiveTagFilterTagsPerListMaximum);
         candidate.UrlTextExportLimitMiB = GetInteger(UrlTextExportLimitMiB, UrlTextExportLimitMiBLabel, Config.UrlTextExportLimitMiBMinimum, Config.UrlTextExportLimitMiBMaximum);
         candidate.ExportHistorySizeMiB = GetInteger(ExportHistorySizeMiB, ExportHistorySizeMiBLabel, Config.ExportHistorySizeMiBMinimum, Config.ExportHistorySizeMiBMaximum);
