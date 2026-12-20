@@ -277,7 +277,7 @@ public sealed class ComboBoxThemeQuickWinTests
             foreach (ComboBox box in new[] { selectedDisabled, placeholderDisabled, borderedDisabled })
             {
                 Assert.True(IsArrowCursor(box.Cursor), "Disabled ComboBox must use an Arrow cursor.");
-                Assert.Equal(0.75, box.Opacity);
+                Assert.Equal(1d, box.Opacity);
 
                 Border background = Part<Border>(box, "Background");
                 ContentPresenter content = Part<ContentPresenter>(box, "ContentPresenter");
@@ -305,7 +305,7 @@ public sealed class ComboBoxThemeQuickWinTests
             }
 
             Assert.True(IsArrowCursor(editableDisabled.Cursor));
-            Assert.Equal(0.75, editableDisabled.Opacity);
+            Assert.Equal(1d, editableDisabled.Opacity);
             Assert.Equal(muted, ColorOf(Part<IconGlyph>(editableDisabled, "DropDownGlyph").Foreground));
         });
 

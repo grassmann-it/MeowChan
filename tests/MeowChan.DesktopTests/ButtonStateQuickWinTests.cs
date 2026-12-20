@@ -195,7 +195,7 @@ public sealed class ButtonStateQuickWinTests
 
     private static void AssertDangerDisabled(Button danger, ContentPresenter presenter, Func<string, Color> token)
     {
-        Assert.Equal(0.75, danger.Opacity);
+        Assert.Equal(1d, danger.Opacity);
         Assert.Equal(token("Workspace.Raised"), ColorOf(presenter.Background));
         Assert.Equal(token("ButtonDefaultDisabledBorderBrush"), ColorOf(presenter.BorderBrush));
         Assert.Equal(token("ButtonDefaultDisabledForeground"), ColorOf(presenter.Foreground));

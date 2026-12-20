@@ -1746,6 +1746,10 @@
     <Style Selector="Button.nav:disabled TextBlock, Button.nav:disabled:pointerover TextBlock, Button.nav.selected:disabled TextBlock"><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /></Style>
     <Style Selector="Button.nav:disabled Path, Button.nav:disabled:pointerover Path, Button.nav.selected:disabled Path"><Setter Property="Stroke" Value="{DynamicResource Workspace.Muted}" /></Style>
     <Style Selector="TextBox, NumericUpDown"><Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Active}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" /></Style>
+    <Style Selector=":is(NumericUpDown):disabled, :is(NumericUpDown):disabled /template/ TextBox#PART_TextBox">
+        <Setter Property="Opacity" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
     <!-- Semi's translucent dark-blue selection has little contrast on dark fields.
          Keep its native presenter and retained-selection behavior with an opaque pair. -->
     <Style Selector="TextBox">
@@ -2371,9 +2375,12 @@
     <Style Selector="Button.gallery-back TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
     </Style>
-    <Style Selector="Button.gallery-back:pointerover /template/ ContentPresenter#PART_ContentPresenter,
-                     ToggleButton#GalleryGifPlayPause:pointerover /template/ ContentPresenter#PART_ContentPresenter,
-                     ToggleButton#GalleryGifPlayPause:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.gallery-back:disabled, ToggleButton#GalleryGifPlayPause:disabled">
+        <Setter Property="Opacity" Value="0.75" />
+    </Style>
+    <Style Selector="Button.gallery-back:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton#GalleryGifPlayPause:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton#GalleryGifPlayPause:checked:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimHover}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
     </Style>
