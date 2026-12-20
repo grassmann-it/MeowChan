@@ -109,6 +109,11 @@ public partial class MainWindow
             _mediaPage?.ApplySavedTagListSize(width != widthBefore ? width : null, height != heightBefore ? height : null);
         // A save that left the panel width alone still lays the page out again: the page width below which the panel hides may have changed.
         MediaPageLayout layout = CurrentMediaLayout();
+        if (_mediaPage is { } page)
+        {
+            var choices = MediaPageLayout.Parse(_session.Config.MediaLayout, _session.Config.MediaBooruMode).PanelClosedWide;
+            if (layout.PanelClosedWide != choices) page.ApplyLayout(layout with { PanelClosedWide = choices }, save: false);
+        }
         _mediaPage?.ApplySavedPanelWidth(layout.PanelWidth, layout.ManualPanelWidth);
         int gap = ConfiguredMediaTileGap();
         if (gap != gapBefore) _mediaPage?.ApplySavedTileGap(gap);

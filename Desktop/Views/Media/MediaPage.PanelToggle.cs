@@ -1,3 +1,5 @@
+using MeowChan.Desktop;
+
 namespace MeowChan;
 
 // S-4: the media panel's switch as a command (media.panel.toggle, Primary+Shift+M by default, like the reader's media sidebar). The shell's shortcut router
@@ -17,8 +19,22 @@ public sealed partial class MediaPage
     /// <summary>The direct media-sidebar switch in the toolbar (smoke and accessibility seam).</summary>
     internal Avalonia.Controls.Primitives.ToggleButton PanelToggleButton => _panelToggle;
 
+    private WideSidebarLayout? _widePanelLayout;
+    private bool _useWidePanel;
+    private bool PanelEnabled => WideSidebarRule.IsOpen(_useWidePanel, _layout.PanelClosedWide.For(_workView), _layout.Panel);
+    private MediaPageLayout EffectivePanelLayout => _useWidePanel ? _layout with { Panel = PanelEnabled } : _layout;
+
+    private MediaPageLayout WithPanelEnabled(bool enabled) => _layout with
+    {
+        Panel = _useWidePanel ? _layout.Panel : enabled,
+        PanelClosedWide = _layout.PanelClosedWide.Set(_workView,
+            WideSidebarRule.ClosedAfterToggle(_useWidePanel, _layout.PanelClosedWide.For(_workView), enabled))
+    };
+
     private void InitializePanelToggle()
     {
+        _widePanelLayout = new(this, () => (_panelPreferences.WideSidebarAutoOpen, _panelPreferences.WideSidebarThreshold),
+            () => ApplyLayoutPlan());
         _panelToggle.IsCheckedChanged += (_, _) =>
         {
             if (!_panelToggleSyncing) TogglePanelByShortcut();
@@ -30,7 +46,7 @@ public sealed partial class MediaPage
         _panelToggleSyncing = true;
         try
         {
-            _panelToggle.IsChecked = _layout.Panel;
+            _panelToggle.IsChecked = PanelEnabled;
             if (_panelIconSide != _layout.PanelSide)
             {
                 _panelIconSide = _layout.PanelSide;
@@ -51,7 +67,7 @@ public sealed partial class MediaPage
     internal void TogglePanelByShortcut()
     {
         if (!CanTogglePanel) return;
-        if (_layout.Panel) ClosePanel();
-        else ApplyLayout(_layout with { Panel = true });
+        if (PanelEnabled) ClosePanel();
+        else ApplyLayout(WithPanelEnabled(true));
     }
 }

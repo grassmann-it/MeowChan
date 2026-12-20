@@ -123,7 +123,7 @@ public sealed partial class MediaPage
 
     internal ViewFlyoutModel ReadMediaView()
     {
-        LayoutMenuModel model = MediaLayoutMenu.Rows(_layout, PanelHint(), _panelPlacement, PanelPlacementRoom(), _layoutLocked);
+        LayoutMenuModel model = MediaLayoutMenu.Rows(EffectivePanelLayout, PanelHint(), _panelPlacement, PanelPlacementRoom(), _layoutLocked);
         LayoutMenuRow Row(string id) => model.Find(id)!;
         ViewRow Toggle(string id) => ViewRow.Switch(Row(id));
         LayoutMenuRow Short(string id, string labelKey, string? icon = null) =>
@@ -205,6 +205,14 @@ public sealed partial class MediaPage
         if (_lifetime.IsCancellationRequested) return false;
         if (MediaLayoutMenu.Apply(rowId, new MediaPageLayoutChoice(_layout, _panelPlacement, _panelDockHeight, _layoutLocked, _panelDockHeightManual)) is not { } next)
             return false;
+        if (rowId == MediaLayoutMenu.PanelId)
+            next = next with { Layout = WithPanelEnabled(!PanelEnabled) };
+        if (rowId == MediaLayoutMenu.PresetGridSidebarId || rowId == MediaLayoutMenu.ResetId && !_layoutLocked)
+            next = next with { Layout = next.Layout with
+            {
+                Panel = rowId == MediaLayoutMenu.PresetGridSidebarId && _useWidePanel ? _layout.Panel : next.Layout.Panel,
+                PanelClosedWide = _layout.PanelClosedWide.Set(_workView, false)
+            } };
         if (rowId is MediaLayoutMenu.SideLeftId or MediaLayoutMenu.SideRightId)
             next = next with { Layout = ResolveTagListSide(next.Layout) };
         ApplyLayoutChoice(next, save);
@@ -243,10 +251,10 @@ public sealed partial class MediaPage
             ApplyLayout(normalized.Layout, save);
         else if (placementChanged || heightChanged || lockChanged)
         {
-            if (_panelMountDeferred && normalized.Layout.Panel) MountDeferredPanel();
+            if (_panelMountDeferred && PanelEnabled) MountDeferredPanel();
             else if (_plan is { } plan) LayoutBody(plan);
         }
-        else if (_panelMountDeferred && normalized.Layout.Panel)
+        else if (_panelMountDeferred && PanelEnabled)
             MountDeferredPanel();
         if (save && (placementChanged || heightChanged))
             SavePanelDock();
@@ -256,7 +264,7 @@ public sealed partial class MediaPage
 
     // The same rows as menu items (new at every call: a control has one parent, the submenu under More and the context menu each take their own).
     internal IReadOnlyList<Control> LayoutMenuItems() =>
-        ContextMenuBuilder.Build(LayoutMenuBuilder.ToContextMenu(MediaLayoutMenu.Rows(_layout, PanelHint(), _panelPlacement, PanelPlacementRoom(), _layoutLocked), ApplyLayoutRow, Texts.T("view.name")).ToModel())?.ItemsSource
+        ContextMenuBuilder.Build(LayoutMenuBuilder.ToContextMenu(MediaLayoutMenu.Rows(EffectivePanelLayout, PanelHint(), _panelPlacement, PanelPlacementRoom(), _layoutLocked), ApplyLayoutRow, Texts.T("view.name")).ToModel())?.ItemsSource
             is IEnumerable<Control> items ? items.ToArray() : [];
 
     private MenuItem LayoutSubmenu()
@@ -363,7 +371,7 @@ public sealed partial class MediaPage
         bool tagListChanged = layout.TagList != _booruModeOn;
         if (layout == _layout && !tagListChanged)
         {
-            if (_panelMountDeferred && layout.Panel) MountDeferredPanel();
+            if (_panelMountDeferred && PanelEnabled) MountDeferredPanel();
             return;
         }
         _panelDeferOnColdStart = false;
@@ -455,7 +463,7 @@ public sealed partial class MediaPage
     private void ApplyLayoutPlan(bool updateBody = true)
     {
         if (!_layoutInstalled || _lifetime.IsCancellationRequested) return;
-        MediaPageLayoutPlan plan = MediaPageLayoutPlan.Of(_layout, new MediaPageLayoutState(_focusMode, _statusAttention));
+        MediaPageLayoutPlan plan = MediaPageLayoutPlan.Of(EffectivePanelLayout, new MediaPageLayoutState(_focusMode, _statusAttention));
         MediaPageLayoutPlan? before = _plan;
         _plan = plan;
         // The summary and the selection actions are one context line (same height, same place): while tiles are selected the actions take the place
@@ -499,16 +507,24 @@ public sealed partial class MediaPage
         bool stackedToolbar = AllowStackedToolbarForSideDock;
         double hardMinSideWidth = MediaPanelColumns.HardMinimumBodyWidth(_layout, plan.Toolbar, stackedToolbar);
         double nominalSideWidth = MediaPanelColumns.MinimumBodyWidth(_layout, PanelMinimumPageWidth, plan.Toolbar, stackedToolbar);
+        bool previousWide = _useWidePanel;
+        _useWidePanel = _widePanelLayout?.UsesWideChoice(_panelPlacement, PanelDockAvailability.SideAllowed && bodyWidth > 0
+            && AdaptiveMediaDockRules.FitsOnSide(bodyWidth, nominalSideWidth, hardMinSideWidth, _panelDockState.WasOnSide)) == true;
+        if (previousWide != _useWidePanel)
+        {
+            _plan = plan = plan with { Panel = PanelEnabled };
+            SyncPanelToggle();
+        }
         bool tagAtHorizontalEdge = _layout.TagListAtHorizontalEdge;
         double tagStripMaximum = TagStripMaximum(availableVertical, contentMinimumHeight,
-            _layout.Panel && ShowPanelEmptyState && (_panelPlacement is MediaSidebarPlacement.Top or MediaSidebarPlacement.Bottom
+            PanelEnabled && ShowPanelEmptyState && (_panelPlacement is MediaSidebarPlacement.Top or MediaSidebarPlacement.Bottom
                 || _panelPlacement == MediaSidebarPlacement.Auto
                     && !AdaptiveMediaDockRules.FitsOnSide(bodyWidth, nominalSideWidth, hardMinSideWidth, _panelDockState.WasOnSide)));
         if (plan.TagList && tagAtHorizontalEdge && tagStripMaximum > 0) _tagSidebar.SetHorizontal(true);
         double tagStripHeight = MeasureTagStripHeight(plan, bodyWidth, tagStripMaximum);
         if (tagStripHeight > 0) availableVertical = Math.Max(1, availableVertical - tagStripHeight - AdaptiveMediaDockRules.GripHeight);
         AdaptiveMediaDockPlan dockPlan = _panelDockState.Resolve(
-            panelEnabled: _layout.Panel,
+            panelEnabled: PanelEnabled,
             placement: _panelPlacement,
             hostWidth: bodyWidth,
             nominalSideWidth: nominalSideWidth,
@@ -534,7 +550,8 @@ public sealed partial class MediaPage
         bool placementChanged = panelHorizontal != _panelAtBottom || panelAtTop != _panelAtTop
             || panelOnSide && _panel is { } existing && Avalonia.Controls.Grid.GetColumn(existing)
                 != (PanelDockAvailability.UseRightSide(plan.PanelSide == MediaPanelSide.Right) ? 2 : 0);
-        (int Index, double Offset)? gridAnchor = panelShown && _panelShown && placementChanged
+        (int Index, double Offset)? gridAnchor = previousWide != _useWidePanel && panelShown != _panelShown
+            || panelShown && _panelShown && placementChanged
             ? TilePanel()?.CaptureAnchor() : null;
         MediaLibraryTileRow? selectedInView = gridAnchor != null && SelectedRow is { } selected
             && _grid.ContainerFromIndex(selected.Index) is Control tile && IsExactTileInViewport(tile) ? selected : null;
