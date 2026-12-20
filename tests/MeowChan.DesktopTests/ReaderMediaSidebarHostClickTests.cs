@@ -276,10 +276,12 @@ public sealed class ReaderMediaSidebarHostClickTests
             Assert.True(sidebar.Open.IsEffectivelyVisible);
             window.UpdateLayout();
             var card = Assert.IsType<ReaderPostItem>(posts.ContainerFromItem(picture));
+            await page.MediaSidebarTask;
+            Assert.True(sidebar.CanExposeStageSections);
             Assert.True(card.Focus());
             QuickTagPopover editor = await RateAndTagWindowFixture.OpenEditorAsync(window);
             var edit = Assert.Single(opened);
-            Assert.Same(posts, edit.Anchor);
+            Assert.Same(sidebar.StageBar!.RateAndTag, edit.Anchor);
             Assert.Equal(picture.Id, edit.Entry.Post?.PostId);
             Assert.Equal(media.Asset.AssetId, edit.Entry.Asset.AssetId);
 
@@ -291,7 +293,7 @@ public sealed class ReaderMediaSidebarHostClickTests
             editor.Surface!.Input.Dismiss();
             RateAndTagWindowFixture.Escape(window);
             Assert.Equal(QuickTagPopoverCloseReason.Closed, editor.Reason);
-            Assert.True(card.IsFocused);
+            Assert.True(sidebar.StageBar.RateAndTag!.IsFocused);
 
             Assert.True(page.ToggleReaderViewOption("reader.view.hide-media"));
             await page.WaitForReaderViewAsync();

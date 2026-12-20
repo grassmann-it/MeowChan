@@ -114,7 +114,7 @@ public sealed class GalleryTagSidebarHierarchyTests
                     Assert.True(In(surface.AssignedButtons[^1].Chip, frame).Bottom <= In(suggestionHelp, frame).Top);
                     Assert.Equal(input.Left, header.Left, 0.5);
                     Assert.Equal(input.Right + WorkspaceMetrics.PanelScrollGutter, scrollTrack.Left, 0.5);
-                    Assert.Equal(scrollTrack.Right, header.Right, 0.5);
+                    Assert.Equal(frame.Bounds.Width - WorkspaceMetrics.SectionInset, header.Right, 0.5);
                     Assert.Equal(32, header.Height, 0.5);
                     Assert.Equal(header.Right - 8, In(ByName<Control>(dock, "PART_Chevron"), frame).Right, 0.5);
                     Assert.Equal(new Thickness(1), ByName<ContentPresenter>(dock.Header, "PART_ContentPresenter").BorderThickness);
@@ -131,7 +131,7 @@ public sealed class GalleryTagSidebarHierarchyTests
                     for (int index = 0; index < rows.Length; ++index)
                     {
                         Assert.Equal(header.Left, rows[index].Left, 0.5);
-                        Assert.Equal(header.Right, rows[index].Right, 0.5);
+                        Assert.Equal(input.Right, rows[index].Right, 0.5);
                         Button action = actions[index];
                         TextBlock label = Assert.Single(action.GetVisualDescendants().OfType<TextBlock>(),
                             text => text.Classes.Contains("panel-action-label"));

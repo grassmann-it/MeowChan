@@ -881,7 +881,7 @@ public sealed class ReaderMediaSidebarLayoutTests
             // Tom 20:05 / Fable §12: the gear also reflects whether its menu is open.
             Assert.Equal(new[] { sidebar.FavoriteButton, sidebar.InfoToggle, sidebar.SettingsButton },
                 sidebar.HeaderRow.GetVisualDescendants().OfType<ToggleButton>().ToArray());
-            Assert.Equal(width == 280 ? "123" : "No. 123", sidebar.Title.Text);
+            Assert.Equal("No. 123", sidebar.Title.Text);
             Assert.Equal("No. 123", AutomationProperties.GetName(sidebar.Title));
             // 19:55: position in the filename line, without a pill or an opening action.
             Assert.Empty(sidebar.HeaderRow.GetVisualDescendants().OfType<MediaPositionPill>());
@@ -900,6 +900,7 @@ public sealed class ReaderMediaSidebarLayoutTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ReaderMediaSidebar view = new();
+        view.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarAutoHide = false });
         Window window = new() { Width = width, Height = height, Content = view };
         using WriteableBitmap picture = new(new PixelSize(pixelWidth, pixelHeight), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
         void Layout()
@@ -909,10 +910,10 @@ public sealed class ReaderMediaSidebarLayoutTests
             Assert.Equal(headerHeight, view.HeaderRow.Bounds.Height);
             Assert.Equal(height, view.Bounds.Height);
             // Fable §2.1: 4 DIP above and below the header, plus the 8 DIP gap to the card.
-            Assert.Equal(view.Padding.Top + 4, view.HeaderRow.TranslatePoint(default, view)!.Value.Y);
+            Assert.Equal(view.BorderThickness.Top + view.Padding.Top + 4, view.HeaderRow.TranslatePoint(default, view)!.Value.Y);
             Control details = view.Details;
             double detailsHeight = details.IsVisible ? details.Bounds.Height + details.Margin.Top : 0;
-            Assert.Equal(height - view.Padding.Top - view.Padding.Bottom - headerHeight - 16 - detailsHeight, view.Card.Bounds.Height, 1);
+            Assert.Equal(height - view.BorderThickness.Top - view.BorderThickness.Bottom - view.Padding.Top - view.Padding.Bottom - headerHeight - 16 - detailsHeight, view.Card.Bounds.Height, 1);
         }
         try
         {
