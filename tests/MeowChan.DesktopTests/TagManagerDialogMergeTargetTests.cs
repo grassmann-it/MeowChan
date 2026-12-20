@@ -76,9 +76,14 @@ public sealed class TagManagerDialogMergeTargetTests
             ContextGestures.Settle(dialog);
             ContextGestures.CommitRender(dialog);
             Assert.True(dialog.MergeTarget.Focus(NavigationMethod.Tab));
+            await BooruTestSupport.WaitAsync(() => dialog.IsActive && dialog.MergeTarget.IsFocused,
+                "keyboard focus on the active merge target picker");
             Assert.False(dialog.MergeTarget.IsDropDownOpen);
             dialog.KeyPressQwerty(PhysicalKey.F4, RawInputModifiers.None);
             dialog.KeyReleaseQwerty(PhysicalKey.F4, RawInputModifiers.None);
+            await BooruTestSupport.WaitAsync(() => dialog.MergeTarget.IsDropDownOpen
+                && dialog.Session.Rows.All(row => dialog.MergeTarget.ContainerFromItem(row) is { IsEffectivelyVisible: true }),
+                "the open F4 picker to realize both merge targets");
             ContextGestures.Settle(dialog);
             Assert.True(dialog.MergeTarget.IsDropDownOpen);
             foreach (TagManagerRow row in dialog.Session.Rows)
