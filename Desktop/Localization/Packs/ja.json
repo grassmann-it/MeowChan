@@ -1023,6 +1023,7 @@
     "settings.booruList.invalid.Row": "操作ボタンと枠のため、行の高さをプレビューより {0} DIP 以上高くしてください。",
     "settings.booruList.TagLines": "Booru：一覧のタグ行数",
     "settings.booruList.TagLines.hint": "{0}（自動、既定値）では、空きスペースに合わせてタグの行数を調整します。タグ数は「Booru：結果ごとのタグ数」で設定します。",
+    "settings.booruList.SideDockFrom": "詳細を検索結果の横に自動配置する最小幅（DIP）",
     "booru.ui.result.short.load": "ダウンロード",
     "booru.ui.result.short.again": "再ダウンロード",
     "booru.ui.result.short.cancel": "キャンセル",

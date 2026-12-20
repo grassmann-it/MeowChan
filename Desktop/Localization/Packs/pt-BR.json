@@ -1045,6 +1045,7 @@
     "settings.booruList.invalid.Row": "A linha deve superar a altura da prévia em pelo menos {0} DIP para acomodar as ações e a borda.",
     "settings.booruList.TagLines": "Booru: linhas de tags na lista",
     "settings.booruList.TagLines.hint": "{0} (Automático, padrão) ajusta as linhas ao espaço disponível. Defina a quantidade de tags em “Booru: tags por resultado”.",
+    "settings.booruList.SideDockFrom": "Posicionar automaticamente os detalhes ao lado dos resultados a partir de (DIP)",
     "booru.ui.result.short.load": "Baixar",
     "booru.ui.result.short.again": "Baixar novamente",
     "booru.ui.result.short.cancel": "Cancelar",

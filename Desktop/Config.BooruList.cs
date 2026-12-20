@@ -93,6 +93,13 @@ public partial class Config
         set => BooruListLayout = BooruListLayout with { WideRowHeight = value };
     }
 
+    [JsonInclude]
+    internal int BooruListSideDockFrom
+    {
+        get => BooruListLayout.SideDockFrom;
+        set => BooruListLayout = BooruListLayout with { SideDockFrom = value };
+    }
+
     private void ValidateBooruListLayout()
     {
         if (BooruListLayout is null || BooruListLayout.InvalidField() is { })
@@ -122,6 +129,7 @@ internal sealed record BooruListLayoutSettings
     public int MediumRowHeight { get; init; } = 200;
     public int WideRowHeight { get; init; } = 168;
     public int TagLines { get; init; } = TagLinesDefault;
+    public int SideDockFrom { get; init; } = (int)ThreadPreviewRules.NarrowWidth;
 
     internal static BooruListLayoutSettings Default { get; } = new();
 
@@ -154,7 +162,8 @@ internal sealed record BooruListLayoutSettings
         new(nameof(NarrowRowHeight), 160, 512, p => p.NarrowRowHeight, (p, x) => p with { NarrowRowHeight = x }),
         new(nameof(MediumRowHeight), 128, 512, p => p.MediumRowHeight, (p, x) => p with { MediumRowHeight = x }),
         new(nameof(WideRowHeight), 128, 512, p => p.WideRowHeight, (p, x) => p with { WideRowHeight = x }),
-        new(nameof(TagLines), TagLinesMinimum, TagLinesMaximum, p => p.TagLines, (p, x) => p with { TagLines = x })
+        new(nameof(TagLines), TagLinesMinimum, TagLinesMaximum, p => p.TagLines, (p, x) => p with { TagLines = x }),
+        new(nameof(SideDockFrom), 728, 1600, p => p.SideDockFrom, (p, x) => p with { SideDockFrom = x })
     ];
 
     internal string? InvalidField()

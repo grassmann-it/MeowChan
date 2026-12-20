@@ -1203,6 +1203,7 @@ public sealed class BooruMediaSidebarTests
         Texts.SetLanguage(language);
         harness.Serve(pages: 1, perPage: 2);
         Search(model, view);
+        view.RestoreMediaSidebarDock(MediaSidebarPlacement.Right, Config.BooruMediaSidebarDockHeightDefault);
         foreach (BooruResultView mode in new[] { BooruResultView.List, BooruResultView.Grid })
         {
             view.SetResultView(mode, save: false);
@@ -1234,6 +1235,16 @@ public sealed class BooruMediaSidebarTests
         Resize(window, 800);
         Assert.True(Sidebar(view).IsVisible);
         Assert.False(view.IsMediaSidebarAtBottom);
+        view.RestoreMediaSidebarDock(MediaSidebarPlacement.Auto, Config.BooruMediaSidebarDockHeightDefault);
+        foreach (BooruResultView mode in new[] { BooruResultView.List, BooruResultView.Grid })
+        {
+            view.SetResultView(mode, save: false);
+            window.PlatformImpl!.Resize(new Size(960, 700), WindowResizeReason.User);
+            Settle(window);
+            Assert.True(view.IsMediaSidebarShown && view.IsMediaSidebarAtBottom);
+            Resize(window, 1380);
+            Assert.True(view.IsMediaSidebarShown && !view.IsMediaSidebarAtBottom);
+        }
         // Below 728 DIP the panel docks at the bottom via the shared adaptive dock rule.
         Resize(window, 700);
         Assert.True(Sidebar(view).IsVisible);
@@ -1306,6 +1317,7 @@ public sealed class BooruMediaSidebarTests
         Resize(window, 1840);
         Assert.Equal(600, sidebar.Bounds.Width);
 
+        view.RestoreMediaSidebarDock(MediaSidebarPlacement.Right, Config.BooruMediaSidebarDockHeightDefault);
         Resize(window, 1000);
         Assert.True(sidebar.IsVisible);
         double room = layout.Bounds.Width - 480 - PanelResizeGrip.DockGap;
@@ -1318,6 +1330,7 @@ public sealed class BooruMediaSidebarTests
         Settle(window);
         Assert.Empty(saved);
 
+        view.RestoreMediaSidebarDock(MediaSidebarPlacement.Auto, Config.BooruMediaSidebarDockHeightDefault);
         // Below 728 DIP on a tall window: the sidebar docks at the bottom under full-width hits with a horizontal grip.
         Resize(window, 700);
         Assert.True(sidebar.IsVisible);

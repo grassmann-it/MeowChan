@@ -1045,6 +1045,7 @@
     "settings.booruList.invalid.Row": "Lascia almeno {0} DIP oltre l’altezza dell’anteprima per azioni e bordo.",
     "settings.booruList.TagLines": "Booru: righe di tag nella lista",
     "settings.booruList.TagLines.hint": "{0} (Automatico, predefinito) adatta le righe allo spazio disponibile. Imposta il numero di tag in «Booru: tag per risultato».",
+    "settings.booruList.SideDockFrom": "Mostra automaticamente i dettagli accanto ai risultati a partire da (DIP)",
     "booru.ui.result.short.load": "Scarica",
     "booru.ui.result.short.again": "Scarica di nuovo",
     "booru.ui.result.short.cancel": "Annulla",

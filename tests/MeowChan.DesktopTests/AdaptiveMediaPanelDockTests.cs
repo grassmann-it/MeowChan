@@ -2178,8 +2178,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(BooruPreviewTreatment.Blur, presentation.Treatment);
             Assert.False(presentation.IsPictureExposed);
 
-            // 900 DIP height: 1920, 1280, 950 -> Side (>= 728 DIP); 640 -> Bottom (horizontal preview + details).
-            foreach ((int width, bool expectBottom) in new[] { (1440, false), (1280, false), (1920, false), (950, false), (640, true), (360, true), (1920, false), (1280, false), (640, true) })
+            // 900 DIP height: 1920, 1280 -> Side; 950 and 640 -> Bottom (horizontal preview + details).
+            foreach ((int width, bool expectBottom) in new[] { (1440, false), (1280, false), (1920, false), (950, true), (640, true), (360, true), (1920, false), (1280, false), (640, true) })
             {
                 Settle(window, width, 900);
                 cycles.AssertNoCycles($"Booru at {width}×900");

@@ -1023,6 +1023,7 @@
     "settings.booruList.invalid.Row": "行高须比预览高度至少多 {0} DIP，以容纳操作按钮和边框。",
     "settings.booruList.TagLines": "Booru：列表标签行数",
     "settings.booruList.TagLines.hint": "{0}（自动，默认）按可用空间调整标签行数。标签数量可在“Booru：每条结果的标签数”中设置。",
+    "settings.booruList.SideDockFrom": "自动将详情置于结果旁的最小宽度（DIP）",
     "booru.ui.result.short.load": "下载",
     "booru.ui.result.short.again": "重新下载",
     "booru.ui.result.short.cancel": "取消",

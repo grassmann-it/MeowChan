@@ -1061,6 +1061,7 @@
     "settings.booruList.invalid.Row": "Řádek musí být alespoň o {0} DIP vyšší než náhled, aby se vešly akce a rámeček.",
     "settings.booruList.TagLines": "Booru: řádky štítků v seznamu",
     "settings.booruList.TagLines.hint": "{0} (Automaticky, výchozí) přizpůsobí počet řádků dostupnému místu. Počet štítků nastavíte v položce „Booru: štítky na výsledek“.",
+    "settings.booruList.SideDockFrom": "Automaticky umístit podrobnosti vedle výsledků od šířky (DIP)",
     "booru.ui.result.short.load": "Stáhnout",
     "booru.ui.result.short.again": "Stáhnout znovu",
     "booru.ui.result.short.cancel": "Zrušit",

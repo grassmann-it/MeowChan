@@ -32,7 +32,7 @@ internal sealed partial class BooruWorkbenchView
 {
     private const double SidebarGap = MediaPage.HandleWidth;
     private const double SidebarHitsMinimum = 480;
-    // The panel stays beside the hits while both fit with the smallest panel width (480 + 8 + 240 = 728 DIP).
+    // A fixed side only needs the smallest panel and hits. Auto also reserves reading room.
     private const double SidebarPageMinimum = SidebarHitsMinimum + SidebarGap + Config.MediaPanelWidthMinimum;
 
     private readonly BooruMediaSidebar _mediaSidebar = new();
@@ -613,6 +613,12 @@ internal sealed partial class BooruWorkbenchView
             }, DispatcherPriority.Loaded);
     }
 
+    private double PreferredSidebarWidth => _mediaSidebarPlacement == MediaSidebarPlacement.Auto
+        && _resultView != BooruResultView.Gallery && PanelDockAvailability.Allows(PanelDragEdge.Bottom)
+        && AdaptiveMediaDockRules.FitsAtBottom(MediaSidebarAvailableHeight(), currentlyAtBottom: _mediaDockState.WasAtBottom)
+            ? ListLayout.SideDockFrom - (_mediaDockState.WasOnSide == false ? AdaptiveMediaDockRules.WidthHysteresis : 0)
+            : SidebarPageMinimum;
+
     private MediaPanelPlacementRoom MediaSidebarPlacementRoom() => MediaPanelPlacementRoom.Measure(
         MediaSidebarHostWidth(), SidebarPageMinimum, SidebarPageMinimum, MediaSidebarAvailableHeight(),
         currentlyOnSide: _mediaDockState.WasOnSide, currentlyAtBottom: _mediaDockState.WasAtBottom);
@@ -632,7 +638,7 @@ internal sealed partial class BooruWorkbenchView
             panelEnabled: supported && _mediaSidebarOpen,
             placement: _mediaSidebarPlacement,
             hostWidth: hostWidth,
-            nominalSideWidth: SidebarPageMinimum,
+            nominalSideWidth: PreferredSidebarWidth,
             hardMinimumSideWidth: SidebarPageMinimum,
             availableHeight: MediaSidebarAvailableHeight(),
             savedBottomHeight: _mediaSidebarDockHeight,
