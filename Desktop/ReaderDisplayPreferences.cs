@@ -13,7 +13,7 @@ internal sealed class ReaderDisplayPreferences
 
     internal const int ReaderOpeningMediaWidthDefault = 200;
     internal const int ReaderOpeningMediaWidthMinimum = 120;
-    internal const int ReaderOpeningMediaWidthMaximum = 384;
+    internal const int ReaderOpeningMediaWidthMaximum = 640;
 
     internal static int ClampOpeningMediaWidth(int value) =>
         Math.Clamp(value, ReaderOpeningMediaWidthMinimum, ReaderOpeningMediaWidthMaximum);
