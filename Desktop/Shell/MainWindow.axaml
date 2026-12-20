@@ -67,7 +67,8 @@
                      gives way when its measured width no longer fits beside branding, icons and menu (HeaderMonitorFit). -->
                 <Grid x:Name="WorkspaceHeader" ColumnDefinitions="Auto,*,Auto" Margin="16,0,12,0" ColumnSpacing="{StaticResource Workspace.Space.12}" ClipToBounds="True">
                     <StackPanel x:Name="WorkspaceBrand" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Center">
-                        <Button x:Name="BrandAboutButton" Classes="subtle" Padding="2,0" MinWidth="34" Height="34"
+                        <Button x:Name="BrandAboutButton" Classes="subtle" Padding="0"
+                                Width="{StaticResource Workspace.Size.HeaderIcon}" Height="{StaticResource Workspace.Size.HeaderIcon}"
                                 Background="Transparent" BorderThickness="0" Click="OnBrandAboutClick">
                             <!-- The header shows exactly one theme-appropriate cat. The button's own name ("About")
                                  is its accessible name; the decorative image is not announced separately. -->
@@ -198,7 +199,8 @@
                 </Grid>
                 <Menu x:Name="WorkspaceMenuBar" Grid.Column="1" Margin="0,0,16,0" VerticalAlignment="Center">
                     <!-- The "more" icon is the header, set in code (WorkspaceIcons); the name and tooltip come from the command adapter. -->
-                    <MenuItem x:Name="WorkspaceMenuItem">
+                    <MenuItem x:Name="WorkspaceMenuItem" Padding="0" HorizontalContentAlignment="Center"
+                              Width="{StaticResource Workspace.Size.HeaderIcon}" Height="{StaticResource Workspace.Size.HeaderIcon}">
                         <!-- F1 (Tom, 14.11.2026): the pages are not in this menu. They are reached through the footer buttons the person chose, the
                              footer's More menu (every page the footer or a work view leaves out) and the Ctrl/Cmd+digit shortcuts. -->
                         <!-- Group 1: tools. Continue reading, post bookmarks and the tagging queue insert themselves in front of Import files (MenuToolsAnchor). -->

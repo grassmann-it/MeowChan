@@ -266,8 +266,8 @@ public sealed class NarrowShellLayoutTests : IDisposable
     // The header XAML (WorkspaceHeader, Workspace.Size.HeaderIcon, Workspace.Size.Caption) with the per-glyph model: brand, three header icons, the
     // menu and the three caption buttons; the words in the caption step (11 dip), the brand in 19 dip semibold, the version in 12 dip.
     private static double HeaderRoom(double window) => window - 3 * 44 - 2 * 16;
-    private static readonly double FixedParts = 34 + 8 + DialogFooterBudgetTests.Em("MeowChan") * 19 * 1.06 + 8 + DialogFooterBudgetTests.Em("v1.1.0") * 12
-        + 32 + (3 * 30 + 2 * 8) + 3 * 12;
+    private static readonly double FixedParts = 32 + 8 + DialogFooterBudgetTests.Em("MeowChan") * 19 * 1.06 + 8 + DialogFooterBudgetTests.Em("v1.1.0") * 12
+        + 32 + (3 * 32 + 2 * 8) + 3 * 12;
 
     private static double Display(IoStatsDisplay.HeaderLayout layout) => HeaderMonitorFit.Width(layout,
         DialogFooterBudgetTests.Em(Texts.T("stats.header.down")) * 11, DialogFooterBudgetTests.Em(Texts.T("stats.header.up")) * 11,

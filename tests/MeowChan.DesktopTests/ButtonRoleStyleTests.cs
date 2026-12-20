@@ -18,7 +18,7 @@ public sealed class ButtonRoleStyleTests
         string Size(string key) => Assert.Single(sizes, element => (string?)element.Attribute(X + "Key") == key).Value.Trim();
         Assert.Equal("32", Size("Workspace.Size.Control"));
         Assert.Equal(Size("Workspace.Size.Control"), Size("Workspace.Size.Input"));
-        Assert.Equal("30", Size("Workspace.Size.HeaderIcon"));
+        Assert.Equal(Size("Workspace.Size.Control"), Size("Workspace.Size.HeaderIcon"));
         const string activeHeight = "{DynamicResource Workspace.Layout.ControlHeight.Active}";
         foreach (string type in new[] { "Button", "ComboBox" })
         {
