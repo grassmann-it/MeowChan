@@ -1421,6 +1421,16 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         }
     }
 
+    // Exclude the current strip from the measured content so a refit cannot count its own rows twice.
+    internal int FitInlineSuggestionRows(double availableHeight, int configuredRows, int fallback)
+    {
+        fallback = Math.Min(configuredRows, fallback);
+        if (!_inline || !_suggestionArea.IsVisible || _stripHost.Bounds.Width <= 0 || !IsArrangeValid) return fallback;
+        double room = availableHeight - (Bounds.Height - _stripHost.Bounds.Height);
+        int rows = (int)Math.Floor(Math.Max(0, room) / SuggestionRowHeight);
+        return Math.Clamp(rows, fallback, configuredRows);
+    }
+
     private readonly QuickTagFieldRow? _fieldRow;
 
     /// <summary>The inline field's row (field left, the host's decisions right); null outside the inline field.</summary>

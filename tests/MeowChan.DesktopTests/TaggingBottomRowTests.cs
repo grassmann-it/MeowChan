@@ -85,6 +85,27 @@ public sealed class TaggingBottomRowTests : IDisposable
         test(rig);
     });
 
+    [Fact]
+    public void TheHorizontalEditorFillsSpareWholeRowsWithoutCountingTheCurrentStripTwice() => Run(400, rig =>
+    {
+        QuickTagSurface editor = rig.Surface;
+        editor.InlineSuggestionRows = 1;
+        rig.Settle();
+        double extra = 2 * QuickTagSurface.SuggestionRowHeight;
+        double room = editor.Bounds.Height + extra;
+        Assert.Equal(2, editor.FitInlineSuggestionRows(room - 1, 4, 1));
+        Assert.Equal(3, editor.FitInlineSuggestionRows(room, 4, 1));
+        editor.InlineSuggestionRows = 3;
+        rig.Settle();
+        Assert.Equal(3, rig.SuggestionRows());
+        Assert.Equal(3, editor.FitInlineSuggestionRows(room, 4, 1));
+        Assert.Equal(4, editor.FitInlineSuggestionRows(room + extra, 4, 1));
+        Assert.Equal(2, editor.FitInlineSuggestionRows(room + extra, 2, 6));
+        editor.InlineSuggestionRows = 0;
+        rig.Settle();
+        Assert.Equal(1, editor.FitInlineSuggestionRows(room + extra, 1, 6));
+    });
+
     [Theory]
     [InlineData(900)]
     [InlineData(1200)]

@@ -244,7 +244,10 @@ internal sealed partial class ReaderMediaSidebar
         // r93: no row of text buttons beside the picture: the gallery is the stage bar's ⤢, the rest is in its "…".
         _bottomDetails.Children.AddRange([_bottomDecisions, _bottomTagSlot]);
         _bottomTagSlot.IsVisible = false;
-        _bottomColumns.SizeChanged += (_, e) => { if (e.HeightChanged) ApplyEditorRows(); };
+        DeferredLayoutUpdate fitRows = new(() => ApplyEditorRows());
+        _bottomColumns.SizeChanged += (_, e) => { if (e.HeightChanged) fitRows.Request(); };
+        _bottomTagSlot.SizeChanged += (_, _) => { if (_horizontalContentApplied) fitRows.Request(); };
+        _metadataSlot.SizeChanged += (_, _) => { if (_horizontalContentApplied) fitRows.Request(); };
         Grid.SetRow(_bottomColumns, 1);
         _layout.Children.Remove(_card);
         _bottomColumns.Children.Add(_card);
@@ -523,7 +526,13 @@ internal sealed partial class ReaderMediaSidebar
         if (SideTagDockActive)
             editor.InlineSuggestionRows = TagDockPreferences.SuggestionRows;
         else if (_horizontalMediaTagEdit) editor.InlineSuggestionRows = 1;
-        else editor.InlineSuggestionRows = _horizontalContentApplied ? BottomTagSuggestionRows(_bottomColumns.Bounds.Height) : null;
+        else if (_horizontalContentApplied)
+        {
+            int rows = BottomTagSuggestionRows(_bottomColumns.Bounds.Height);
+            double available = _metadataSlot.Viewport.Height - (_metadataBody.DesiredSize.Height - editor.Bounds.Height);
+            editor.InlineSuggestionRows = editor.FitInlineSuggestionRows(available, TagDockPreferences.SuggestionRows, rows);
+        }
+        else editor.InlineSuggestionRows = null;
     }
 
     internal void SetBottomVideoEntry(string key, GalleryEntry entry, TimeSpan? posterDuration = null)
