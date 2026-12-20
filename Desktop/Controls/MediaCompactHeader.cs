@@ -66,6 +66,11 @@ internal sealed class MediaCompactHeader : Grid
         PanelCloseButton close, bool keyboardActions = false, string? infoKeyContext = null)
     {
         _title = title;
+        // The header can be attached before its first measure, while the stage is
+        // still hidden. Resolve the workspace typeface for the empty lines too,
+        // so the first render doesn't scan the theme's system font fallback list.
+        foreach (TextBlock line in new[] { title, Position, Meta })
+            line[!TextBlock.FontFamilyProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(ReaderFonts.UiFamilyResource);
         _pill = pill;
         _labeled = [leading as ArchiveFavoriteButton, info, open];
         _infoKeyContext = infoKeyContext;
