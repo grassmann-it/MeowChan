@@ -93,7 +93,10 @@ public sealed class PageTopEdgeMatrixTests
                                 foreach (var (column, row) in columns.Skip(1).Zip(rows.Skip(1)))
                                 {
                                     Near(rows[0].Top + column.FirstOffset, row.Top, context + "/Oberkanten", failures);
-                                    Near(rows[0].Center + column.FirstOffset, row.Center, context + "/Mitte 1", failures);
+                                    // The wide overlay combines title and metadata into one 40 DIP track.
+                                    double centerOffset = column.First is MediaCompactHeader header && header.Bounds.Width >= 504
+                                        && page == "Media" ? (40 - WorkspacePageGrid.RowHeight) / 2 : 0;
+                                    Near(rows[0].Center + column.FirstOffset + centerOffset, row.Center, context + "/Mitte 1", failures);
                                     if (rows[0].Second is double firstSecond && row.Second is double second)
                                         Near(firstSecond + column.SecondOffset, second, context + "/Mitte 2", failures);
                                 }

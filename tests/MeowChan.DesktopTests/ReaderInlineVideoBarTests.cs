@@ -238,7 +238,9 @@ public sealed class ReaderInlineVideoBarTests : IDisposable
             Assert.False(string.IsNullOrWhiteSpace(count));
             Assert.DoesNotContain(sidebar.Frame.GetVisualDescendants().OfType<TextBlock>(),
                 text => text.IsEffectivelyVisible && text.Text == count);
-            Assert.DoesNotContain(sidebar.Frame.GetVisualDescendants().OfType<Button>(), button => button.IsEffectivelyVisible);
+            foreach (Button button in sidebar.Frame.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible))
+                Assert.True(sidebar.HeaderRow.IsVisualAncestorOf(button) || sidebar.Details.IsVisualAncestorOf(button)
+                    || ReferenceEquals(button, sidebar.Close), $"Unexpected button over the picture: {button.Name}");
             Assert.DoesNotContain(sidebar.Frame, sidebar.Strip.GetVisualAncestors());
 
             using (EffectiveShortcutBindings.EnterKeyContext("reader"))

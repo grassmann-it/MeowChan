@@ -282,7 +282,7 @@ public sealed class MediaLibraryBadgeTests : IDisposable
                 window.UpdateLayout();
                 Assert.Same(rebound, view.DataContext);
                 double pixel = 1 / LayoutHelper.GetLayoutScale(slot);
-                Assert.InRange(Math.Abs(view.Appearance.PreviewHeight - slot.Bounds.Height), 0, pixel / 2);
+                Assert.Equal(Math.Ceiling(view.Appearance.PreviewHeight / pixel) * pixel, slot.Bounds.Height, 6);
                 PlacedBadge flag = Assert.Single(badges.Plan.Badges, mark => mark.Badge.Id == MediaBadgeId.Missing);
                 Assert.Equal(6, check.Bounds.Top);
                 Assert.True(flag.Bounds.Left - check.Bounds.Right >= WorkspaceMetrics.Space4 - 0.5,

@@ -52,6 +52,7 @@ public sealed class MediaPanelClickAndPositionTests
             ShowInThread = entry => { readerTarget = entry; return Task.CompletedTask; }
         };
         page.ConfigurePanel(ReaderInlineVideoOptions.Default with { SidebarAutoplay = false }, new());
+        page.ConfigurePanelInfo(ReaderMediaPreferences.Default with { UseMediaControlsOverlay = false });
         page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = 480, TagList = false }, save: false);
         Window window = new() { Content = page, Width = 1600, Height = 850, Classes = { MotionPolicy.OffClass } };
         try
