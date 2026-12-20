@@ -119,6 +119,7 @@ public partial class ArchivePage
         {
             string width = value is Config.ReaderPostWidthFull or Config.ReaderPostWidthColumn ? value : Config.ReaderPostWidthFit;
             _readerPostWidthPreference = width;
+            ArchivePosts.FitReadingColumn(width == Config.ReaderPostWidthFit);
             ArchivePosts.Classes.Set("reader-fit-width", width == Config.ReaderPostWidthFit);
             ArchivePosts.Classes.Set("reader-column-width", width == Config.ReaderPostWidthColumn);
         }

@@ -22,6 +22,58 @@ namespace MeowChan.DesktopTests;
 public sealed class ArchiveTableSplitterTests
 {
     [Fact]
+    public void ThePreviewFollowsTheVisibleOpeningTitleAndKeepsDistinctReplies()
+    {
+        ArchiveThreadRow row = new(ArchiveBottomDockTests.View(1).Summary)
+        {
+            PreviewText = "Opening text", OpeningText = "Opening text"
+        };
+        Assert.True(row.HasPreviewText);
+        row.UpdateOpeningTitle("Opening text");
+        Assert.False(row.HasPreviewText);
+        Assert.True((row with { PreviewText = "A later reply" }).HasPreviewText);
+        row.UpdateOpeningTitle(null);
+        Assert.True(row.HasPreviewText);
+    }
+
+    [Fact]
+    public async Task TheListUsesTheWholeArchiveUntilSelectionAndHonoursAnExplicitSplit()
+    {
+        using ReaderArchiveTestFixture archive = new();
+        ArchivedThreadView selected = await archive.CaptureAsync(new("synthetic-A", "board-A", "1101"), "Title",
+            [new("1101", 0, PostFieldPresence.All, Html: "Opening post")]);
+        archive.Run(page =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Window window = new() { Content = page, Width = 1920, Height = 850 };
+            try
+            {
+                window.Show();
+                page.ArchiveLayoutPreference = "List";
+                page.ArchiveThreadListHiddenPreference = true;
+                BooruComponentDispatcher.Wait(page.ActivateAsync());
+                Settle(window);
+                Grid list = FindByAutomationId<Grid>(page, "ArchiveListPane");
+                Assert.True(list.IsEffectivelyVisible);
+                Assert.Equal(FindByAutomationId<Grid>(page, "ArchiveSplit").Bounds.Width, list.Bounds.Width);
+                Assert.False(FindByAutomationId<Grid>(page, "ArchiveReaderPane").IsVisible);
+                page.ArchiveThreadListHiddenPreference = false;
+                ReaderArchiveTestFixture.Load(page, selected);
+                Settle(window);
+                Assert.Equal(480, list.Bounds.Width);
+                BooruReviewTestPlatform.Resize(window, 1440);
+                Settle(window);
+                Assert.Equal(360, list.Bounds.Width);
+                page.ArchiveSplitPreference = 330;
+                BooruReviewTestPlatform.Resize(window, 1920);
+                Settle(window);
+                Assert.Equal(330, list.Bounds.Width);
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
     public async Task ChangingTableRowsKeepsTheDraggedWidthAndTheMediaSidebarVisible()
     {
         using ReaderArchiveTestFixture archive = new();
@@ -176,6 +228,13 @@ public sealed class ArchiveTableSplitterTests
         await BooruTestSupport.WaitAsync(() => window.ArchivePage.IsEffectivelyVisible && !window.ArchivePage.IsBusy, "archive table ready");
         Settle(window);
         Assert.True(FindByAutomationId<DataGrid>(window.ArchivePage, "ArchiveThreadTable").IsEffectivelyVisible);
+        Assert.Equal(FindByAutomationId<Grid>(window.ArchivePage, "ArchiveSplit").Bounds.Width,
+            FindByAutomationId<Grid>(window.ArchivePage, "ArchiveListPane").Bounds.Width);
+        Assert.False(FindByAutomationId<GridSplitter>(window.ArchivePage, "ArchiveSplitter").IsVisible);
+        // The splitter is available only after choosing a thread.
+        ArchivedThreadView thread = ArchiveBottomDockTests.View(1, attachMedia: false);
+        await window.ArchivePage.LoadThreadAsync(thread.Summary.Id, preparedThread: thread);
+        Settle(window);
         await exercise(window, session);
     }
 
