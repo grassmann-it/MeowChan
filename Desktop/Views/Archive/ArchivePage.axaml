@@ -376,6 +376,12 @@
                     </Grid>
                 </Border>
                 <Panel>
+                    <Panel.IsVisible>
+                        <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                            <Binding Path="IsVisible" ElementName="ArchiveStartupState" />
+                            <Binding Path="IsVisible" ElementName="ArchiveEmptyState" />
+                        </MultiBinding>
+                    </Panel.IsVisible>
                     <controls:WorkspaceEmptyState x:Name="ArchiveStartupState" Classes="workspace-empty-icon-state"
                                                   IconRole="clock" DeferMascot="True" IsVisible="False">
                         <TextBlock x:Name="ArchiveStartupText" Classes="workspace-empty-text" AutomationProperties.LiveSetting="Polite" />

@@ -211,6 +211,17 @@ public sealed class FilterSurfaceControllerTests
                 Reflow();
                 Assert.True(filter.Bounds.Bottom < results.Bounds.Top);
 
+                foreach (string name in new[] { "ArchiveStartupState", "ArchiveEmptyState" })
+                {
+                    WorkspaceEmptyState state = page.FindControl<WorkspaceEmptyState>(name)!;
+                    state.IsVisible = true;
+                    Reflow();
+                    Assert.Equal(0, results.Bounds.Top);
+                    state.IsVisible = false;
+                    Reflow();
+                    Assert.True(filter.Bounds.Bottom < results.Bounds.Top);
+                }
+
                 void Reflow()
                 {
                     layout.Measure(available);
