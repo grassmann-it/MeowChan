@@ -607,6 +607,14 @@ public sealed class PerformancePageTests
 
             AssertPairBaseline("TopCardsGrid", page.CpuSparkline, page.MemorySparkline);
             AssertPairBaseline("MiddleCardsGrid", page.DiskSparkline, page.WorkersSparkline);
+            var pair = page.FindControl<Grid>("MiddleCardsGrid")!;
+            var notes = Assert.IsType<StackPanel>(page.FindControl<TextBlock>("ProcessDiskReadText")!.Parent);
+            Assert.Equal(2, Grid.GetColumnSpan(notes));
+            Assert.True(notes.Bounds.Top >= page.FindControl<Border>("WorkersCard")!.Bounds.Bottom);
+            TextBlock workerDetail = page.FindControl<TextBlock>("WorkersDetail")!;
+            double gap = page.WorkersSparkline.TranslatePoint(default, pair)!.Value.Y
+                - workerDetail.TranslatePoint(new Point(0, workerDetail.Bounds.Height), pair)!.Value.Y;
+            Assert.InRange(gap, 0, workerDetail.Bounds.Height + WorkspaceMetrics.Space8 + 1);
             AssertPairBaseline("BottomCardsGrid", page.DownloadsSparkline, page.ThreadsSparkline);
         }
 
@@ -765,13 +773,22 @@ public sealed class PerformancePageTests
 
         Assert.False(page.DiskSparkline.HasActivity);
         Assert.False(page.WorkersSparkline.HasActivity);
+        Assert.True(page.FindControl<TextBlock>("DiskHistoryEmpty")!.IsEffectivelyVisible);
+        var graphs = new[] { page.CpuSparkline, page.MemorySparkline, page.DiskSparkline, page.WorkersSparkline,
+            page.RecheckSparkline, page.DownloadsSparkline, page.ThreadsSparkline };
+        Assert.All(graphs, graph => Assert.False(graph.IsEffectivelyVisible));
         foreach (string prefix in new[] { "Cpu", "Memory", "Disk", "Recheck", "Workers", "Downloads", "Threads" })
             foreach (string suffix in new[] { "AxisTop", "AxisHalf", "AxisZero" })
             {
                 TextBlock label = page.FindControl<TextBlock>(prefix + suffix)!;
                 Assert.True(label.IsVisible, prefix + suffix);
                 Assert.False(string.IsNullOrWhiteSpace(label.Text), prefix + suffix);
+                Assert.False(label.IsEffectivelyVisible);
             }
+        page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64));
+        Settle(window);
+        Assert.All(graphs, graph => Assert.True(graph.IsEffectivelyVisible));
+        Assert.False(page.FindControl<TextBlock>("DiskHistoryEmpty")!.IsVisible);
     });
 
     [Fact]

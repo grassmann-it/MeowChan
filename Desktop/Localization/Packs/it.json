@@ -6002,6 +6002,7 @@
     "stats.col.source": "Fonte",
     "stats.col.today": "Rete, oggi",
     "stats.footnote": "Rete conta i dati di risposta che MeowChan riceve, senza intestazioni né cifratura. L’upload conta il payload delle richieste che l’applicazione MeowChan scrive sulla connessione a scrittura completata, senza intestazioni né cifratura; viene mostrato anche il numero di richieste. Disco conta soltanto i file multimediali che MeowChan stesso scrive o rilegge, non miniature, anteprime, file dell’archivio o dell’indice. I totali giornalieri restano su questo computer.",
+    "stats.history.idle": "Nessuna attività in questo periodo.",
     "stats.graph.name": "Rete (dati dell’applicazione): download {0}, upload {1}; file multimediali su disco: scritti {2}, letti {3}; download attivi: {4}. Apre le statistiche.",
     "stats.graph.nameNet": "Rete (dati dell’applicazione): download {0}, upload {1}; download attivi: {2}. Apre le statistiche.",
     "stats.graph.nameDisk": "File multimediali su disco: scritti {0}, letti {1}; download attivi: {2}. Apre le statistiche.",

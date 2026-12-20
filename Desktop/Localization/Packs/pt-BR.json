@@ -6002,6 +6002,7 @@
     "stats.col.source": "Fonte",
     "stats.col.today": "Rede, hoje",
     "stats.footnote": "Rede conta os dados de resposta que o MeowChan recebe, sem cabeçalhos nem criptografia. O envio conta a carga útil das requisições que o aplicativo MeowChan grava na conexão depois que a gravação termina, sem cabeçalhos nem criptografia; o número de requisições também é mostrado. Disco conta apenas os arquivos de mídia que o próprio MeowChan grava ou relê, não miniaturas, prévias, arquivos do acervo nem de índice. Os totais diários ficam neste computador.",
+    "stats.history.idle": "Nenhuma atividade neste período.",
     "stats.graph.name": "Rede (dados do aplicativo): download {0}, upload {1}; arquivos de mídia no disco: gravados {2}, lidos {3}; downloads ativos: {4}. Abre as estatísticas.",
     "stats.graph.nameNet": "Rede (dados do aplicativo): download {0}, upload {1}; downloads ativos: {2}. Abre as estatísticas.",
     "stats.graph.nameDisk": "Arquivos de mídia no disco: gravados {0}, lidos {1}; downloads ativos: {2}. Abre as estatísticas.",

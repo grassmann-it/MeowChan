@@ -6076,6 +6076,7 @@
     "stats.col.source": "Źródło",
     "stats.col.today": "Sieć, dziś",
     "stats.footnote": "Sieć liczy dane odpowiedzi, które odbiera MeowChan, bez nagłówków i szyfrowania. Wysyłanie liczy dane użyteczne żądań, które aplikacja MeowChan zapisuje do połączenia po zakończeniu zapisu, bez nagłówków i szyfrowania; dodatkowo pokazywana jest liczba żądań. Dysk liczy wyłącznie pliki multimedialne, które MeowChan sam zapisuje lub odczytuje z powrotem, bez miniatur, podglądów, plików archiwum i indeksu. Sumy dzienne zostają na tym komputerze.",
+    "stats.history.idle": "Brak aktywności w tym okresie.",
     "stats.graph.name": "Sieć (dane aplikacji): pobieranie {0}, wysyłanie {1}; pliki multimedialne na dysku: zapis {2}, odczyt {3}; aktywne pobierania: {4}. Otwiera statystyki.",
     "stats.graph.nameNet": "Sieć (dane aplikacji): pobieranie {0}, wysyłanie {1}; aktywne pobierania: {2}. Otwiera statystyki.",
     "stats.graph.nameDisk": "Pliki multimedialne na dysku: zapis {0}, odczyt {1}; aktywne pobierania: {2}. Otwiera statystyki.",
