@@ -20,8 +20,15 @@ namespace MeowChan.DesktopTests;
 [Collection("Theme runtime")]
 public sealed class ThemeFontCollectionTests(ITestOutputHelper output)
 {
-    [Fact(Skip = "1.2.1: Avalonia/Skia on Linux returns identical ink bounds for both variable font weights.")]
+    [Fact(Skip = "1.2.2 r328 A-Schrift: the Skia backend renders both variable weight outlines at the default instance.")]
     public void VariableFontPreviewsReleaseTheNativeWeightInstancesAndKeepTheActiveFont() =>
+        CheckVariablePreviews(checkInk: true);
+
+    [Fact]
+    public void VariableFontPreviewsKeepShapedAdvancesAndReleaseBothHandles() =>
+        CheckVariablePreviews(checkInk: false);
+
+    private void CheckVariablePreviews(bool checkInk) =>
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -69,12 +76,22 @@ public sealed class ThemeFontCollectionTests(ITestOutputHelper output)
                         // The fixture uses 500 and 580 design units at wght 400 and 600, respectively.
                         Assert.Equal(50d, normalRun.Size.Width, precision: 2);
                         Assert.Equal(58d, strongRun.Size.Width, precision: 2);
-                        Rect normalInk = normalRun.GlyphRun.InkBounds;
-                        Rect strongInk = strongRun.GlyphRun.InkBounds;
-                        Assert.True(strongInk.Width > normalInk.Width,
-                            $"Variable font preview {cycle}: Skia family {regularNative.FamilyName}/{strongNative.FamilyName}, " +
-                            $"native weights {regularNative.FontWeight}/{strongNative.FontWeight}, " +
-                            $"advances {normalRun.Size.Width}/{strongRun.Size.Width}, ink bounds {normalInk}/{strongInk}.");
+                        if (checkInk)
+                        {
+                            Rect normalInk = normalRun.GlyphRun.InkBounds;
+                            Rect strongInk = strongRun.GlyphRun.InkBounds;
+                            using var normalFont = new SKFont(regularNative, 100);
+                            using var strongFont = new SKFont(strongNative, 100);
+                            using var normalPath = normalFont.GetGlyphPath(normalFont.GetGlyph('H'));
+                            using var strongPath = strongFont.GetGlyphPath(strongFont.GetGlyph('H'));
+                            Assert.NotNull(normalPath);
+                            Assert.NotNull(strongPath);
+                            Assert.True(strongInk.Width > normalInk.Width && strongPath.Bounds.Width > normalPath.Bounds.Width,
+                                $"Variable font preview {cycle}: Skia family {regularNative.FamilyName}/{strongNative.FamilyName}, " +
+                                $"native weights {regularNative.FontWeight}/{strongNative.FontWeight}, " +
+                                $"advances {normalRun.Size.Width}/{strongRun.Size.Width}, ink bounds {normalInk}/{strongInk}, " +
+                                $"native outlines {normalPath.Bounds}/{strongPath.Bounds}.");
+                        }
                         using var text = new TextLayout("Theme0123", strong, 15, Brushes.Black);
                         using DrawingContext drawing = canvas.CreateDrawingContext();
                         text.Draw(drawing, default);
