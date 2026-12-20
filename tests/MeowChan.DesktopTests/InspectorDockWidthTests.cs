@@ -11,6 +11,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
+using Semi.Avalonia.DataGrid;
 
 namespace MeowChan.DesktopTests;
 
@@ -135,20 +136,29 @@ public sealed class InspectorDockWidthTests
                 stored.SetValue(fixture.Window, null);
                 setPlacement.Invoke(fixture.Window, [placement]);
                 fixture.Layout();
-                Assert.Equal(480, work.ColumnDefinitions[Grid.GetColumn(inspector)].ActualWidth, 0);
-                double availableListWidth = work.Bounds.Width - 480 - PanelResizeGrip.DockGap;
+                // At 1560 DIP the default has moved a third of the way from 480 to 1000 DIP.
+                const double defaultWidth = 653;
+                Assert.Equal(defaultWidth, work.ColumnDefinitions[Grid.GetColumn(inspector)].ActualWidth, 0);
+                double availableListWidth = work.Bounds.Width - defaultWidth - PanelResizeGrip.DockGap;
                 Assert.InRange(list.Bounds.Width, availableListWidth - 1, availableListWidth + 1);
+                // At the wide breakpoint both the default and the stored narrow
+                // dock have room for the table without losing required columns.
+                BooruReviewTestPlatform.Resize(fixture.Window, 1920);
+                ContextGestures.Settle(fixture.Window);
+                Assert.Equal(1000, inspector.Bounds.Width, 0);
                 double titleWidth = title.ActualWidth;
 
-                stored.SetValue(fixture.Window, 560d);
+                stored.SetValue(fixture.Window, 480d);
                 fixture.CallWindow("UpdateWorkspaceLayout");
                 fixture.Layout();
-                Assert.Equal(560, work.ColumnDefinitions[Grid.GetColumn(inspector)].ActualWidth, 0);
-                Assert.InRange(list.Bounds.Width, availableListWidth - 81, availableListWidth - 79);
-                Assert.True(titleWidth > title.ActualWidth);
+                ContextGestures.Settle(fixture.Window);
+                Assert.Equal(480, work.ColumnDefinitions[Grid.GetColumn(inspector)].ActualWidth, 0);
+                Assert.Equal(work.Bounds.Width - 480 - PanelResizeGrip.DockGap, list.Bounds.Width, 0);
+                Assert.True(titleWidth < title.ActualWidth, $"Title width {titleWidth} to {title.ActualWidth}, minimum {title.MinWidth}");
+                BooruReviewTestPlatform.Resize(fixture.Window, 1560);
             }
             return Task.CompletedTask;
-        });
+        }, preparePlatform: () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()));
 
     [Fact]
     public void TheDockGripTintsItsHandleOnHoverAndWiresTheDoubleClickToggle()
