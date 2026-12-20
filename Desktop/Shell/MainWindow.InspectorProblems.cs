@@ -104,7 +104,7 @@ public partial class MainWindow
     {
         ThreadSnapshot snapshot = thread.Snapshot;
         List<InspectorProblem> problems = new();
-        AddThreadFailure(snapshot.LastCheckFailure, DiagnosticOperation.Thread, Texts.T("command.watch.check"), snapshot.LastCheckAtUtc,
+        AddThreadFailure(snapshot.LastCheckFailure, DiagnosticOperation.Thread, Texts.T("detail.infoLastCheck"), snapshot.LastCheckAtUtc,
             new DiagnosticTarget(DiagnosticTargetKind.Thread, thread.WatchId));
         AddThreadFailure(snapshot.Content?.CaptureFailure, DiagnosticOperation.Capture, Texts.T("nav.archive"));
         AddThreadFailure(snapshot.Content?.SelectionFailure, DiagnosticOperation.Selection, Texts.T("nav.rules"));
@@ -166,7 +166,7 @@ public partial class MainWindow
         Grid row = new()
         {
             Classes = { "inspector-problem-row" }, ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = WorkspaceMetrics.Space8
+            RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = WorkspaceMetrics.Space8, RowSpacing = WorkspaceMetrics.Space4
         };
         var name = new TrimTipTextBlock { Text = problem.Name, AlwaysTip = true };
         StackPanel description = new() { Spacing = WorkspaceMetrics.Space4, Children = { name } };
@@ -223,7 +223,11 @@ public partial class MainWindow
             });
 
         if (actions.Children.Count > 0) row.Children.Add(actions);
-        return row;
+        return new Border
+        {
+            Classes = { "workspace-card" }, Padding = new Thickness(WorkspaceMetrics.Space8),
+            Margin = new Thickness(0, 0, 0, WorkspaceMetrics.Space4), Child = row
+        };
 
         Button AddAction(string key, Action invoke)
         {
