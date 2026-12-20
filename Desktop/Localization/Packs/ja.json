@@ -9034,7 +9034,7 @@
     "settings.browserLinks.create": "スキームを追加",
     "settings.browserLinks.mac": "macOS ではカスタムスキームを利用できません。",
     "settings.browserLinks.syntax": "先頭は英字で、A–Z、0–9、+、-、. を使って 2 文字以上にしてください。",
-    "settings.browserLinks.length": "{0} 文字以内で入力してください。",
+    "settings.browserLinks.length": "文字数の上限は {0} です。",
     "settings.browserLinks.reserved": "予約済みのスキームです。別の名前を選んでください。",
     "settings.browserLinks.duplicate": "このスキームはすでに一覧にあります。",
     "settings.browserLinks.limit": "カスタムスキームの上限（{0} 件）に達しました。",

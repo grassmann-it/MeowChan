@@ -9253,7 +9253,7 @@
     "settings.browserLinks.create": "Добавить схему",
     "settings.browserLinks.mac": "Свои схемы недоступны в macOS.",
     "settings.browserLinks.syntax": "Начните с буквы A–Z. Используйте минимум два символа из A–Z, a–z, 0–9, «+», «-», «.».",
-    "settings.browserLinks.length": "Используйте не более {0} символов.",
+    "settings.browserLinks.length": "Ограничение по числу символов: {0}.",
     "settings.browserLinks.reserved": "Схема зарезервирована. Выберите другое имя.",
     "settings.browserLinks.duplicate": "Эта схема уже есть в списке.",
     "settings.browserLinks.limit": "Достигнут предел своих схем ({0}).",

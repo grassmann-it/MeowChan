@@ -9194,7 +9194,7 @@
     "settings.browserLinks.create": "Aggiungi schema",
     "settings.browserLinks.mac": "Gli schemi personalizzati non sono disponibili su macOS.",
     "settings.browserLinks.syntax": "Inizia con A–Z. Usa almeno due caratteri tra A–Z, a–z, 0–9, «+», «-», «.».",
-    "settings.browserLinks.length": "Usa al massimo {0} caratteri.",
+    "settings.browserLinks.length": "Limite di caratteri: {0}.",
     "settings.browserLinks.reserved": "Questo schema è riservato. Scegli un altro nome.",
     "settings.browserLinks.duplicate": "Questo schema è già in elenco.",
     "settings.browserLinks.limit": "Limite di schemi personalizzati raggiunto ({0}).",

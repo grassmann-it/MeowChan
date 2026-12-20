@@ -9274,7 +9274,7 @@
     "settings.browserLinks.create": "Přidat schéma",
     "settings.browserLinks.mac": "Vlastní schémata nejsou v macOS dostupná.",
     "settings.browserLinks.syntax": "Začni písmenem A–Z. Použij alespoň dva znaky z A–Z, a–z, 0–9, «+», «-», «.».",
-    "settings.browserLinks.length": "Použij nejvýše {0} znaků.",
+    "settings.browserLinks.length": "Limit znaků: {0}.",
     "settings.browserLinks.reserved": "Toto schéma je vyhrazené. Vyber jiný název.",
     "settings.browserLinks.duplicate": "Toto schéma už je v seznamu.",
     "settings.browserLinks.limit": "Byl dosažen limit vlastních schémat ({0}).",

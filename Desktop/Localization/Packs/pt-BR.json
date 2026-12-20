@@ -9194,7 +9194,7 @@
     "settings.browserLinks.create": "Adicionar esquema",
     "settings.browserLinks.mac": "Os esquemas personalizados não estão disponíveis no macOS.",
     "settings.browserLinks.syntax": "Comece com A–Z. Use pelo menos dois caracteres entre A–Z, a–z, 0–9, «+», «-», «.».",
-    "settings.browserLinks.length": "Use no máximo {0} caracteres.",
+    "settings.browserLinks.length": "Limite de caracteres: {0}.",
     "settings.browserLinks.reserved": "Esse esquema é reservado. Escolha outro nome.",
     "settings.browserLinks.duplicate": "Esse esquema já está na lista.",
     "settings.browserLinks.limit": "Limite de esquemas personalizados atingido ({0}).",

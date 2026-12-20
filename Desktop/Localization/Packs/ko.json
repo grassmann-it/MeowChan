@@ -9034,7 +9034,7 @@
     "settings.browserLinks.create": "스킴 추가",
     "settings.browserLinks.mac": "macOS에서는 사용자 지정 스킴을 사용할 수 없습니다.",
     "settings.browserLinks.syntax": "영문자로 시작하고 A–Z, 0–9, +, -, . 중 두 글자 이상을 사용하세요.",
-    "settings.browserLinks.length": "최대 {0}자까지 입력하세요.",
+    "settings.browserLinks.length": "글자 수 제한: {0}.",
     "settings.browserLinks.reserved": "예약된 스킴입니다. 다른 이름을 선택하세요.",
     "settings.browserLinks.duplicate": "목록에 이미 있는 스킴입니다.",
     "settings.browserLinks.limit": "사용자 지정 스킴 한도({0}개)에 도달했습니다.",

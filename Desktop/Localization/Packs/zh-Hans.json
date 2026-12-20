@@ -9034,7 +9034,7 @@
     "settings.browserLinks.create": "添加协议",
     "settings.browserLinks.mac": "macOS 不支持自定义协议。",
     "settings.browserLinks.syntax": "请以英文字母开头，使用 A–Z、0–9、+、-、. 中的至少两个字符。",
-    "settings.browserLinks.length": "最多可输入 {0} 个字符。",
+    "settings.browserLinks.length": "字符上限为 {0}。",
     "settings.browserLinks.reserved": "此协议已保留。请选择其他名称。",
     "settings.browserLinks.duplicate": "列表中已有此协议。",
     "settings.browserLinks.limit": "已达到自定义协议数量上限（{0}）。",

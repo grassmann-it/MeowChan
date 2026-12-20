@@ -9274,7 +9274,7 @@
     "settings.browserLinks.create": "Dodaj schemat",
     "settings.browserLinks.mac": "Własne schematy są niedostępne w macOS.",
     "settings.browserLinks.syntax": "Zacznij od litery A–Z. Użyj co najmniej dwóch znaków spośród A–Z, a–z, 0–9, «+», «-», «.».",
-    "settings.browserLinks.length": "Użyj maksymalnie {0} znaków.",
+    "settings.browserLinks.length": "Limit znaków: {0}.",
     "settings.browserLinks.reserved": "Ten schemat jest zastrzeżony. Wybierz inną nazwę.",
     "settings.browserLinks.duplicate": "Ten schemat jest już na liście.",
     "settings.browserLinks.limit": "Osiągnięto limit własnych schematów ({0}).",

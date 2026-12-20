@@ -318,7 +318,7 @@ internal static class BuiltInCatalog
         ("settings.browserLinks.create", "Add scheme", "Schema hinzufügen"),
         ("settings.browserLinks.mac", "Custom schemes are unavailable on macOS.", "Eigene Schemata sind auf macOS nicht verfügbar."),
         ("settings.browserLinks.syntax", "Start with a letter. Use at least two characters (A–Z, a–z, 0–9, +, -, .).", "Beginne mit einem Buchstaben. Nutze mindestens zwei Zeichen (A–Z, a–z, 0–9, +, -, .)."),
-        ("settings.browserLinks.length", "Use at most {0} characters.", "Verwende höchstens {0} Zeichen."),
+        ("settings.browserLinks.length", "Character limit: {0}.", "Zeichenlimit: {0}."),
         ("settings.browserLinks.reserved", "This scheme is reserved. Choose another name.", "Dieses Schema ist reserviert. Wähle einen anderen Namen."),
         ("settings.browserLinks.duplicate", "This scheme is already in the list.", "Dieses Schema steht schon in der Liste."),
         ("settings.browserLinks.limit", "Limit of {0} custom schemes reached.", "Die Grenze von {0} eigenen Schemata ist erreicht."),
