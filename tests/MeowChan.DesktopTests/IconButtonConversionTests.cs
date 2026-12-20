@@ -150,8 +150,10 @@ public sealed class IconButtonConversionTests
 
     // ---- Settings -------------------------------------------------------------------------------------------
 
-    [Fact]
-    public void EverySectionResetOfTheSettingsPageCarriesTheRotateIcon() => BooruComponentDispatcher.Run(() =>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EverySectionResetOfTheSettingsPageCarriesTheRotateIcon(bool menuReset) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
@@ -165,12 +167,14 @@ public sealed class IconButtonConversionTests
         Assert.Equal(buttons.Where(name => name.StartsWith("Reset", StringComparison.Ordinal) && name.EndsWith("Button", StringComparison.Ordinal) && name != "ResetAllButton").Order().ToArray(),
             SettingsEditor.SectionResetButtonNames.Order().ToArray());
         using SettingsEditor editor = new(new Config { DownloadPath = profile.Path, WorkspaceMode = "Advanced" }) { IsAvailable = true };
+        editor.SetBooruAccountsSource(() => [], null);
         Window window = new() { Content = editor, Width = 1600, Height = 900 };
         try
         {
             window.Show();
             foreach (string name in SettingsEditor.SectionResetButtonNames)
             {
+                if (menuReset != (name is "ResetDownloadsButton" or "ResetWorkerBudgetsButton")) continue;
                 Button source = editor.FindControl<Button>(name)!;
                 editor.SelectCategory(Assert.IsType<string>(source.Tag));
                 ContextGestures.Settle(window);
@@ -182,7 +186,7 @@ public sealed class IconButtonConversionTests
                 };
                 Button reset = menuName is null ? source : Assert.Single(editor.GetVisualDescendants().OfType<Button>(),
                     button => button.Name == menuName);
-                Assert.True(reset.IsEffectivelyVisible && reset.IsEffectivelyEnabled);
+                Assert.True(reset.IsEffectivelyVisible && reset.IsEffectivelyEnabled, $"{name}: visible={reset.IsEffectivelyVisible}, enabled={reset.IsEffectivelyEnabled}");
                 Assert.Equal("rotate-ccw", IconButtons.KeyOf(reset));
                 IconLabel label = Assert.Single(reset.GetVisualDescendants().OfType<IconLabel>());
                 AssertToolFace(label, "rotate-ccw", editor.ResetLabel, opensMenu: menuName is not null);
