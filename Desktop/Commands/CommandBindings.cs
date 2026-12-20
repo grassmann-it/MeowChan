@@ -279,7 +279,7 @@ public static class CommandBindings
             "input.focus-download-search" => MeowChan.Desktop.Localization.Texts.T("downloads.search"),
             "archive.post-link" => MeowChan.Desktop.Localization.Texts.T("archive.header.postLink"),
             "archive.refresh" => MeowChan.Desktop.Localization.Texts.T("archive.refresh"),
-            "archive.back-to-list" => MeowChan.Desktop.Localization.Texts.T("gallery.list"),
+            "archive.back-to-list" => MeowChan.Desktop.Localization.Texts.T("nav.archive"),
             "reader.close" => MeowChan.Desktop.Localization.Texts.T("command.reader.close.compact"),
             "reader.expand" => MeowChan.Desktop.Localization.Texts.T("command.reader.expand.compact"),
             "gallery.open" => MeowChan.Desktop.Localization.Texts.T("command.gallery.open.compact"),

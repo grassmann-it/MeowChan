@@ -133,6 +133,8 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
             Assert.Equal(Texts.T("archive.posts"), posts.Header);
             Assert.Equal(mediaLabel, media.Header);
             Assert.Equal(CommandCatalog.Label("archive.back-to-list"), AutomationProperties.GetName(back));
+            Assert.Contains("reader-origin-button", back.Classes);
+            Assert.Equal(Texts.T("nav.archive"), Assert.IsType<IconLabel>(back.Content).Label.Text);
             Assert.Empty(header.EndChildren);
             PageHeader tabRow = Assert.IsType<PageHeader>(tabs.Parent);
             Assert.Equal(PageHeaderRole.TrailingTabs, PageHeader.GetRole(tabs));
@@ -150,6 +152,12 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                 pane.Width = width;
                 back.IsVisible = width <= 800;
                 Layout($"pane width {width} DIP");
+                if (back.IsVisible)
+                {
+                    Assert.Equal(new Thickness(0), back.BorderThickness);
+                    Assert.True(back.TryFindResource("Workspace.Layout.ControlHeight.Compact", out object? height));
+                    Assert.Equal(Assert.IsType<double>(height), back.Bounds.Height);
+                }
                 Rect titleBox = Within(title, header), statusBox = Within(status, header);
                 Rect tabsBox = Within(tabs, header);
                 if (width >= 776) Assert.False(tabRow.IsStacked);

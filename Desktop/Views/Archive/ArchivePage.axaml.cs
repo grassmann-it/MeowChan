@@ -1881,6 +1881,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         UpdateArchiveReadingPlaceRows(ArchiveVisibleRows);
         CommandBindings.Apply(SearchArchiveButton, "archive.search", iconOnly: true);
         CommandBindings.Apply(ArchiveBackButton, "archive.back-to-list", iconWithLabel: true);
+        if (ArchiveBackButton.Content is IconLabel backLabel) backLabel.LabelGap = WorkspaceMetrics.IconTextGapCompact;
         CommandBindings.Apply(PreviousThreadsButton, "archive.previous-page", iconOnly: true);
         CommandBindings.Apply(NextThreadsButton, "archive.next-page", iconOnly: true);
         CommandBindings.Apply(PreviousReferences, "pagination.previous", iconOnly: true);

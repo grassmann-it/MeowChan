@@ -53,6 +53,24 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
         }
     });
 
+    [Theory]
+    [InlineData(1380)]
+    [InlineData(1920)]
+    public void LargeReaderOffersCopyWithoutTheArchiveOpener(int width) =>
+        InReader(width, "en", sidebar: false, (window, archive, bar) =>
+        {
+            ContextGestures.Click(Find<Button>(archive, "ArchiveReadPosts"));
+            BooruComponentDispatcher.WaitUntil(() => archive.IsLargeReader && !archive.IsBusy, "large reader reload");
+            BooruComponentDispatcher.Wait(archive.MediaLoadTask);
+            WindowClipGuardTests.Layout(window);
+            Assert.False(Find<Button>(archive, "ArchivePostLinkOpen").IsVisible);
+            Button copy = Find<Button>(archive, "ReaderCopyPostLink");
+            Assert.True(copy.IsEffectivelyVisible && copy.IsEnabled);
+            Assert.Contains(copy, bar.DirectHost!.Children);
+            Assert.False(bar.IsInOverflow(copy));
+            Assert.True(HasLabel(copy));
+        });
+
     public static IEnumerable<object[]> Viewports()
     {
         foreach (string language in new[] { "en", "de", "ru" })
