@@ -1304,6 +1304,56 @@ public sealed class BooruMediaSidebarTests
     });
 
     [Fact]
+    public void WideBooruSidebarPreservesTheNarrowChoiceAndFocusedHit() => InWindow((harness, model, view, window) =>
+    {
+        Config profile = new() { BooruMediaSidebar = false };
+        List<(bool Open, bool ClosedWide)> saved = [];
+        Resize(window, 1380);
+        harness.Serve(pages: 1, perPage: 3);
+        Search(model, view);
+        view.ConfigureWideSidebar(profile, (open, closed) => saved.Add((open, closed)));
+        view.RestoreMediaSidebar(false);
+        At(1599, false);
+        Focus(Hit(view, "102"));
+        At(1600, true);
+        Assert.True(Hit(view, "102").IsKeyboardFocusWithin);
+        Assert.Equal("102", view.CursorPostId);
+        At(1568, true);
+        At(1567, false);
+        At(1600, true);
+        Assert.Empty(saved);
+        Click(ById<Button>(Sidebar(view), "BooruMediaClose"));
+        Settle(window);
+        Assert.Equal((false, true), Assert.Single(saved));
+        Config restarted = JsonSerializer.Deserialize(JsonSerializer.Serialize(profile, ConfigJsonContext.Default.Config),
+            ConfigJsonContext.Default.Config)!;
+        Assert.True(restarted.BooruMediaSidebarClosedWide);
+        view.ConfigureWideSidebar(restarted, (open, closed) => saved.Add((open, closed)));
+        At(1567, false);
+        At(1600, false);
+        view.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Bottom);
+        Click(ById<Button>(view, "BooruMediaToggle"));
+        Settle(window);
+        Assert.Equal((true, false), saved[^1]);
+        Assert.True(view.IsMediaSidebarShown && view.IsMediaSidebarAtBottom);
+        Click(ById<Button>(view, "BooruMediaToggle"));
+        At(1700, false);
+        Assert.Equal((false, false), saved[^1]);
+        view.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Left);
+        At(1700, true);
+        At(1567, false);
+
+        void At(int width, bool open)
+        {
+            window.PlatformImpl!.Resize(new Size(width, 920), WindowResizeReason.Application);
+            Settle(window);
+            Settle(window);
+            Assert.Equal(width, view.Bounds.Width, 0);
+            Assert.Equal(open, view.IsMediaSidebarShown);
+        }
+    });
+
+    [Fact]
     public void NarrowWindowShrinksThenHidesAndKeepsTheSavedWidth() => InWindow((harness, model, view, window) =>
     {
         List<int> saved = new();

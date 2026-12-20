@@ -80,6 +80,25 @@ internal sealed partial class BooruWorkbenchView
         (BooruTag Tag, BooruTagDraftState State)[] States)? _sidebarTagContent;
     private (BooruInputMode Mode, string Input)? _sidebarTagDraft;
     private bool _mediaSidebarOpen;
+    private WideSidebarLayout? _wideBooruSidebar;
+    private Config? _sidebarProfile;
+    private bool _useWideBooruSidebar;
+    private Action<bool, bool>? _saveSidebarChoices;
+
+    internal void ConfigureWideSidebar(Config profile, Action<bool, bool> save)
+    {
+        _sidebarProfile = profile;
+        _saveSidebarChoices = save;
+        _wideBooruSidebar ??= new(this, () =>
+        {
+            Config current = _sidebarProfile!;
+            return (current.WideSidebarAutoOpen, current.WideSidebarThreshold);
+        }, () =>
+        {
+            if (!_closed && _resultView != BooruResultView.Gallery) RenderMediaSidebar(_model.Search.View);
+        });
+        _wideBooruSidebar.Request();
+    }
     private bool _sidebarShown;
     private (BooruResultRevision Revision, BooruPostKey Post)? _sidebarPreviewTarget;
     private Grid? _mediaLayout;
@@ -174,7 +193,8 @@ internal sealed partial class BooruWorkbenchView
     internal void RefreshMediaSidebarPreferences()
     {
         _mediaSidebar.RefreshStageWidth();
-        if (!_closed && _mediaSidebar.IsEffectivelyVisible) RenderMediaSidebar(_model.Search.View);
+        _wideBooruSidebar?.Request();
+        if (!_closed && (_mediaSidebar.IsEffectivelyVisible || _wideBooruSidebar != null)) RenderMediaSidebar(_model.Search.View);
     }
 
     internal void ConfigureMediaSidebarDetails(Config.BooruDetailOptions options) =>
@@ -481,12 +501,19 @@ internal sealed partial class BooruWorkbenchView
 
     private void SetMediaSidebarOpen(bool open, bool returnFocus)
     {
-        if (_closed || open == _mediaSidebarOpen) return;
+        if (_closed || open == _mediaSidebarOpen && !(open && _sidebarProfile?.BooruMediaSidebarClosedWide == true)) return;
         string? focusedPost = _sidebarContent?.Row.Post.PostId ?? _cursorPostId;
+        if (_sidebarProfile is { } config)
+        {
+            config.BooruMediaSidebarClosedWide = WideSidebarRule.ClosedAfterToggle(
+                _useWideBooruSidebar, config.BooruMediaSidebarClosedWide, open);
+            if (!_useWideBooruSidebar) config.BooruMediaSidebar = open;
+            _saveSidebarChoices?.Invoke(config.BooruMediaSidebar, config.BooruMediaSidebarClosedWide);
+        }
         _mediaSidebarOpen = open;
         if (!open) _expandedSidebarTagGroups.Clear();
         RenderMediaSidebar(_model.Search.View);
-        SaveMediaSidebar?.Invoke(open);
+        if (_sidebarProfile == null) SaveMediaSidebar?.Invoke(open);
         if (!open && returnFocus && focusedPost != null) FocusSidebarHit(focusedPost);
     }
 
@@ -630,10 +657,19 @@ internal sealed partial class BooruWorkbenchView
         bool loading = view.Status == BooruSearchStatus.Searching && _mediaSidebar.IsVisible;
         bool supported = !_closed && IsSearchItem(_tabs.SelectedItem) && (!view.Rows.IsEmpty || loading);
         _mediaToggle.IsVisible = supported;
-        _mediaToggle.IsChecked = _mediaSidebarOpen;
-
         double hostWidth = MediaSidebarHostWidth();
         bool measured = hostWidth > 0;
+        bool previousWide = _useWideBooruSidebar;
+        if (_sidebarProfile is { } profile)
+        {
+            if (!gallery || _mediaSidebarPlacement is MediaSidebarPlacement.Top or MediaSidebarPlacement.Bottom)
+                _useWideBooruSidebar = _wideBooruSidebar?.UsesWideChoice(_mediaSidebarPlacement,
+                    measured && PanelDockAvailability.SideAllowed && AdaptiveMediaDockRules.FitsOnSide(
+                        hostWidth, PreferredSidebarWidth, SidebarPageMinimum, _mediaDockState.WasOnSide)) == true;
+            _mediaSidebarOpen = WideSidebarRule.IsOpen(_useWideBooruSidebar,
+                profile.BooruMediaSidebarClosedWide, profile.BooruMediaSidebar);
+        }
+        _mediaToggle.IsChecked = _mediaSidebarOpen;
         AdaptiveMediaDockPlan dockPlan = _mediaDockState.Resolve(
             panelEnabled: supported && _mediaSidebarOpen,
             placement: _mediaSidebarPlacement,
@@ -671,9 +707,10 @@ internal sealed partial class BooruWorkbenchView
         bool wasVisible = _mediaSidebar.IsVisible;
         bool atLeft = visible && !atBottom && MediaSidebarOnLeft;
         bool dockEdgeChanged = visible && wasVisible && (atBottom != _sidebarAtBottom || atTop != _sidebarAtTop || atLeft != _sidebarAtLeft);
-        Vector? resultOffset = dockEdgeChanged && !gallery ? _resultScroll.Offset : null;
-        Control? scrollAnchor = resultOffset is { Y: > 0 } previous && _tiles is { } tiles
-            ? tiles.Children.FirstOrDefault(tile => tile.Bounds.Bottom > previous.Y)
+        bool wideVisibilityChanged = previousWide != _useWideBooruSidebar && visible != wasVisible;
+        Vector? resultOffset = (dockEdgeChanged || wideVisibilityChanged) && !gallery ? _resultScroll.Offset : null;
+        Control? scrollAnchor = resultOffset is { Y: > 0 } previous
+            ? ResultCards.FirstOrDefault(card => card.Bounds.Bottom > previous.Y)
             : null;
         double anchorTop = scrollAnchor?.Bounds.Top ?? 0;
         _sidebarAtBottom = atBottom;
@@ -708,7 +745,8 @@ internal sealed partial class BooruWorkbenchView
             {
                 if (!_closed && _resultView != BooruResultView.Gallery && _resultScroll.IsAttachedToVisualTree())
                 {
-                    if (scrollAnchor is { IsEffectivelyVisible: true } && ReferenceEquals(scrollAnchor.Parent, _tiles))
+                    if (scrollAnchor is { IsEffectivelyVisible: true }
+                        && (ReferenceEquals(scrollAnchor.Parent, _tiles) || ReferenceEquals(scrollAnchor.Parent, _results)))
                         offset += new Vector(0, scrollAnchor.Bounds.Top - anchorTop);
                     _resultScroll.Offset = offset;
                 }
