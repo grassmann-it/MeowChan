@@ -59,7 +59,8 @@ internal sealed partial class GalleryViewer
         if (!_gifPlayPause.IsVisible) return;
         bool playing = evidence is { UserPaused: false, Ended: false };
         _gifPlayPause.IsChecked = playing;
-        _gifPlayPause.Content = CommandBindings.Icon("video.play-pause", 20, playing ? "playing" : "paused");
+        _gifPlayPause.Content = CommandBindings.TintedIcon(CommandCatalog.IconForState("video.play-pause", playing ? "playing" : "paused"),
+            20, "Workspace.OnMediaOverlayScrim");
         string label = Texts.T(playing ? "viewer.video.pause" : "viewer.video.play") + " · " + _gif!.Info.Format;
         string tip = label + (CommandCatalog.ShortcutTooltipDisplay("video.play-pause", "gallery") is string keys ? " · " + keys : "");
         AutomationProperties.SetName(_gifPlayPause, label);

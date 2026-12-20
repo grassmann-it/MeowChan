@@ -109,6 +109,11 @@ public sealed class GalleryDockButtonUnificationTests
         host.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
         Layout(host);
         ToggleButton toggle = FindVisual<ToggleButton>(viewer, "GalleryToolsToggle");
+        Button back = FindLogical<Button>(viewer, "GalleryClose");
+        Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(back.FindResource(back.ActualThemeVariant, "Workspace.MediaOverlayScrim")).Color,
+            Assert.IsAssignableFrom<ISolidColorBrush>(back.Background).Color);
+        Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(back.FindResource(back.ActualThemeVariant, "Workspace.OnMediaOverlayScrim")).Color,
+            Assert.IsAssignableFrom<ISolidColorBrush>(back.Foreground).Color);
         Assert.True(toggle.TryFindResource("Workspace.Text", toggle.ActualThemeVariant, out object? text));
         Color foreground = Assert.IsAssignableFrom<ISolidColorBrush>(text).Color;
         AssertEye("eye-off");

@@ -2361,6 +2361,22 @@
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" />
         <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Caption.LineHeight}" />
     </Style>
+    <Style Selector="Button.gallery-back, Button.gallery-back /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton#GalleryGifPlayPause, ToggleButton#GalleryGifPlayPause /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton#GalleryGifPlayPause:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrim}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.MediaOverlayBorder}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Button.gallery-back TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Button.gallery-back:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton#GalleryGifPlayPause:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton#GalleryGifPlayPause:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimHover}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
     <Style Selector="ToggleButton.dock-stage-info">
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
