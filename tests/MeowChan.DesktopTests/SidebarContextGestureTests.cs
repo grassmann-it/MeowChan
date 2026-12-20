@@ -59,8 +59,8 @@ public sealed class SidebarContextGestureTests
         {
             window.UpdateLayout();
             return sidebar.HeaderLine.Contains("b.png", StringComparison.Ordinal)
-                && picture.IsEffectivelyVisible && picture.Source != null
-                && sidebar.IsLocalPictureExposed && !sidebar.IsShowingStalePicture;
+                && picture.IsEffectivelyVisible && picture.Source != null && sidebar.CanUseMediaActions
+                && sidebar.MetadataTask.IsCompleted && sidebar.IsLocalPictureExposed && !sidebar.IsShowingStalePicture;
         }, "the Tagging sidebar image for b.png");
         Control frame = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarFrame");
         var clipboard = Assert.IsAssignableFrom<IClipboard>(window.Clipboard);

@@ -146,8 +146,9 @@ public sealed class MediaSingleFileTagScopeTests
                 ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
                 await BooruTestSupport.WaitAsync(() =>
                 {
-                    shownEditor = panel.GetVisualDescendants().OfType<MediaTagDock>().SelectMany(dock =>
-                        dock.EditorHost.GetVisualDescendants().OfType<QuickTagSurface>()).SingleOrDefault(editor =>
+                    shownEditor = panel.GetVisualDescendants().OfType<MediaInfoSection>()
+                        .Where(section => section.Kind == MediaInfoSectionKind.Tags && section.Expanded)
+                        .SelectMany(section => section.GetVisualDescendants().OfType<QuickTagSurface>()).SingleOrDefault(editor =>
                         editor is { IsEffectivelyVisible: true, Bounds.Width: > 0, Session.Ready: true, Input.IsKeyboardFocusWithin: true });
                     return shownEditor != null;
                 }, "the focused inline tag editor with its loaded occurrence");

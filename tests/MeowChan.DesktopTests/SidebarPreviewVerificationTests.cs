@@ -99,7 +99,8 @@ public sealed class SidebarPreviewVerificationTests
         Navigate(window, MainWindow.WorkspacePage.Media);
         MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
         await page.BuildTask;
-        await BooruTestSupport.WaitAsync(() => page.Grid.ItemCount == 1, "the grouped tile");
+        await BooruTestSupport.WaitAsync(() => page.Grid.ItemCount == 1 && page.Tiles is [{ Occurrences.Count: 2 }],
+            "both occurrences of the grouped tile");
         MediaLibraryTileRow grouped = Assert.Single(page.Grid.Items.OfType<MediaLibraryTileRow>());
         Assert.Equal(2, grouped.Tile.Occurrences.Count);
         Assert.Single(grouped.Tile.Occurrences.Select(entry => entry.Sha256).Distinct());
@@ -254,7 +255,9 @@ public sealed class SidebarPreviewVerificationTests
                         editor.Input.Text = tag;
                         editor.Input.Dismiss();
                         editor.FocusField();
-                        ContextGestures.KeyStroke(editor.Input, Key.Enter, PhysicalKey.Enter);
+                        Assert.True(editor.Input.IsKeyboardFocusWithin);
+                        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
                         await CheckSavedTagAsync();
                         return;
 
