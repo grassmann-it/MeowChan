@@ -315,6 +315,9 @@ internal static class ReaderPostWidthChecks
             return;
         }
         if (mode != Config.ReaderPostWidthFit) return;
+        if (listWidth > ReaderNavigationLayout.CardMaxWidth + 40)
+            Require(left.HasValue && Math.Abs(left.Value - (listWidth - ReaderNavigationLayout.CardMaxWidth) / 2) < 14,
+                "The fitted cards did not share a centred reading column." + context);
         double Width(string id) => Realized(list, id)?.Bounds.Width ?? double.NaN;
         if (ids.Contains("9001"))
             Require(Width("9001") < Math.Min(520, listWidth * 0.6) && Width("9002") < Width("9003") && Width("9003") < Width("9001") + 600,

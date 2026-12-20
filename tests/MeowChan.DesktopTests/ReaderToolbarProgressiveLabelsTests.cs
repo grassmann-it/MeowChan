@@ -23,7 +23,7 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
         Snapshot("1280, sidebar open");
         BooruReviewTestPlatform.Resize(window, 1920);
         Snapshot("1920, after resize");
-        archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = false });
+        archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = false, WideSidebarAutoOpen = false });
         Snapshot("1920, sidebar closed");
         archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = true });
         Snapshot("1920, sidebar reopened");
@@ -52,6 +52,24 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
             }
         }
     });
+
+    [Theory]
+    [InlineData(1380)]
+    [InlineData(1920)]
+    public void LargeReaderOffersCopyWithoutTheArchiveOpener(int width) =>
+        InReader(width, "en", sidebar: false, (window, archive, bar) =>
+        {
+            ContextGestures.Click(Find<Button>(archive, "ArchiveReadPosts"));
+            BooruComponentDispatcher.WaitUntil(() => archive.IsLargeReader && !archive.IsBusy, "large reader reload");
+            BooruComponentDispatcher.Wait(archive.MediaLoadTask);
+            WindowClipGuardTests.Layout(window);
+            Assert.False(Find<Button>(archive, "ArchivePostLinkOpen").IsVisible);
+            Button copy = Find<Button>(archive, "ReaderCopyPostLink");
+            Assert.True(copy.IsEffectivelyVisible && copy.IsEnabled);
+            Assert.Contains(copy, bar.DirectHost!.Children);
+            Assert.False(bar.IsInOverflow(copy));
+            Assert.True(HasLabel(copy));
+        });
 
     public static IEnumerable<object[]> Viewports()
     {
@@ -227,7 +245,7 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
                     archive.ArchiveThreadListHiddenPreference = false;
                     ListBox threads = Find<ListBox>(archive, "ArchiveThreads");
                     await BooruTestSupport.WaitAsync(() => !archive.IsBusy && threads.Items.Count > 0, "the populated archive list");
-                    archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = sidebar, SidebarAlways = sidebar });
+                    archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = sidebar, SidebarAlways = sidebar, WideSidebarAutoOpen = false });
                     var deadline = TimeSpan.FromSeconds(15);
                     await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread)
                         .WaitAsync(deadline, BooruComponentDispatcher.Cancellation);

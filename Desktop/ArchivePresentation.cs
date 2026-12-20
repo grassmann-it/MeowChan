@@ -18,7 +18,11 @@ internal sealed partial record ArchiveThreadRow(ArchiveThreadSummary Summary, Th
 {
     public bool IsIndexPreview { get; init; }
     public string PreviewText { get; init; } = string.Empty;
-    public bool HasPreviewText => !string.IsNullOrWhiteSpace(PreviewText);
+    public bool HasPreviewText => !string.IsNullOrWhiteSpace(PreviewText)
+        && !string.Equals(PreviewText.Trim(), TitleOrId.Trim(), StringComparison.Ordinal)
+        && !(string.IsNullOrWhiteSpace(Title) && OpeningTitle.Length > 0
+            && (PreviewText == OpeningText || OpeningTitle.EndsWith('…') && OpeningTitle.Length > 1
+                && PreviewText.AsSpan().StartsWith(OpeningTitle.AsSpan(0, OpeningTitle.Length - 1), StringComparison.Ordinal)));
     /// <summary>Opening-post text for the title only; empty when the stored thread has no OP (the preview may be a reply).</summary>
     public string OpeningText { get; init; } = string.Empty;
     public ArchiveAttachmentRow? PreviewAttachment { get; init; }
@@ -35,6 +39,7 @@ internal sealed partial record ArchiveThreadRow(ArchiveThreadSummary Summary, Th
         if (OpeningTitle == title) return;
         OpeningTitle = title;
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(TitleOrId)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasPreviewText)));
     }
     public string Identity => Summary.Id.Source + " /" + Summary.Id.Board + "/ · " + Summary.Id.Thread;
     public string Status => Summary.LastCapturedAt == null ? Texts.T("archive.mediaOnly")

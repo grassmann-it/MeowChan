@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using MeowChan.Desktop.Theming;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
@@ -76,6 +77,26 @@ internal sealed record MediaPageLayout
     /// <see cref="MeowChan.Config.MediaPanelMinimumPageWidth"/> (the choice stays, see <see cref="MediaPanelColumns"/>).
     /// </summary>
     internal bool Panel { get; init; } = true;
+
+    // MediaLayout is shared by the profile. Only the wide-window choice belongs to the individual work view.
+    internal readonly record struct WideChoices(bool Barebones, bool Simple, bool Advanced)
+    {
+        internal bool For(WorkView view) => view switch
+        {
+            WorkView.Barebones => Barebones,
+            WorkView.Simple => Simple,
+            _ => Advanced
+        };
+
+        internal WideChoices Set(WorkView view, bool closed) => view switch
+        {
+            WorkView.Barebones => this with { Barebones = closed },
+            WorkView.Simple => this with { Simple = closed },
+            _ => this with { Advanced = closed }
+        };
+    }
+
+    internal WideChoices PanelClosedWide { get; init; }
     internal MediaPanelSide PanelSide { get; init; } = MediaPanelSide.Right;
     /// <summary>The width of the media panel in dip (<see cref="MeowChan.Config.MediaPanelWidthMinimum"/> to <see cref="MeowChan.Config.MediaPanelWidthMaximum"/>).</summary>
     internal int PanelWidth { get; init; } = MeowChan.Config.MediaPanelWidthDefault;
@@ -128,18 +149,18 @@ internal sealed record MediaPageLayout
             {
                 TagList = true, TagListSide = MediaTagListSide.Left, TagListWidth = own.TagListWidth, TagListHeight = own.TagListHeight, TagListFixedHeight = own.TagListFixedHeight, FilterChips = true, StatusLine = true,
                 Caption = MediaTileCaption.TagCount | MediaTileCaption.QueueMark, TileSize = MediaTileSize.Small, TileGap = own.TileGap,
-                Panel = own.Panel, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
+                Panel = own.Panel, PanelClosedWide = own.PanelClosedWide, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
             },
             MediaLayoutPreset.GridWithSidebar => new MediaPageLayout
             {
                 TagList = false, TagListSide = own.TagListSide, TagListWidth = own.TagListWidth, TagListHeight = own.TagListHeight, TagListFixedHeight = own.TagListFixedHeight, FilterChips = false,
                 StatusLine = false, Caption = MediaTileCaption.None, TileSize = MediaTileSize.Medium, TileGap = own.TileGap,
-                Panel = true, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
+                Panel = true, PanelClosedWide = own.PanelClosedWide, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
             },
             _ => Standard with
             {
                 TagListSide = own.TagListSide, TagListWidth = own.TagListWidth, TagListHeight = own.TagListHeight, TagListFixedHeight = own.TagListFixedHeight, TileGap = own.TileGap,
-                Panel = own.Panel, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
+                Panel = own.Panel, PanelClosedWide = own.PanelClosedWide, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
             }
         };
     }
@@ -198,6 +219,9 @@ internal sealed record MediaPageLayout
         if (self.TagListFixedHeight is { } fixedHeight)
             parts.Add(TagHeightKey + "=" + fixedHeight.ToString(CultureInfo.InvariantCulture));
         if (!self.Panel) parts.Add(PanelKey + "=0");
+        if (self.PanelClosedWide.Barebones) parts.Add("closedwide.barebones=1");
+        if (self.PanelClosedWide.Simple) parts.Add("closedwide.simple=1");
+        if (self.PanelClosedWide.Advanced) parts.Add("closedwide.advanced=1");
         if (self.PanelSide != MediaPanelSide.Right) parts.Add(PanelSideKey + "=left");
         if (self.PanelWidth != Config.MediaPanelWidthDefault)
             parts.Add(PanelWidthKey + "=" + self.PanelWidth.ToString(CultureInfo.InvariantCulture));
@@ -250,6 +274,9 @@ internal sealed record MediaPageLayout
                 case CaptionKey when TryCaption(value, out MediaTileCaption caption): layout = layout with { Caption = caption }; break;
                 case SizeKey when value is "s" or "m" or "l":
                     layout = layout with { TileSize = value == "s" ? MediaTileSize.Small : value == "l" ? MediaTileSize.Large : MediaTileSize.Medium };
+                    break;
+                case "closedwide.barebones" or "closedwide.simple" or "closedwide.advanced" when TryBit(value, out bool closed):
+                    layout = layout with { PanelClosedWide = layout.PanelClosedWide.Set(WorkViewSetting.Parse(key["closedwide.".Length..]), closed) };
                     break;
                 case PanelKey when TryBit(value, out bool panel): layout = layout with { Panel = panel }; break;
                 case PanelSideKey: layout = layout with { PanelSide = value == "left" ? MediaPanelSide.Left : MediaPanelSide.Right }; break;

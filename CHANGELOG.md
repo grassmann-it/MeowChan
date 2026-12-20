@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2 – Unreleased
+
+- On wide pages, sidebars may reopen once after the update. Close a sidebar
+  there to keep it closed on wide pages, including after a restart.
+
 ## 1.2.1 – 2026-12-19
 
 ### Highlights

@@ -79,7 +79,7 @@ public sealed partial class TaggingPage
         string panel = Texts.T("media.layout.panel");
         List<ViewRow> shows = [ViewRow.Switch(new(LayoutMenuRowKind.Toggle, PanelViewId, panel)
         {
-            Checked = _panelEnabled,
+            Checked = PanelEnabled,
             DisabledReason = _tagBusy ? Texts.T("view.taggingBusy") : null
         })];
         if (sidebar.CanConfigureAutomaticSections)
@@ -115,7 +115,7 @@ public sealed partial class TaggingPage
             case PreviewColumnId: TogglePreviewColumn(); break;
             case MediaLayoutMenu.ResetId:
                 SetPreviewColumnVisible(true);
-                if (!_panelEnabled) TogglePanel();
+                if (!_panelEnabled || _panelInfo.TaggingPagePanelClosedWide) SetPanelChoices(true, false);
                 ApplyPanelPlacement(MediaSidebarPlacement.Auto);
                 ApplyPanelDockHeight(Config.TaggingPanelDockHeightDefault, manual: false);
                 EnsureTaggingPanel().SetAutomaticSections(true);

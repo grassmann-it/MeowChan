@@ -3235,6 +3235,10 @@ namespace MeowChan
                 InspectorCompactThumbnailBelow = InspectorCompactThumbnailBelow,
                 MediaPanelAutoWidthPercent = MediaPanelAutoWidthPercent,
                 MediaDockAutoHeightPercent = MediaDockAutoHeightPercent,
+                WideSidebarAutoOpen = WideSidebarAutoOpen,
+                WideSidebarThreshold = WideSidebarThreshold,
+                ReaderMediaSidebarClosedWide = ReaderMediaSidebarClosedWide,
+                TaggingPagePanelClosedWide = TaggingPagePanelClosedWide,
                 MediaDockColumnsFrom = MediaDockColumnsFrom,
                 MediaDockKeepActionsBelow = MediaDockKeepActionsBelow,
                 InspectorMediaStrip = InspectorMediaStrip,
@@ -3932,6 +3936,10 @@ namespace MeowChan
             InspectorCompactThumbnailBelow = source.InspectorCompactThumbnailBelow;
             MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent;
             MediaDockAutoHeightPercent = source.MediaDockAutoHeightPercent;
+            WideSidebarAutoOpen = source.WideSidebarAutoOpen;
+            WideSidebarThreshold = source.WideSidebarThreshold;
+            ReaderMediaSidebarClosedWide = source.ReaderMediaSidebarClosedWide;
+            TaggingPagePanelClosedWide = source.TaggingPagePanelClosedWide;
             MediaDockColumnsFrom = source.MediaDockColumnsFrom;
             MediaDockKeepActionsBelow = source.MediaDockKeepActionsBelow;
             InspectorMediaStrip = source.InspectorMediaStrip;
@@ -4467,6 +4475,8 @@ namespace MeowChan
             InspectorCompactThumbnailBelow = source.InspectorCompactThumbnailBelow;
             MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent;
             MediaDockAutoHeightPercent = source.MediaDockAutoHeightPercent;
+            WideSidebarAutoOpen = source.WideSidebarAutoOpen;
+            WideSidebarThreshold = source.WideSidebarThreshold;
             MediaDockColumnsFrom = source.MediaDockColumnsFrom;
             MediaDockKeepActionsBelow = source.MediaDockKeepActionsBelow;
             DownloadsInfoLayout = source.DownloadsInfoLayout;
@@ -4678,6 +4688,7 @@ namespace MeowChan
             // the layout after the reset when the draft asked for one, otherwise against the box as the draft loaded it (its baseline); the
             // live value is no measure, the gallery may have changed it since (H1). A draft without a baseline compares with the live value.
             bool filmstripBaseline = source.SettingsBaselineGalleryFilmstrip ?? GalleryFilmstrip;
+            if (source.WideSidebarResetRequested) ResetWideSidebarChoices();
             if (source.GalleryLayoutResetRequested) { GalleryLayoutPreferences.Default.ApplyTo(this); filmstripBaseline = GalleryFilmstrip; }
             if (filmstripBaseline != source.GalleryFilmstrip)
                 GalleryLayoutPreferences.FromConfig(this).WithFilmstripSetting(source.GalleryFilmstrip).ApplyTo(this);

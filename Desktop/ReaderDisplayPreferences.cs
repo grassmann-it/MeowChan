@@ -13,7 +13,7 @@ internal sealed class ReaderDisplayPreferences
 
     internal const int ReaderOpeningMediaWidthDefault = 200;
     internal const int ReaderOpeningMediaWidthMinimum = 120;
-    internal const int ReaderOpeningMediaWidthMaximum = 384;
+    internal const int ReaderOpeningMediaWidthMaximum = 640;
 
     internal static int ClampOpeningMediaWidth(int value) =>
         Math.Clamp(value, ReaderOpeningMediaWidthMinimum, ReaderOpeningMediaWidthMaximum);
@@ -171,6 +171,10 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
     internal bool UseMediaControlsOverlay { get; init; } = true;
     internal int MediaControlsHideMs { get; init; } = Config.MediaControlsHideMsDefault;
     internal int MediaDockAutoHeightPercent { get; init; } = Config.MediaDockAutoHeightPercentDefault;
+    internal bool WideSidebarAutoOpen { get; init; } = true;
+    internal int WideSidebarThreshold { get; init; } = Config.WideSidebarThresholdDefault;
+    internal bool SidebarClosedWide { get; init; }
+    internal bool TaggingPagePanelClosedWide { get; init; }
     internal int MediaDockColumnsFrom { get; init; } = Config.MediaDockColumnsFromDefault;
     internal int MediaDockKeepActionsBelow { get; init; } = Config.MediaDockKeepActionsBelowDefault;
     internal bool MediaSidebarPinned { get; init; }
@@ -209,6 +213,10 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
         UseMediaControlsOverlay = config.MediaControls == Config.MediaControlsOverlay,
         MediaControlsHideMs = config.MediaControlsHideMs,
         MediaDockAutoHeightPercent = config.MediaDockAutoHeightPercent,
+        WideSidebarAutoOpen = config.WideSidebarAutoOpen,
+        WideSidebarThreshold = config.WideSidebarThreshold,
+        SidebarClosedWide = config.ReaderMediaSidebarClosedWide,
+        TaggingPagePanelClosedWide = config.TaggingPagePanelClosedWide,
         MediaDockColumnsFrom = config.MediaDockColumnsFrom,
         MediaDockKeepActionsBelow = config.MediaDockKeepActionsBelow,
         MediaSidebarFacts = config.MediaSidebarFacts,

@@ -506,6 +506,105 @@ public sealed class ReaderMediaSidebarLayoutTests
     }
 
     [Fact]
+    public void WideSidebarWaitsForTheSplitterEvenWhenOnlyTheReaderPaneGainsRoom() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        GridSplitter splitter = new() { ResizeDirection = GridResizeDirection.Columns, Width = 6 };
+        Grid.SetColumn(splitter, 1);
+        Grid page = new() { ColumnDefinitions = new("*,6,*"), Children = { splitter } };
+        int updates = 0;
+        WideSidebarLayout tracker = new(page, () => (true, 1600), () => updates++);
+        Window window = new() { Width = 1920, Height = 900, Content = page };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            Assert.False(tracker.UsesWideChoice(MediaSidebarPlacement.Auto, fitsOnSide: false));
+            int before = updates;
+            splitter.RaiseEvent(new VectorEventArgs { RoutedEvent = Thumb.DragStartedEvent, Vector = default });
+            Assert.False(tracker.UsesWideChoice(MediaSidebarPlacement.Auto, fitsOnSide: true));
+            ContextGestures.Settle(window);
+            Assert.Equal(before, updates);
+            splitter.RaiseEvent(new VectorEventArgs { RoutedEvent = Thumb.DragCompletedEvent, Vector = default });
+            ContextGestures.Settle(window);
+            Assert.Equal(before + 1, updates);
+            Assert.True(tracker.UsesWideChoice(MediaSidebarPlacement.Auto, fitsOnSide: true));
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WideSidebarFollowsItsOwnPageAndLeavesTheNarrowSwitchAlone(bool largeReader) =>
+        BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ArchivePage page = Page();
+        Config saved = new() { ReaderMediaSidebar = false };
+        page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(saved));
+        page.SaveReaderMediaSwitches = (update, _) => { update(saved); return Task.CompletedTask; };
+        Control root = page;
+        if (largeReader)
+        {
+            Grid pane = page.FindControl<Grid>("ArchiveReaderPane")!;
+            ((Grid)pane.Parent!).Children.Remove(pane);
+            typeof(ArchivePage).GetField("_largeReader", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(page, true);
+            root = (Control)typeof(ArchivePage).GetMethod("WrapLargeReader", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(page, [pane])!;
+        }
+        root.Width = 1599;
+        Window window = new() { Width = 2000, Height = 900, Content = root };
+        try
+        {
+            window.Show();
+            Check(1599, false);
+            root.SetValue(WideSidebarLayout.CoveredProperty, true);
+            Check(1600, false);
+            root.SetValue(WideSidebarLayout.CoveredProperty, false);
+            Check(1600, true);
+            Check(1568, true);
+            Check(1567, false);
+            Check(1600, true);
+            page.CloseMediaSidebar();
+            Check(1600, false);
+            Assert.True(saved.ReaderMediaSidebarClosedWide);
+            Assert.False(saved.ReaderMediaSidebar);
+            Config restored = JsonSerializer.Deserialize<Config>(JsonSerializer.Serialize(saved))!;
+            page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(restored) with { WideSidebarAutoOpen = false });
+            Check(1600, false);
+            page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(restored));
+            Check(1400, false);
+            Check(1600, false);
+            page.ToggleMediaSidebar();
+            Assert.False(saved.ReaderMediaSidebarClosedWide);
+            Assert.False(saved.ReaderMediaSidebar);
+            Check(1600, true);
+            page.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Bottom, save: false);
+            Check(1600, false);
+        }
+        finally
+        {
+            if (largeReader)
+            {
+                window.Content = null;
+                page.AttachReader(root);
+            }
+            window.Close();
+            page.EndLifetime();
+        }
+
+        void Check(int width, bool visible)
+        {
+            root.Width = width;
+            ContextGestures.Settle(window);
+            Assert.Equal(width, root.Bounds.Width);
+            Assert.Equal(visible, page.IsMediaSidebarShown);
+            Assert.Equal(visible, page.FindControl<ToggleButton>("ReaderMediaSidebarToggle")!.IsChecked);
+        }
+    });
+
+    [Fact]
     public void DefaultToolbarStateMatchesTheDefaultScopeWithoutChangingPreferences() => OnDispatcher(() =>
     {
         ArchivePage page = Page();

@@ -116,6 +116,7 @@ public sealed partial class MediaPage
     {
         bool heightChanged = _panelPreferences.MediaDockAutoHeightPercent != preferences.MediaDockAutoHeightPercent;
         _panelPreferences = preferences;
+        _widePanelLayout?.Request();
         _panel?.ConfigureInfo(preferences);
         if (heightChanged && _panelAtBottom && _plan is { } plan) LayoutBody(plan);
     }
@@ -211,7 +212,7 @@ public sealed partial class MediaPage
     {
         FlushArrowPanelSelection();
         bool shown = _panelShown;
-        if (!shown && !_layout.Panel) TogglePanelByShortcut();
+        if (!shown && !PanelEnabled) TogglePanelByShortcut();
         if (_panelMountDeferred) MountDeferredPanel();
         EnsurePanel().ToggleFactsFromShortcut(shown);
         return _panelShown ? null : PanelHint();
@@ -680,7 +681,7 @@ public sealed partial class MediaPage
     }
 
     internal string? PanelPlacementDisabledReason(string commandOrRowId) =>
-        MediaLayoutMenu.PlacementDisabledReason(commandOrRowId, _layout, PanelPlacementRoom(), _layoutLocked);
+        MediaLayoutMenu.PlacementDisabledReason(commandOrRowId, EffectivePanelLayout, PanelPlacementRoom(), _layoutLocked);
 
     internal bool CanRunPanelPlacementCommand(string commandId) =>
         !_lifetime.IsCancellationRequested
@@ -703,7 +704,7 @@ public sealed partial class MediaPage
         _panelDockState.ClearDrag();
         if (_panelDockState.WasOnSide == false) _panelDockState.WasOnSide = null;
         if (_panelDockState.WasAtBottom == false) _panelDockState.WasAtBottom = null;
-        if (_panelMountDeferred && _layout.Panel) MountDeferredPanel();
+        if (_panelMountDeferred && PanelEnabled) MountDeferredPanel();
         else if (_plan is { } plan) LayoutBody(plan);
         if (save) SavePanelDock();
     }
@@ -1559,9 +1560,9 @@ public sealed partial class MediaPage
     /// <summary>The cross: the panel is turned off in the layout (saved); the focus goes back to the grid.</summary>
     internal void ClosePanel()
     {
-        if (!_layout.Panel) return;
+        if (!PanelEnabled) return;
         if (_panel?.IsKeyboardFocusWithin == true || _panelHandle.IsFocused) FocusGrid();
-        ApplyLayout(_layout with { Panel = false });
+        ApplyLayout(WithPanelEnabled(false));
     }
 
     // ---- keys and the menu -----------------------------------------------------------------------------------------------------------

@@ -66,6 +66,9 @@ public sealed partial class TaggingPage
     private string _panelAnnouncement = string.Empty;
     private MediaPanelSide? _panelIconSide;
     private ReaderMediaPreferences _panelInfo = ReaderMediaPreferences.Default;
+    private WideSidebarLayout? _widePanelLayout;
+    private bool _useWidePanel;
+    private bool PanelEnabled => WideSidebarRule.IsOpen(_useWidePanel, _panelInfo.TaggingPagePanelClosedWide, _panelEnabled);
     private GalleryFitPreferences _panelFit;
 
     internal TimeProvider PanelClock { get; init; } = TimeProvider.System;
@@ -74,7 +77,7 @@ public sealed partial class TaggingPage
     internal Func<string, CancellationToken, Task<MediaAssetSnapshot>> OpenPanelManifestAsync { get; init; } = MediaAssetReader.OpenAsync;
     internal Func<MediaPageLayout>? ReadPanelLayout { get; set; }
     internal Action<int>? SavePanelWidth { get; set; }
-    internal Action<bool>? SavePanelEnabled { get; set; }
+    internal Action<bool?, bool>? SavePanelEnabled { get; set; }
     internal Action<MediaSidebarPlacement, int, bool>? SavePanelDock { get; set; }
     internal Action<bool>? SavePanelLayoutLock { get; set; }
     internal Action<Action<Config>>? SavePanelSetting { get; set; }
@@ -103,9 +106,11 @@ public sealed partial class TaggingPage
     internal void ConfigurePanelInfo(ReaderMediaPreferences preferences)
     {
         bool heightChanged = _panelInfo.MediaDockAutoHeightPercent != preferences.MediaDockAutoHeightPercent;
+        bool closedChanged = _panelInfo.TaggingPagePanelClosedWide != preferences.TaggingPagePanelClosedWide;
         _panelInfo = preferences;
+        _widePanelLayout?.Request();
         _taggingPanel?.ConfigureInfo(preferences);
-        if (heightChanged && _panelAtBottom) ApplyPanelLayout();
+        if (closedChanged || heightChanged && _panelAtBottom) ApplyPanelLayout();
     }
 
     internal void ConfigurePanelFit(GalleryFitPreferences fit)
@@ -193,21 +198,32 @@ public sealed partial class TaggingPage
     internal void TogglePanel()
     {
         if (_queueWork.Ended || _tagBusy) return;
-        RestorePanelEnabled(!_panelEnabled);
-        SavePanelEnabled?.Invoke(_panelEnabled);
+        bool opening = !PanelEnabled;
+        SetPanelChoices(_useWidePanel ? null : opening,
+            WideSidebarRule.ClosedAfterToggle(_useWidePanel, _panelInfo.TaggingPagePanelClosedWide, opening));
+    }
+
+    private void SetPanelChoices(bool? narrow, bool closedWide)
+    {
+        if (_queueWork.Ended || _tagBusy) return;
+        if (narrow.HasValue) _panelEnabled = narrow.Value;
+        _panelInfo = _panelInfo with { TaggingPagePanelClosedWide = closedWide };
+        ApplyPanelLayout();
+        SavePanelEnabled?.Invoke(narrow, closedWide);
     }
 
     internal void ToggleSidebarFacts()
     {
         if (_queueWork.Ended || _tagBusy) return;
         bool wasShown = IsPanelShown;
-        if (!wasShown && !_panelEnabled) TogglePanel();
+        if (!wasShown && !PanelEnabled) TogglePanel();
         EnsureTaggingPanel().ToggleFactsFromShortcut(wasShown);
         if (PanelCollapseHint() is { } hint) ShowStatus(hint);
     }
 
     private void InitializePanel()
     {
+        _widePanelLayout = new(this, () => (_panelInfo.WideSidebarAutoOpen, _panelInfo.WideSidebarThreshold), ApplyPanelLayout);
         AutomationProperties.SetAutomationId(_panelToggle, "TaggingPanelToggle");
         AutomationProperties.SetAutomationId(_panelHandle, "TaggingPanelHandle");
         AutomationProperties.SetAutomationId(_actions, "TaggingActions");
@@ -258,7 +274,7 @@ public sealed partial class TaggingPage
 
     private void UpdatePanelToggle(MediaPageLayout layout)
     {
-        _panelToggle.IsChecked = _panelEnabled;
+        _panelToggle.IsChecked = PanelEnabled;
         MediaPanelSide side = TaggingPanelSide(layout);
         if (_panelIconSide != side)
         {
@@ -310,8 +326,11 @@ public sealed partial class TaggingPage
         MediaPageLayout layout = GetPanelLayout();
         bool measured = double.IsFinite(Bounds.Width) && Bounds.Width > 0;
         double availableVertical = TaggingPanelAvailableVertical();
+        bool previousWide = _useWidePanel;
+        _useWidePanel = _widePanelLayout?.UsesWideChoice(_panelPlacement, PanelDockAvailability.SideAllowed && measured
+            && AdaptiveMediaDockRules.FitsOnSide(Bounds.Width, PanelMinimumWidth, HardMinimumSideWidth, _panelDockState.WasOnSide)) == true;
         AdaptiveMediaDockPlan dockPlan = _panelDockState.Resolve(
-            panelEnabled: _panelEnabled,
+            panelEnabled: PanelEnabled,
             placement: _panelPlacement,
             hostWidth: Bounds.Width,
             nominalSideWidth: PanelMinimumWidth,
@@ -331,7 +350,8 @@ public sealed partial class TaggingPage
         bool wasVisible = _taggingPanel?.IsVisible == true;
         bool right = PanelDockAvailability.UseRightSide(TaggingPanelSide(layout) == MediaPanelSide.Right);
         int pane = atBottom ? 0 : (right ? 2 : 0);
-        bool dockEdgeChanged = visible && wasVisible
+        bool dockEdgeChanged = previousWide != _useWidePanel && visible != wasVisible
+            || visible && wasVisible
             && (atBottom != _panelAtBottom || atTop != _panelAtTop || _taggingPanel is { } currentPanel && Grid.GetColumn(currentPanel) != pane);
         (int Index, double Offset)? gridAnchor = dockEdgeChanged && _viewMode == TaggingViewMode.Grid
             ? _grid.GetVisualDescendants().OfType<MediaTilePanel>().FirstOrDefault()?.CaptureAnchor() : null;

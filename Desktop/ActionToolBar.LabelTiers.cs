@@ -79,6 +79,15 @@ public sealed partial class ActionToolBar
         InvalidateActionMetrics();
     }
 
+    private SidebarToggleGroup? _changedSwitches;
+
+    internal void InvalidateSwitchWidth(SidebarToggleGroup switches)
+    {
+        if (MeasuringActions) return;
+        _changedSwitches = switches;
+        InvalidateActionFit();
+    }
+
     internal void InvalidateActionMetrics()
     {
         if (MeasuringActions) return;
@@ -98,7 +107,22 @@ public sealed partial class ActionToolBar
 
     internal ActionWidth[] GetActionWidths(double scale)
     {
-        if (_actionWidths != null && _labelMeasureScale == scale) return _actionWidths;
+        // Refresh the fixed group after its segment styles have settled. Other actions keep
+        // both measured variants, including those currently hosted under More.
+        SidebarToggleGroup? switches = _changedSwitches;
+        _changedSwitches = null;
+        if (_actionWidths != null && _labelMeasureScale == scale)
+        {
+            int index = switches == null ? -1 : Array.IndexOf(GeneratedItems, switches);
+            if (switches != null && index >= 0 && index < _actionWidths.Length)
+            {
+                switches.Measure(Size.Infinity);
+                _actionWidths = (ActionWidth[])_actionWidths.Clone();
+                _actionWidths[index] = WithMeasuredVariant(switches, default);
+                _spacePlanKey = null;
+            }
+            return _actionWidths;
+        }
         _labelMeasureScale = scale;
         _spacePlanKey = null;
         var widths = new ActionWidth[GeneratedItems.Length];
@@ -229,7 +253,13 @@ public sealed partial class ActionToolBar
         foreach (var (show, label) in labels.ShowAfterLabel ?? [])
         {
             int index = Array.IndexOf(ids, show);
-            if (index >= 0) dependencies.Add(index, Array.IndexOf(ids, label));
+            int prerequisite = Array.IndexOf(ids, label);
+            // Only disambiguate two actions that can actually share the bar. The large reader
+            // has Copy post link but no archive page actions.
+            if (index >= 0 && prerequisite >= 0
+                && items[prerequisite].Mode is not (ToolbarSpaceMode.Unavailable or ToolbarSpaceMode.Menu)
+                && items[prerequisite].Label != ToolbarItemLabel.Icon)
+                dependencies.Add(index, prerequisite);
         }
         ToolbarSpacePlan plan = ToolbarSpacePlan.Build(items, moreWidth, ActionToolBarPanel.ItemGap, ActionToolBarPanel.GroupGap,
             dependencies, labels.CompactRequiredLabels, OverflowContextMenu != null, labels.AllowBackfill);

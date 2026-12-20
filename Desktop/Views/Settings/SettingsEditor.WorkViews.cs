@@ -53,7 +53,7 @@ public partial class SettingsEditor
 
     /// <summary>Tracks drafts in the download fields, theme selection, and settings groups, including shortcuts.</summary>
     internal bool HasUnsavedChanges => !_isClosed && (
-        BrowserSchemesChanged || AcceptBrowserLinks != _config.AcceptBrowserLinks || ToastDraftChanged || _downloadRootReselected || !string.Equals(DownloadPath, _config.DownloadPath, StringComparison.Ordinal)
+        _wideSidebarReset && _config.HasWideSidebarChoices || BrowserSchemesChanged || AcceptBrowserLinks != _config.AcceptBrowserLinks || ToastDraftChanged || _downloadRootReselected || !string.Equals(DownloadPath, _config.DownloadPath, StringComparison.Ordinal)
         || (SelectedTheme is { } theme && theme.Value != _config.Theme)
         || (SelectedWindowBorderColor is { } border && border.Value != _config.WindowBorderColor)
         || WindowMaterialDraft != Desktop.WindowMaterialPreferences.FromConfig(_config)

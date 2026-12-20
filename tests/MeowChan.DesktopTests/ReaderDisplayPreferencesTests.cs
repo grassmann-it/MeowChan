@@ -51,6 +51,8 @@ public sealed class ReaderDisplayPreferencesTests
     [InlineData(96, false, true, 496)]
     [InlineData(200, true, false, 560)]
     [InlineData(200, true, true, 600)]
+    [InlineData(640, true, false, 1000)]
+    [InlineData(640, true, true, 1040)]
     [InlineData(480, false, true, 880)]
     public void PostLayoutReservesTextRoomBeforeUsingTheConfiguredImageEdge(int configured, bool opening, bool large, int threshold)
     {

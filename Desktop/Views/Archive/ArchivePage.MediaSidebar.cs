@@ -104,9 +104,19 @@ public partial class ArchivePage
     /// <summary>The medium of the focused post the sidebar shows (0-based).</summary>
     internal int MediaSidebarIndex => _sidebarIndex;
 
+    private WideSidebarLayout? _archiveWideSidebar, _readerWideSidebar;
+    private bool _useWideSidebar;
+    private bool MediaSidebarEnabled => WideSidebarRule.IsOpen(_useWideSidebar, ReaderMedia.SidebarClosedWide,
+        ReaderMediaSidebarRules.IsOn(ReaderMedia, _largeReader));
+
+    private WideSidebarLayout TrackSidebarWidth(Control page, bool large) => new(page,
+        () => (ReaderMedia.WideSidebarAutoOpen, ReaderMedia.WideSidebarThreshold),
+        () => { if (!_ended && _largeReader == large) LayoutMediaSidebar(); });
+
     private void InitializeMediaSidebar()
     {
-        RegisterViewOption("reader.sidebar.toggle", () => ReaderMediaSidebarRules.IsOn(ReaderMedia, _largeReader), ToggleMediaSidebar, note: MediaSidebarHint);
+        _archiveWideSidebar = TrackSidebarWidth(this, large: false);
+        RegisterViewOption("reader.sidebar.toggle", () => MediaSidebarEnabled, ToggleMediaSidebar, note: MediaSidebarHint);
         ReaderMediaSidebarToggle.Click += (_, e) => { e.Handled = true; ToggleMediaSidebar(); RefreshMediaSidebarToggle(); };
         ReaderLinkDialog.PropertyChanged += (_, e) =>
         {
@@ -680,8 +690,12 @@ public partial class ArchivePage
         double readerWidth = MediaSidebarReaderWidth(hostWidth, previousCollapse);
         double availableHeight = MediaSidebarAvailableHeight(host.Bounds.Height, dockState.WasAtBottom);
         double gaps = ReaderMediaSidebarRules.Gaps(large);
+        bool previousWide = _useWideSidebar;
+        _useWideSidebar = (large ? _readerWideSidebar : _archiveWideSidebar)?.UsesWideChoice(media.SidebarPlacement,
+            PanelDockAvailability.SideAllowed && readerWidth > 0
+            && !ReaderMediaSidebarRules.IsCollapsedByWidth(media, readerWidth, previousCollapse, gaps)) == true;
         AdaptiveMediaDockPlan dockPlan = dockState.Resolve(
-            panelEnabled: ReaderMediaSidebarRules.IsOn(media, large),
+            panelEnabled: MediaSidebarEnabled,
             placement: media.SidebarPlacement,
             hostWidth: readerWidth,
             nominalSideWidth: ReaderMediaSidebarRules.MinimumReaderWidth(media, currentlyCollapsed: null, gaps),
@@ -735,7 +749,8 @@ public partial class ArchivePage
             sidebar.SetDockPlacement(atBottom, dockWidth);
             return;
         }
-        bool dockEdgeChanged = shown && _mediaSidebarShown
+        bool dockEdgeChanged = previousWide != _useWideSidebar && shown != _mediaSidebarShown
+            || shown && _mediaSidebarShown
             && (atBottom != _mediaSidebarAtBottom || atTop != _mediaSidebarAtTop || onSide && onRight != _mediaSidebarRight);
         Func<Task>? keepReaderScroll = dockEdgeChanged && !ArchiveMediaTab.IsSelected
             ? CaptureReaderCountLayoutCorrection() : null;
@@ -1061,9 +1076,8 @@ public partial class ArchivePage
     private void RefreshMediaSidebarToggle()
     {
         if (ReaderMediaSidebarToggle is not { } button) return;
-        ReaderMediaPreferences media = ReaderMedia;
         bool enabled = CanToggleMediaSidebar;
-        bool on = ReaderMediaSidebarRules.IsOn(media, _largeReader);
+        bool on = MediaSidebarEnabled;
         string content = Texts.T("reader.sidebar.compact");
         string name = CommandCatalog.Label("reader.sidebar.toggle");
         string tip = CommandBindings.Tooltip("reader.sidebar.toggle", MediaSidebarHint());
@@ -1087,7 +1101,7 @@ public partial class ArchivePage
         Grid? host = _largeReader ? _largeReaderFrame : ArchiveReaderPane;
         double width = MediaSidebarReaderWidth(host?.Bounds.Width ?? 0, previousCollapse);
         double availableHeight = MediaSidebarAvailableHeight(host?.Bounds.Height ?? 0, previousBottom);
-        bool on = ReaderMediaSidebarRules.IsOn(media, _largeReader);
+        bool on = MediaSidebarEnabled;
         double gaps = ReaderMediaSidebarRules.Gaps(_largeReader);
         AdaptiveMediaDockPlan dockPlan = ReaderMediaSidebarRules.ResolveDock(
             media with { Sidebar = true, SidebarAlways = true }, _largeReader, width, availableHeight,
@@ -1097,7 +1111,7 @@ public partial class ArchivePage
                 ReaderMediaSidebarRules.MinimumReaderWidth(media, currentlyCollapsed: true, gaps: gaps)) is { } collapseHint)
             return collapseHint;
         // The archive view while the sidebar shows only in the large reader: it says where it is (the switch shows it here too).
-        if (!_largeReader && media.Sidebar && !on) return Texts.T("reader.sidebar.largeOnly");
+        if (!_largeReader && !_useWideSidebar && media.Sidebar && !on) return Texts.T("reader.sidebar.largeOnly");
         if (on) return null;
         string? shortcut = CommandCatalog.ShortcutDisplay("reader.sidebar.toggle");
         return string.IsNullOrWhiteSpace(shortcut) ? Texts.T("reader.sidebar.discoverNoKey") : Texts.T("reader.sidebar.discover", shortcut);
@@ -1106,7 +1120,7 @@ public partial class ArchivePage
     internal string? ToggleSidebarFacts()
     {
         bool shown = _mediaSidebarShown;
-        if (!shown && !ReaderMediaSidebarRules.IsOn(ReaderMedia, _largeReader))
+        if (!shown && !MediaSidebarEnabled)
             ToggleMediaSidebar();
         ReaderMediaSidebar sidebar = EnsureMediaSidebar();
         if (!shown) sidebar.ConfigureInfo(ReaderMedia);
@@ -1125,25 +1139,30 @@ public partial class ArchivePage
         if (!CanToggleMediaSidebar || _ended) return;
         ReaderMediaPreferences media = ReaderMedia;
         if ((_mediaSidebar?.IsKeyboardFocusWithin == true || _mediaSidebarSplitter?.IsFocused == true)
-            && ReaderMediaSidebarRules.IsOn(media, _largeReader))
+            && MediaSidebarEnabled)
         {
             FocusSelectedPostOrList();
         }
-        ReaderMediaPreferences next = ReaderMediaSidebarRules.Toggled(media, _largeReader);
+        bool wide = _useWideSidebar;
+        bool closed = WideSidebarRule.ClosedAfterToggle(wide, media.SidebarClosedWide, opening: !MediaSidebarEnabled);
+        ReaderMediaPreferences next = (wide ? media : ReaderMediaSidebarRules.Toggled(media, _largeReader))
+            with { SidebarClosedWide = closed };
         ApplyReaderMediaPreferences(next);
         // Only what the switch decides is written: another setting changed meanwhile (a width in Settings) is not overwritten.
         if (SaveReaderMediaSwitches is { } save)
             _ = SaveMediaSwitchAsync(save(config =>
             {
+                config.ReaderMediaSidebarClosedWide = closed;
+                if (wide) return;
                 config.ReaderMediaSidebar = next.Sidebar;
                 config.ReaderMediaSidebarScope = next.SidebarAlways ? Config.ReaderMediaSidebarScopeAlways : Config.ReaderMediaSidebarScopeLargeReader;
-            }, [SettingsFieldId.ReaderMediaSidebar, SettingsFieldId.ReaderMediaSidebarScope]));
+            }, wide ? [] : [SettingsFieldId.ReaderMediaSidebar, SettingsFieldId.ReaderMediaSidebarScope]));
     }
 
     /// <summary>The × of the sidebar: turns it off for this view (and stores the choice), the focus goes back to the selected post. Escape only moves the focus (RD-01).</summary>
     internal void CloseMediaSidebar()
     {
-        if (!ReaderMediaSidebarRules.IsOn(ReaderMedia, _largeReader)) return;
+        if (!MediaSidebarEnabled) return;
         FocusSelectedPostOrList();
         ToggleMediaSidebar();
     }

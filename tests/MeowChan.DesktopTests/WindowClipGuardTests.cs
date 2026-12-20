@@ -79,7 +79,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                 archive.ArchiveThreadListHiddenPreference = false;
                 ListBox threads = Find<ListBox>(archive, "ArchiveThreads");
                 await BooruTestSupport.WaitAsync(() => !archive.IsBusy && threads.Items.Count > 0, "the populated archive list");
-                archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = sidebar });
+                archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = sidebar, WideSidebarAutoOpen = false });
                 await archive.LoadThreadAsync(thread.Summary.Id, preparedThread: thread).WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
                 await archive.MediaLoadTask.WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
                 TabControl tabs = Find<TabControl>(archive, "ArchiveContentTabs");
@@ -961,7 +961,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
         BooruComponentDispatcher.RecordPhase($"clip audit ({width} DIP, {language}): Archive · waiting media load");
         await archive.MediaLoadTask.WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
         Assert.Equal(thread.Summary.Id, archive.CurrentThread?.Summary.Id);
-        archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = false });
+        archive.ApplyReaderMediaPreferences(archive.ReaderMedia with { Sidebar = false, WideSidebarAutoOpen = false });
         audit(window, "Archiv", "Posts · Medienleiste zu");
 
         archive.ApplyReaderMediaPreferences(archive.ReaderMedia with

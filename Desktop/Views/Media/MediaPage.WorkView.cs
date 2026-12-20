@@ -42,7 +42,13 @@ public sealed partial class MediaPage
     internal void ApplyWorkView(WorkView view, bool viewChanged)
     {
         if (_lifetime.IsCancellationRequested) return;
+        bool wasEnabled = PanelEnabled;
         _workView = view;
+        if (wasEnabled != PanelEnabled)
+        {
+            SyncPanelToggle();
+            ApplyLayoutPlan();
+        }
         if (viewChanged) _moreFilters.IsChecked = false;
         RefreshWorkView();
     }

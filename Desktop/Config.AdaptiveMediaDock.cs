@@ -6,6 +6,34 @@ namespace MeowChan;
 
 public partial class Config
 {
+    [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+    public bool WideSidebarAutoOpen { get; set; } = true;
+
+    internal const int WideSidebarThresholdDefault = 1600, WideSidebarThresholdMinimum = 1200, WideSidebarThresholdMaximum = 3840;
+    private int _wideSidebarThreshold = WideSidebarThresholdDefault;
+    public int WideSidebarThreshold
+    {
+        get => _wideSidebarThreshold;
+        set => _wideSidebarThreshold = Math.Clamp(value, WideSidebarThresholdMinimum, WideSidebarThresholdMaximum);
+    }
+
+    [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+    public bool ReaderMediaSidebarClosedWide { get; set; }
+    [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+    public bool TaggingPagePanelClosedWide { get; set; }
+
+    [JsonIgnore] internal bool WideSidebarResetRequested { get; set; }
+
+    internal bool HasWideSidebarChoices => ReaderMediaSidebarClosedWide || TaggingPagePanelClosedWide
+        || Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).PanelClosedWide != default;
+
+    internal void ResetWideSidebarChoices()
+    {
+        ReaderMediaSidebarClosedWide = TaggingPagePanelClosedWide = false;
+        var layout = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode);
+        if (layout.PanelClosedWide != default) MediaLayout = (layout with { PanelClosedWide = default }).Format();
+    }
+
     internal const int MediaDockKeepActionsBelowDefault = 200, MediaDockKeepActionsBelowMinimum = 160, MediaDockKeepActionsBelowMaximum = 480;
     private int _mediaDockKeepActionsBelow = MediaDockKeepActionsBelowDefault;
     public int MediaDockKeepActionsBelow

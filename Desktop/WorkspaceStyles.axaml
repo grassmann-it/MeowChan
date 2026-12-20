@@ -5093,7 +5093,7 @@
         <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.BodyStrong.LineHeight}" />
         <Setter Property="FontWeight" Value="{DynamicResource Workspace.Type.BodyStrong.Weight}" />
     </Style>
-    <Style Selector="controls|HeaderBar.reader-origin-header > Button.reader-origin-button">
+    <Style Selector="controls|HeaderBar.reader-thread-header > Button.reader-origin-button">
         <Setter Property="Height" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
         <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.ReaderOriginButton}" /><Setter Property="BorderThickness" Value="0" />

@@ -6,12 +6,61 @@ using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Booru exact navigation")]
 public sealed class MediaPagePanelLayoutTests
 {
+    [Fact]
+    public void WidePanelTracksThePageAndRemembersEachWorkView() => MediaTileEnterTests.Run(fixture =>
+    {
+        MediaPage page = fixture.Page;
+        Window window = Assert.IsType<Window>(TopLevel.GetTopLevel(page));
+        page.ApplyWorkView(WorkView.Advanced, viewChanged: true);
+        page.ApplyLayout(page.PageLayout with { Panel = false }, save: false);
+        fixture.Grid.SelectedIndex = 0;
+        Check(1400, false);
+        Check(1599, false);
+        Check(1600, true);
+        Check(1568, true);
+        Check(1567, false);
+        Check(1600, true);
+        page.TogglePanelByShortcut();
+        Check(1600, false);
+        MediaPageLayout saved = MediaPageLayout.Parse(page.PageLayout.Format(), false);
+        Assert.True(saved.PanelClosedWide.Advanced);
+        Assert.False(saved.Panel);
+        page.RestoreLayout(saved);
+        page.ApplyWorkView(WorkView.Simple, viewChanged: true);
+        Check(1600, true);
+        page.ApplyWorkView(WorkView.Advanced, viewChanged: true);
+        Check(1600, false);
+        Assert.True(page.ApplyLayoutChoice(MediaLayoutMenu.PanelId, save: false));
+        Assert.False(page.PageLayout.PanelClosedWide.Advanced);
+        Assert.False(page.PageLayout.Panel);
+        Check(1600, true);
+        Assert.True(page.ApplyLayoutChoice(MediaLayoutMenu.PanelPlacementBottomId, save: false));
+        Check(1600, false);
+        Assert.True(page.ApplyLayoutChoice(MediaLayoutMenu.PanelPlacementAutoId, save: false));
+        Check(1600, true);
+        page.TogglePanelByShortcut();
+        Assert.True(page.ApplyLayoutChoice(MediaLayoutMenu.ResetId, save: false));
+        Assert.False(page.PageLayout.PanelClosedWide.Advanced);
+        Check(1600, true);
+
+        void Check(int width, bool visible)
+        {
+            page.Width = width;
+            ContextGestures.Settle(window);
+            Assert.Equal(width, page.Bounds.Width);
+            Assert.Equal(visible, page.IsPanelShown);
+            Assert.Equal(visible, page.PanelToggleButton.IsChecked);
+            Assert.Equal(0, fixture.Grid.SelectedIndex);
+        }
+    }, showWindow: true);
+
     [Theory]
     [InlineData(1380, 455)]
     [InlineData(1920, 634)]

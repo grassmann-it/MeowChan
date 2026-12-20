@@ -143,7 +143,8 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         }
     }
     private double ArchiveListPaneWidth => _archiveSplitWidth ?? (_archiveLayout == "Table"
-        ? WorkViewDensity.ArchiveTableMinWidth(ArchiveWorkView) : Config.ArchiveSplitWidthDefault);
+        ? WorkViewDensity.ArchiveTableMinWidth(ArchiveWorkView)
+        : Math.Max(Config.ArchiveSplitWidthDefault, Math.Round(ThreadListViewportWidth / 4)));
     private bool _mediaTiles = true;
     internal bool MediaTilesPreference
     {
@@ -182,6 +183,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
     {
         using (PerformanceDiagnostics.Measure("archive.page.ctor.xaml"))
             InitializeComponent();
+        ArchivePosts.FitReadingColumn(true);
         using (PerformanceDiagnostics.Measure("archive.page.ctor.reader"))
         {
             InitializeThreadFind();
@@ -346,7 +348,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
     {
         if (_ended || LargeReaderListBlocked || IsFilenameSearchOpen || _openReader == null || _busy || _runningList != null) return;
         _activationPending = !CanRead;
-        if (_activationPending) { UpdateFeedbackVisuals(); return; }
+        if (_activationPending) { UpdateLayoutMode(); UpdateFeedbackVisuals(); return; }
         InvalidateSuggestions();
         ClosePreview();
         InvalidateArchiveMediaCountCache(); // explicit refresh re-reads every shown row's media (P-084)
@@ -420,6 +422,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
                 Message(string.Empty);
             }
             UpdateActions();
+            if (!_listLoaded && !_showReader) UpdateLayoutMode();
             if (seedFromIndex) OpenActions.Start(ShowInitialIndexAsync, "archive.list.preview");
             await using ArchiveReader reader = await _openReader(token);
             int offset = pending.Offset <= 0 ? 0 : pending.Offset / pageSize * pageSize;
@@ -1752,8 +1755,10 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         double height = _largeReader ? _largeReaderLayout?.Bounds.Height ?? Bounds.Height : Bounds.Height;
         bool compact = height is > 0 and < 500;
         ArchiveRoot.Margin = new Thickness(compact ? WorkspaceMetrics.Space8 : WorkspaceMetrics.Space12);
-        // Keep the wide split stable before the first selection. Reflowing the list
-        // after a click moves rows under the pointer and breaks rapid Ctrl selection.
+        // Browsing the archive without a thread uses the entire track, even with a saved hidden list.
+        // Leave the split geometry intact during selection changes and passive reader reloads.
+        bool listOnly = !_largeReader && !_showReader && _selectedThread == null
+            && (_listLoaded || _activationPending || _runningList != null);
         // Retain both tracks across size changes; replacing the definitions
         // during layout can invalidate Avalonia's in-progress measure ranges.
         // The thread list switch (21.11.): side by side with the list hidden, the list column and the splitter collapse like the narrow path's;
@@ -1762,10 +1767,10 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         bool largeLayoutReady = _largeReader && ReferenceEquals(_largeReaderFrame?.Parent, _largeReaderLayout) && _largeReaderLayout != null;
         bool listMounted = largeLayoutReady && UpdateLargeReaderThreadList();
         if (!_largeReader || largeLayoutReady)
-            LayoutThreadList(beside: !narrow, listOff: IsThreadListHiddenBySwitch);
+            LayoutThreadList(beside: !narrow && !listOnly, listOff: !listOnly && IsThreadListHiddenBySwitch);
         if (listMounted) RequestLargeReaderListReveal();
         UpdateLargeReaderTabScope(_mediaSidebarShown);
-        ArchiveReaderPane.IsVisible = _largeReader || !narrow || _showReader;
+        ArchiveReaderPane.IsVisible = !listOnly && (_largeReader || !narrow || _showReader);
         ArchiveReaderPageMenu.IsVisible = !ArchiveListPane.IsVisible;
         CloseInactiveArchivePageMenu();
         foreach (Button action in ArchivePageActions) action.IsVisible = !_largeReader;
@@ -1876,6 +1881,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         UpdateArchiveReadingPlaceRows(ArchiveVisibleRows);
         CommandBindings.Apply(SearchArchiveButton, "archive.search", iconOnly: true);
         CommandBindings.Apply(ArchiveBackButton, "archive.back-to-list", iconWithLabel: true);
+        if (ArchiveBackButton.Content is IconLabel backLabel) backLabel.LabelGap = WorkspaceMetrics.IconTextGapCompact;
         CommandBindings.Apply(PreviousThreadsButton, "archive.previous-page", iconOnly: true);
         CommandBindings.Apply(NextThreadsButton, "archive.next-page", iconOnly: true);
         CommandBindings.Apply(PreviousReferences, "pagination.previous", iconOnly: true);

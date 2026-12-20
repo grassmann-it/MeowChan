@@ -95,7 +95,7 @@ public partial class ArchivePage
 
     internal ViewFlyoutModel ReadReaderView(Config config)
     {
-        bool panelOn = ReaderMediaSidebarRules.IsOn(ReaderMedia, _largeReader);
+        bool panelOn = MediaSidebarEnabled;
         bool locked = ReaderMedia.SidebarLayoutLocked;
         string? lockedReason = locked ? Texts.T("media.layout.lockedReason") : null;
         string? threadReason = !CanToggleThreadList ? Texts.T("view.threadsUnavailable") : null;
@@ -248,6 +248,7 @@ public partial class ArchivePage
                 QuickSettingField field = MeowChan.Desktop.ReaderQuickSettings.Setting(id);
                 if (field.TryCreateChange(field.Read(defaults), out Action<Config> change)) change(config);
             }
+            config.ReaderMediaSidebarClosedWide = false;
             config.ReaderMediaSidebar = defaults.ReaderMediaSidebar;
             config.ReaderMediaSidebarScope = defaults.ReaderMediaSidebarScope;
             config.ReaderMediaSidebarPlacement = defaults.ReaderMediaSidebarPlacement;

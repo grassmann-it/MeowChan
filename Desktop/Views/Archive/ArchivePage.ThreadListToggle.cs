@@ -95,7 +95,8 @@ public partial class ArchivePage
         if (button.IsVisible != offered) button.IsVisible = offered;
         if (button.IsChecked != listShown) button.IsChecked = listShown;
         string label = CommandCatalog.Label(ThreadListCommandId);
-        button.Content = Texts.T("archive.threadList.compact");
+        string compact = Texts.T("archive.threadList.compact");
+        if (!Equals(button.Content, compact)) button.Content = compact;
         string tip = CommandBindings.Tooltip(ThreadListCommandId, null, Texts.T(listShown ? "archive.threadList.hide" : "archive.threadList.show"));
         ReaderSidebarToggles.Describe(button, label, tip);
     }

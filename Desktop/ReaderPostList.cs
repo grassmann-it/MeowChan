@@ -21,8 +21,16 @@ public sealed class ReaderPostList : MountedListBox
     // A local value: the list theme sets its own panel, which would win over a default.
     public ReaderPostList()
     {
-        ItemsPanel = new FuncTemplate<Panel?>(static () => new MountedStackPanel(120));
+        ItemsPanel = new FuncTemplate<Panel?>(() => new MountedStackPanel(120) { MaxWidth = _columnWidth });
         RecycledListContent.Install(this);
+    }
+
+    // Centre the whole column, keeping short replies aligned with the longer posts and the scrollbar at the edge.
+    private double _columnWidth = double.PositiveInfinity;
+    internal void FitReadingColumn(bool fit)
+    {
+        _columnWidth = fit ? ReaderNavigationLayout.CardMaxWidth : double.PositiveInfinity;
+        if (ItemsPanelRoot is { } panel) panel.MaxWidth = _columnWidth;
     }
 
     // Semi's list template does not forward the attached property to the scroll parts.
