@@ -271,7 +271,7 @@ public sealed class BooruNarrowStatesAndWatchersTests
 
             Control toolbar = ByName<Control>(view, "BooruPageToolbar");
             Control resultSlots = ByName<Control>(view, "BooruResultSlots");
-            Assert.False(ByName<Control>(view, "BooruRefresh").IsEffectivelyVisible);
+            Assert.True(ByName<Control>(view, "BooruRefresh").IsEffectivelyVisible);
             Assert.True(ByName<Control>(view, "BooruViewButton").IsEffectivelyVisible);
             Assert.InRange(Math.Abs(In(toolbar, view).Right - In(resultSlots, view).Right), 0, 1);
 
