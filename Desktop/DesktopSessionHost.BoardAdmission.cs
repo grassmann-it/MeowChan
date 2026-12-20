@@ -61,7 +61,9 @@ internal sealed partial class DesktopSessionHost
         // The passive archive reader needs neither a profile writer nor a catalog preview slot.
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _startupCancellation.Token);
         token = lifetime.Token;
-        return await Task.Run(() =>
+        // The dialog awaits one synchronous archive scan at a time. Give it a worker
+        // even when startup and other session work occupy the thread pool.
+        return await Task.Factory.StartNew(() =>
         {
             token.ThrowIfCancellationRequested();
             EnsureReady();
@@ -78,7 +80,7 @@ internal sealed partial class DesktopSessionHost
                 return TitlePatternMiner.Mine(rows, board.Board, now, minimum, limit, token);
             }
             catch (FileNotFoundException) { return new BoardTitleSuggestions(0, now, []); }
-        }, token).ConfigureAwait(false);
+        }, token, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
     }
 
     internal Task<DesktopAdmissionResult> ApplyBoardAdmissionAsync(string url, BoardAdmissionPolicy policy, IReadOnlyCollection<string>? reactivateThreadUrls = null)
