@@ -91,7 +91,9 @@ public sealed class ThirdPartyThreadArchiveTests
 
         grid.SelectedItem = supported;
         ContextMenu menu = OpenListMenu(fixture, grid);
-        MenuItem action = AssertArchiveAction(menu);
+        MenuItem locations = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "archive.menu.open"));
+        Assert.Equal(new[] { "location.open-folder", SourceId, ActionId }, locations.Items.OfType<MenuItem>().Select(AutomationId));
+        MenuItem action = AssertArchiveAction(locations);
         Assert.Empty(opened);
         Texts.SetLanguage("de");
         try
@@ -202,7 +204,7 @@ public sealed class ThirdPartyThreadArchiveTests
         return menu;
     }
 
-    private static MenuItem AssertArchiveAction(ContextMenu menu)
+    private static MenuItem AssertArchiveAction(ItemsControl menu)
     {
         Control[] entries = menu.Items.OfType<Control>().ToArray();
         var action = Assert.IsType<MenuItem>(Assert.Single(entries, item => AutomationId(item) == ActionId));
@@ -219,7 +221,7 @@ public sealed class ThirdPartyThreadArchiveTests
     }
 
     private static void AssertAbsent(ContextMenu menu) =>
-        Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item => AutomationId(item) == ActionId);
+        Assert.DoesNotContain(MeowChan.Desktop.MediaActions.MediaMenuBuilder.MenuItems(menu), item => AutomationId(item) == ActionId);
 
     private static void ActivateByKeyboard(DownloadWindowFixture fixture, MenuItem item)
     {

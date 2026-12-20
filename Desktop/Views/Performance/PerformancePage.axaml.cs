@@ -68,7 +68,9 @@ public partial class PerformancePage : UserControl, IDisposable
         {
             if (!_ended && _hosted) ApplyHostedMargin();
         });
-        CpuGraph.SizeChanged += (_, e) =>
+        CpuCard.SizeChanged += OnChartWidthChanged;
+        CpuGraph.SizeChanged += OnChartWidthChanged;
+        void OnChartWidthChanged(object? sender, SizeChangedEventArgs e)
         {
             if (!e.WidthChanged || _resizeChartsQueued || _hub == null || !IsEffectivelyVisible
                 || _canApplySnapshot?.Invoke() == false) return;
@@ -80,11 +82,11 @@ public partial class PerformancePage : UserControl, IDisposable
                     || !IsEffectivelyVisible || _graphColumns == AvailableGraphColumns) return;
                 Apply(TakeSnapshot(hub));
             }, DispatcherPriority.Background);
-        };
+        }
     }
 
     private int AvailableGraphColumns => Math.Clamp(
-        (int)Math.Ceiling((CpuGraph.Bounds.Width - 4) * (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1)), 1, 8192);
+        (int)Math.Ceiling(((CpuGraph.IsEffectivelyVisible ? CpuGraph.Bounds.Width : CpuCard.Bounds.Width) - 4) * (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1)), 1, 8192);
 
     internal PerformanceMonitorSnapshot TakeSnapshot(PerformanceMonitorHub hub)
     {
@@ -216,6 +218,7 @@ public partial class PerformancePage : UserControl, IDisposable
         MemoryRssCaption.Text = Texts.T("perf.memory.rss");
         MemoryHeapCaption.Text = Texts.T("perf.memory.heap");
         DiskCardTitle.Text = Texts.T("perf.disk.title");
+        DiskHistoryEmpty.Text = Texts.T("stats.history.idle");
         DiskReadCaption.Text = Texts.T("perf.disk.read");
         DiskWriteCaption.Text = Texts.T("perf.disk.write");
         VerificationCardTitle.Text = Texts.T("perf.recheck.title");
@@ -504,6 +507,7 @@ public partial class PerformancePage : UserControl, IDisposable
             "perf.memory.title", series.RssMiB, series.ManagedHeapMiB, binaryUnits: true);
         ApplyGraph(DiskGraph, DiskAxisTop, DiskAxisHalf, DiskAxisZero, DiskAxisStart, DiskAxisEnd,
             "perf.disk.title", series.DiskReadMiBPerMin, series.DiskWriteMiBPerMin, binaryUnits: true, perMinute: true);
+        DiskHistoryEmpty.IsVisible = !DiskGraph.HasActivity;
         ApplyGraph(WorkersGraph, WorkersAxisTop, WorkersAxisHalf, WorkersAxisZero, WorkersAxisStart, WorkersAxisEnd,
             "perf.workers.ram", series.WorkerRssMiB, null, binaryUnits: true);
         ApplyGraph(RecheckGraph, RecheckAxisTop, RecheckAxisHalf, RecheckAxisZero, RecheckAxisStart, RecheckAxisEnd,
@@ -518,6 +522,8 @@ public partial class PerformancePage : UserControl, IDisposable
             Func<double, string>? format = null, double multiplier = 1, bool binaryUnits = false, bool perMinute = false)
         {
             graph.SetSeries(primary, secondary, series, multiplier, binaryUnits);
+            // Collapse the axes with their plot while keeping the mounted series up to date.
+            if (graph.Parent is Grid plot) plot.IsVisible = graph.HasActivity;
             format ??= value => PerformanceUnits.SizeAxis(value, graph.Peak, perMinute);
             string topValue = format(graph.Peak);
             SetText(top, topValue);
@@ -553,6 +559,8 @@ public partial class PerformancePage : UserControl, IDisposable
         bool stackCards = width < 900;
         ApplyCardPairLayout(TopCardsGrid, CpuCard, MemoryCard, stackCards);
         ApplyCardPairLayout(MiddleCardsGrid, DiskCard, WorkersCard, stackCards);
+        // The process I/O notes span the pair, or follow Disk directly in the stacked layout.
+        if (stackCards) Grid.SetRow(WorkersCard, 2);
         ApplyCardPairLayout(BottomCardsGrid, DownloadsCard, ThreadsCard, stackCards);
 
         ApplyVerificationGridLayout(width);

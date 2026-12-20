@@ -138,6 +138,13 @@ public sealed class DownloadsWatcherPolishTests
             Assert.Equal(leadBounds.Left, factBounds.Left, 0);
             Assert.Equal(12, factBounds.Top - leadBounds.Bottom, 0);
         }
+        foreach (var fact in facts.Children.OfType<Grid>().Where(grid => grid.IsVisible && grid.Classes.Contains("inspector-info-fact")))
+        {
+            var label = Assert.IsType<TextBlock>(fact.Children[0]);
+            var value = Assert.Single(fact.GetVisualDescendants().OfType<SelectableTextBlock>());
+            if (Grid.GetRow(fact.Children[1]) == 0)
+                Assert.InRange(Math.Abs(BoundsIn(label, fact).Center.Y - BoundsIn(value, fact).Center.Y), 0, 1);
+        }
         Button copyQuery = Assert.Single(facts.GetVisualDescendants().OfType<Button>(), button => button.Name == "DownloadsWatcherCopyQuery");
         Assert.True(copyQuery.IsEffectivelyEnabled && copyQuery.Focus());
         Assert.Equal(Texts.T("downloads.watcher.details.copyQuery"), AutomationProperties.GetName(copyQuery));
@@ -883,6 +890,68 @@ public sealed class DownloadsWatcherPolishTests
                 Texts.Initialize();
                 Texts.SetLanguage(previousLanguage);
             }
+        });
+
+    [Fact]
+    public void WatcherColumnsSortWithoutLosingSelectionAndDetailsCanOpenEmpty() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory profile = new();
+            SaveTestConfig(profile.Path);
+            await using DesktopSessionHost session = new(profile.Path, [],
+                updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
+            BooruUiHarness harness = new();
+            harness.Watchers.Seed(BooruUiFixtures.Watcher("w-1", "sky", BooruWatcherStatus.Active, harness.Clock),
+                BooruUiFixtures.Watcher("w-2", "landscape", BooruWatcherStatus.Cooldown, harness.Clock, harness.Clock.GetUtcNow().AddMinutes(6)));
+            session.BooruServices = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock)
+            {
+                Content = ReadyContent()
+            };
+            await using MainWindow window = new(session) { Width = 1340, Height = 850, Classes = { MotionPolicy.OffClass } };
+            await ShowAndRestoreAsync(window);
+            window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
+            ListBox watchers = window.FindControl<ListBox>("DownloadsWatcherList")!;
+            await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 2, "two watchers");
+            window.UpdateLayout();
+
+            Assert.Null(watchers.SelectedItem);
+            Assert.True(window.FindControl<Button>("DownloadsColumnsButton")!.IsEffectivelyVisible);
+            var view = window.DownloadsView.Model;
+            Assert.False(view.Find("DownloadsWatcherList.Query")!.Enabled);
+            foreach (string column in new[] { "Source", "Status", "Next" })
+                Assert.True(view.Find("DownloadsWatcherList." + column) is { Enabled: true, Checked: true });
+            Assert.True(view.Reset.Enabled);
+            var details = window.FindControl<ToggleButton>("DetailsToggleButton")!;
+            Assert.True(details.IsEffectivelyVisible);
+            Click(window, details);
+            window.UpdateLayout();
+            Assert.True(window.FindControl<WorkspaceEmptyState>("InspectorEmptyState")!.IsEffectivelyVisible);
+            Assert.Null(watchers.SelectedItem);
+
+            Grid header = window.FindControl<Grid>("DownloadsWatcherColumns")!;
+            Assert.Equal(4, header.Children.Count);
+            var first = Assert.IsType<ListBoxItem>(watchers.ContainerFromIndex(0));
+            Assert.StartsWith("sky", AutomationProperties.GetName(first));
+            var cells = first.GetVisualDescendants().OfType<TextBlock>().ToArray();
+            Assert.Equal(4, cells.Length);
+            for (int i = 0; i < cells.Length; i++)
+                Assert.InRange(Math.Abs(BoundsIn(cells[i], (Visual)window).Left - BoundsIn(header.Children[i], (Visual)window).Left), 0, 1);
+            watchers.SelectedIndex = 0;
+            Click(window, header.Children[0]);
+            window.UpdateLayout();
+            Assert.Equal(1, watchers.SelectedIndex);
+            Assert.StartsWith("landscape", AutomationProperties.GetName(Assert.IsType<ListBoxItem>(watchers.ContainerFromIndex(0))));
+            Click(window, header.Children[0]);
+            Assert.Equal(0, watchers.SelectedIndex);
+            watchers.SelectedIndex = 1;
+            window.FindControl<TabControl>("InspectorPreviewTabs")!.SelectedItem = window.FindControl<TabItem>("InspectorInfoTab");
+            window.UpdateLayout();
+            string retry = Texts.T("downloads.watcher.retryAt", BooruText.Time(harness.Clock.GetUtcNow().AddMinutes(6)));
+            Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Text?.Contains(retry, StringComparison.Ordinal) == true);
+            Assert.False(window.FindControl<Grid>("DownloadsWatcherNextCheck")!.IsVisible);
+            Assert.Equal(Texts.T("downloads.watcher.state.Blocked"), window.FindControl<ThreadStatus>("InspectorThreadStatus")!.Label);
         });
 
     [Fact]

@@ -76,6 +76,13 @@ public sealed class InspectorMediaRetryTests
         Assert.Contains(list.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == action);
         Button check = Assert.Single(list.GetVisualDescendants().OfType<Button>(), button => Equals(button.Content, action));
         Assert.True(check.IsEffectivelyEnabled);
+        Border card = Assert.Single(list.GetVisualDescendants().OfType<Border>(), b => b.Classes.Contains("workspace-card"));
+        Assert.Contains(check, card.GetVisualDescendants().OfType<Button>());
+        var description = card.GetVisualDescendants().OfType<TextBlock>()
+            .Where(block => !block.GetVisualAncestors().OfType<Button>().Any()).ToArray();
+        Assert.DoesNotContain(description, block => block.Text == action);
+        Assert.Contains(description, block => block.Text == Texts.T("detail.infoLastCheck"));
+        Assert.Equal(action + " · " + Texts.T("detail.infoLastCheck"), AutomationProperties.GetName(check));
         string previous = Attempt();
         Assert.Contains(failedAt.ToLocalTime().ToString("T", Texts.Culture), previous);
 

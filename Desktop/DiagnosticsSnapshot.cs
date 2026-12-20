@@ -12,6 +12,8 @@ internal sealed record DiagnosticEntry(string Key, string Category, string Resou
     string Details, DiagnosticTarget? Target, string? DownloadTargetPath = null)
 {
     public ResourceId? ResourceId { get; init; }
+    public string SourceBoard => ResourceId is { Board: { Length: > 0 } board } id
+        ? id.Source + " /" + board + "/" : SourceId ?? string.Empty;
     internal string? TransportSourceId { get; init; }
     internal string? SourceId => ResourceId?.Source ?? TransportSourceId;
     public string? OriginalFailureMessage { get; init; }

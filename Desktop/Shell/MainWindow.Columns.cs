@@ -22,7 +22,7 @@ public partial class MainWindow
     private const string DownloadsViewCommand = "downloads.view";
     private readonly TextBlock _downloadsViewLabel = new();
     private ViewFlyout _downloadsView = null!;
-    private string DownloadsViewGrid => DownloadsTabs.SelectedIndex == 1 ? "BoardsDataGrid" : "ThreadsDataGrid";
+    private string DownloadsViewGrid => IsDownloadsWatcherTab ? WatcherGridName : DownloadsTabs.SelectedIndex == 1 ? "BoardsDataGrid" : "ThreadsDataGrid";
 
     internal ViewFlyout DownloadsView => _downloadsView;
 
@@ -133,12 +133,12 @@ public partial class MainWindow
         ];
         if (InspectorInfoTarget is { CanConfigureAutomaticSections: true } target)
             groups[0] = groups[0] with { Rows = [.. groups[0].Rows, ViewRow.Switch(MediaInfoSections.AutomaticRow(target.AutomaticSections))] };
-        if (!IsDownloadsWatcherTab)
-            groups.Add(new("view.rows",
+        groups.Add(new("view.rows",
             [
-                new(Texts.T("view.columns"), ViewRowKind.Chips, ReadDownloadColumns(DownloadsViewGrid), Stacked: true)
+                new(Texts.T("view.columns"), ViewRowKind.Chips, IsDownloadsWatcherTab ? WatcherColumnChoices() : ReadDownloadColumns(DownloadsViewGrid), Stacked: true)
             ]));
-        return new(groups, MediaLayoutMenu.ResetRow(_config.DownloadsLayoutLocked && IsDownloadsWatcherTab));
+        // All three tabs have resettable columns, even while the dock itself is locked.
+        return new(groups, MediaLayoutMenu.ResetRow(locked: false));
     }
 
     // A dock can temporarily take the room needed for either counter. Recompute from the
@@ -214,10 +214,10 @@ public partial class MainWindow
         else if (row.Id == MediaLayoutMenu.ResetId)
         {
             if (!_config.DownloadsLayoutLocked) ResetDownloadsDockLayout();
-            if (!IsDownloadsWatcherTab)
-                OpenActions.Start(() => ResetDownloadColumnsAsync(DownloadsViewGrid, _config.WorkspaceMode), "downloads.columns.reset");
+            if (IsDownloadsWatcherTab) _watcherSortColumn = null;
+            OpenActions.Start(() => ResetDownloadColumnsAsync(DownloadsViewGrid, _config.WorkspaceMode), "downloads.columns.reset");
         }
-        else if (!IsDownloadsWatcherTab && row.Id.StartsWith(DownloadsViewGrid + ".", StringComparison.Ordinal))
+        else if (row.Id.StartsWith(DownloadsViewGrid + ".", StringComparison.Ordinal))
             OpenActions.Start(() => SetDownloadColumnVisibleAsync(DownloadsViewGrid, row.Id, !row.Checked, _config.WorkspaceMode),
                 "downloads.columns.visible");
         else
@@ -226,10 +226,10 @@ public partial class MainWindow
 
     private async Task SetDownloadColumnVisibleAsync(string gridName, string key, bool visible, string mode)
     {
-        DataGrid grid = WorkspaceControl<DataGrid>(gridName);
-        if (!visible && _config.WorkspaceMode == mode &&
+        if (!visible && gridName == WatcherGridName && key == WatcherGridName + ".Query") return;
+        if (!visible && gridName != WatcherGridName && _config.WorkspaceMode == mode &&
             !CanHideDownloadColumn(gridName, key[(gridName.Length + 1)..],
-                grid.Columns.Where(column => column.IsVisible).Select(column => column.SortMemberPath).ToArray())) return;
+                WorkspaceControl<DataGrid>(gridName).Columns.Where(column => column.IsVisible).Select(column => column.SortMemberPath).ToArray())) return;
         Dictionary<string, bool> visibility = _config.GetLayoutProfile(mode).ColumnVisibility;
         bool hadValue = visibility.TryGetValue(key, out bool previous);
         visibility[key] = visible;
@@ -311,6 +311,7 @@ public partial class MainWindow
 
     private void RestoreDownloadColumnGeometry(string gridName)
     {
+        if (gridName == WatcherGridName) return;
         _applyingColumnProfile = true;
         try
         {

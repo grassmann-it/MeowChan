@@ -79,25 +79,54 @@ public partial class SourcesPage
         AutomationProperties.SetName(disclosure, summary);
 
         var table = this.FindControl<DataGrid>("SourceOverviewTable")!;
-        SourceOverviewRow[] rows = activeSources.Select(item =>
+        var idle = this.FindControl<ToggleButton>("SourceOverviewIdle")!;
+        int idleCount = 0;
+        bool showBoards = false, showWatchers = false;
+        List<SourceOverviewRow> visible = [];
+        foreach (var item in activeSources)
         {
             SourceListRow row = byId[item.Id];
+            bool supportsWatchers = row.SupportsPostSearch && row.SupportsBooruWatchers;
+            int? watchers = supportsWatchers ? GetBooruWatcherCount?.Invoke(row.Id) : 0;
+            long boards = row.Stats?.Boards ?? 0;
+            if (!_restoringDownloads && row.Watches.Count == 0 && watchers == 0
+                && row.Source.LastError == null && !item.Warning && !item.Problem)
+            {
+                idleCount++;
+                if (idle.IsChecked != true) continue;
+            }
+
+            showBoards |= boards > 0;
+            showWatchers |= supportsWatchers;
             string statusText = item.Warning ? item.Status : Texts.T("sources.badge.status.active");
             string? error = row.Source.LastError is { } failure
                 ? DiagnosticFailurePresentation.Line(failure.Failure, failure.Operation) : item.Problem ? item.Details : null;
             string threads = _restoringDownloads ? "—" : Texts.Number(row.Stats?.Threads ?? 0);
-            return new SourceOverviewRow(item.Name, statusText, threads, error ?? "—");
-        }).ToArray();
+            visible.Add(new(item.Name, statusText, threads, _restoringDownloads ? "—" : Texts.Number(boards),
+                _restoringDownloads || !supportsWatchers || watchers == null ? "—" : Texts.Number(watchers.Value), error ?? "—"));
+        }
+        idle.IsVisible = idleCount > 0;
+        string idleLabel = Texts.Count("sources.overview.idle", idleCount);
+        this.FindControl<TextBlock>("SourceOverviewIdleLabel")!.Text = idleLabel;
+        this.FindControl<IconGlyph>("SourceOverviewIdleChevron")!.Role = idle.IsChecked == true
+            ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
+        AutomationProperties.SetName(idle, idleLabel);
+
+        SourceOverviewRow[] rows = visible.ToArray();
         table.Columns[0].Header = Texts.T("folderSource.add.name");
         table.Columns[1].Header = Texts.T("column.status");
         table.Columns[2].Header = Texts.T("sources.stat.threads");
-        table.Columns[3].Header = Texts.T("sources.overview.lastError");
+        table.Columns[3].Header = Texts.T("sources.stat.boards");
+        table.Columns[3].IsVisible = showBoards;
+        table.Columns[4].Header = Texts.T("booru.tabs.watchers");
+        table.Columns[4].IsVisible = showWatchers;
+        table.Columns[5].Header = Texts.T("sources.overview.lastError");
         AutomationProperties.SetName(table, Texts.T("sources.overview.title"));
         if (table.ItemsSource is not SourceOverviewRow[] displayed || !displayed.SequenceEqual(rows)) table.ItemsSource = rows;
         table.IsVisible = rows.Length > 0;
 
         var empty = this.FindControl<Grid>("SourceOverviewEmpty")!;
-        empty.IsVisible = scroll.IsVisible && rows.Length == 0 && !_restoringDownloads && (!_earlySourcesStateActive || _available);
+        empty.IsVisible = scroll.IsVisible && activeSources.Length == 0 && !_restoringDownloads && (!_earlySourcesStateActive || _available);
         Grid.SetRow(scroll, empty.IsVisible ? 1 : 2);
         scroll.MaxHeight = _narrow || empty.IsVisible ? 220 : double.PositiveInfinity;
         this.FindControl<TextBlock>("SourceOverviewEmptyHint")!.Text = Texts.T("sources.overview.noActive");

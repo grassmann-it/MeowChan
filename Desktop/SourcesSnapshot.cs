@@ -8,7 +8,7 @@ namespace MeowChan.Desktop;
 
 internal sealed record SourceWatchRow(DiagnosticTarget Target, string Resource, string Work, string Observation)
 {
-    /// <summary>The list shows a watch in two lines: the URL, then this.</summary>
+    public string Address { get; init; } = Resource;
     public string Status => Work + " · " + Observation;
 }
 /// <summary>The four counts of a source's watches (what the summary line used to say in words); null while there is no observation.</summary>
@@ -69,9 +69,12 @@ internal static class SourcesSnapshot
                     observations.AddRange(state.MediaFailures.Values.Select(media => ObserveFailure(media, DiagnosticOperation.Media)));
                 }
                 if (state.SourceState != Interfaces.ThreadSourceState.Active) observations.Add(Texts.T(state.SourceState == Interfaces.ThreadSourceState.Archived ? "sources.archived" : "status.notFound"));
+                string title = string.IsNullOrWhiteSpace(state.Title) || state.Title == state.Url
+                    ? $"/{state.Id.Board}/ · #{state.Id.Thread}" : state.Title;
                 watches.Add(new SourceWatchRow(new DiagnosticTarget(DiagnosticTargetKind.Thread, thread.WatchId),
-                    state.Url, Texts.T("sources.mediaCounts", state.Downloads.Queued, state.Downloads.Active),
-                    observations.Count > 0 ? string.Join(" · ", observations.Distinct(StringComparer.Ordinal)) : Texts.T("sources.noProblem")));
+                    title, Texts.T("sources.mediaCounts", state.Downloads.Queued, state.Downloads.Active),
+                    observations.Count > 0 ? string.Join(" · ", observations.Distinct(StringComparer.Ordinal)) : Texts.T("sources.noProblem"))
+                    { Address = state.Url });
             }
             foreach (DesktopBoardEntry board in boards)
             {

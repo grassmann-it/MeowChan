@@ -143,8 +143,8 @@
                                 <TextBlock x:Name="NetScale" Grid.Column="2" Classes="workspace-meta stats-num" VerticalAlignment="Center" />
                             </Grid>
                             <!-- Every graph has the same axes: the scale at the top and half way on the left, the time span underneath. -->
-                            <Grid ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                                <Grid Width="82" RowDefinitions="*,*">
+                            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
+                                <Grid Width="82" RowDefinitions="*,*" IsVisible="{Binding #NetGraph.IsVisible}">
                                     <TextBlock x:Name="ScaleTop" Classes="workspace-meta tnum stats-num" VerticalAlignment="Top" />
                                     <TextBlock x:Name="ScaleHalf" Grid.Row="1" Classes="workspace-meta tnum stats-num" VerticalAlignment="Center" />
                                 </Grid>
@@ -158,7 +158,7 @@
                                         <TextBlock x:Name="HistoryEmpty" Classes="workspace-empty-text" Foreground="{DynamicResource Workspace.EmptyStateText}" />
                                     </controls:WorkspaceEmptyState>
                                 </Border>
-                                <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
+                                <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto" IsVisible="{Binding #NetGraph.IsVisible}">
                                     <TextBlock x:Name="HistoryStart" Classes="workspace-meta tnum" />
                                     <TextBlock x:Name="HistoryEnd" Grid.Column="1" Classes="workspace-meta tnum" />
                                 </Grid>
@@ -174,7 +174,7 @@
                                 <TextBlock x:Name="DiskWriteScale" Grid.Column="2" Classes="workspace-meta stats-num" VerticalAlignment="Center" />
                             </Grid>
                             <!-- Every graph has the same axes: the scale at the top and half way on the left, the time span underneath. -->
-                            <Grid ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
+                            <Grid x:Name="DiskWriteHistory" ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
                                 <Grid Width="82" RowDefinitions="*,*">
                                     <TextBlock x:Name="WriteScaleTop" Classes="workspace-meta tnum stats-num" VerticalAlignment="Top" />
                                     <TextBlock x:Name="WriteScaleHalf" Grid.Row="1" Classes="workspace-meta tnum stats-num" VerticalAlignment="Center" />
@@ -198,7 +198,7 @@
                                 <TextBlock x:Name="DiskReadScale" Grid.Column="2" Classes="workspace-meta stats-num" VerticalAlignment="Center" />
                             </Grid>
                             <!-- Every graph has the same axes: the scale at the top and half way on the left, the time span underneath. -->
-                            <Grid ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
+                            <Grid x:Name="DiskReadHistory" ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
                                 <Grid Width="82" RowDefinitions="*,*">
                                     <TextBlock x:Name="ReadScaleTop" Classes="workspace-meta tnum stats-num" VerticalAlignment="Top" />
                                     <TextBlock x:Name="ReadScaleHalf" Grid.Row="1" Classes="workspace-meta tnum stats-num" VerticalAlignment="Center" />

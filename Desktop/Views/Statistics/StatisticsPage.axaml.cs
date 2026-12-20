@@ -267,7 +267,10 @@ public partial class StatisticsPage : UserControl, IDisposable
             PeakSlot.MinWidth = Math.Max(PeakSlot.MinWidth, PeakSlot.Bounds.Width);
         PeakText.Text = hasTraffic ? Texts.T("stats.peak", ByteUnits.Rate(NetGraph.TrafficPeak)) : string.Empty;
         PeakText.IsVisible = hasTraffic;
+        NetGraph.IsVisible = NetScale.IsVisible = hasTraffic;
         HistoryEmpty.IsVisible = !hasTraffic;
+        DiskWriteHistory.IsVisible = DiskWriteGraph.HasTraffic;
+        DiskReadHistory.IsVisible = DiskReadGraph.HasTraffic;
 
         ApplyRows(IoStatsRows.Build(snapshot, _sourceName));
         SourcesEmpty.IsVisible = snapshot.Sources.Count == 0;
@@ -323,7 +326,7 @@ public partial class StatisticsPage : UserControl, IDisposable
     private static void ApplyGraph(MeowChan.Desktop.Controls.IoGraph graph, TextBlock scaleText, string metricKey, string seconds, ref string? name)
     {
         string scale = ByteUnits.Rate(graph.Peak);
-        string text = Texts.T("stats.scale", scale);
+        string text = graph.HasTraffic ? Texts.T("stats.scale", scale) : Texts.T("stats.history.idle");
         if (!string.Equals(scaleText.Text, text, StringComparison.Ordinal)) scaleText.Text = text;
         string graphName = Texts.T("stats.graph.page.name", Texts.T(metricKey), seconds, scale);
         if (string.Equals(graphName, name, StringComparison.Ordinal)) return;

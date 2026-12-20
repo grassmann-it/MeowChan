@@ -292,6 +292,19 @@ public sealed class StatisticsCurrentRatesLayoutTests
             Assert.True(emptyOrigin.Y >= 0 && emptyOrigin.Y + historyEmpty.Bounds.Height <= scroll.Bounds.Height + 1,
                 $"HistoryEmpty clipped at 760×368 ({language}): origin={emptyOrigin}, size={historyEmpty.Bounds.Size}, viewport={scroll.Bounds.Size}");
 
+            Assert.False(page.Graph.IsEffectivelyVisible);
+            Assert.False(page.ReadGraph.IsEffectivelyVisible);
+            Assert.False(page.WriteGraph.IsEffectivelyVisible);
+            foreach (string scale in new[] { "DiskReadScale", "DiskWriteScale" })
+                Assert.Equal(Texts.T("stats.history.idle"), page.FindControl<TextBlock>(scale)!.Text);
+            IoSeries reading = new(2, 2, [0, 0], [0, 0], [0, 0], [0, 4096], [0, 0]);
+            page.Apply(new IoStatsSnapshot { RetentionDays = 30, Series = reading, HasFreshSample = true });
+            window.UpdateLayout();
+            Assert.True(page.ReadGraph.IsEffectivelyVisible);
+            Assert.False(page.WriteGraph.IsEffectivelyVisible);
+            Assert.NotEqual(Texts.T("stats.history.idle"), page.FindControl<TextBlock>("DiskReadScale")!.Text);
+            Assert.True(historyEmpty.IsEffectivelyVisible);
+
             // Narrower viewports wrap cleanly with 8 DIP spacing between both columns and rows.
             ResizeTo(640, 368);
             Assert.Equal(2, row.Columns);

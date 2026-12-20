@@ -117,7 +117,11 @@ public sealed class SmokeDeterminismTests
             .ToArray();
         Assert.Collection(watchGroups,
             preview => Assert.Equal(new[] { "watch.check", "watch.retry-media" }, preview),
+            group => Assert.Empty(group),
             destructive => Assert.Equal(new[] { "watch.remove" }, destructive));
+
+        Assert.Equal(new[] { "media.sections.tags", "archive.menu.export", "archive.menu.open", "archive.menu.watch" },
+            body.Calls("Submenu").Select(CommandId));
 
         void AssertSingleThread(InvocationExpressionSyntax call)
         {

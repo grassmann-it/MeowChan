@@ -83,13 +83,13 @@
             <!-- Work views: the three error-path actions never move; "retry filtered" and "copy details" sit under More where the view says so.
                  The row keeps wrapping like before (no width-driven overflow); More lists exactly what the view moved. -->
             <WrapPanel x:Name="DiagnosticsActionToolbar" Classes="workspace-toolbar">
-                <Button x:Name="ConfirmStorageButton" Classes="localized" Tag="work.adoptStorage" IsVisible="False"
+                <Button x:Name="ConfirmStorageButton" Classes="localized bar-flat" Tag="work.adoptStorage" IsVisible="False"
                         Click="OnConfirmStorageClick" />
-                <Button x:Name="CancelStorageButton" Classes="localized" Tag="action.cancel" IsVisible="False"
+                <Button x:Name="CancelStorageButton" Classes="localized bar-flat" Tag="action.cancel" IsVisible="False"
                         Click="OnCancelStorageClick" />
-                <Button x:Name="RetryDiagnosticButton" wv:WorkViewElement.Id="diagnostics.toolbar.check-now" Tag="check.action" Classes="localized primary" Click="OnRetryClick" ToolTip.ShowOnDisabled="True" />
-                <Button x:Name="RetryDiagnosticSelectionButton" wv:WorkViewElement.Id="diagnostics.toolbar.retry-selection" Click="OnRetryDiagnosticSelection" />
-                <Button x:Name="RetryDiagnosticFilteredButton" wv:WorkViewElement.Id="diagnostics.toolbar.retry-filtered" Click="OnRetryDiagnosticFiltered" />
+                <Button x:Name="RetryDiagnosticButton" wv:WorkViewElement.Id="diagnostics.toolbar.check-now" Tag="check.action" Classes="localized bar-flat" Click="OnRetryClick" ToolTip.ShowOnDisabled="True" />
+                <Button x:Name="RetryDiagnosticSelectionButton" Classes="bar-flat" wv:WorkViewElement.Id="diagnostics.toolbar.retry-selection" Click="OnRetryDiagnosticSelection" />
+                <Button x:Name="RetryDiagnosticFilteredButton" Classes="bar-flat" wv:WorkViewElement.Id="diagnostics.toolbar.retry-filtered" Click="OnRetryDiagnosticFiltered" />
                 <Button x:Name="CopyDiagnosticButton" wv:WorkViewElement.Id="diagnostics.toolbar.copy" Tag="diagnostics.copy" Classes="localized bar-flat" Click="OnCopyClick" ToolTip.ShowOnDisabled="True" />
                 <Button x:Name="OpenDiagnosticWatchButton" wv:WorkViewElement.Id="diagnostics.toolbar.show-in-downloads" Tag="diagnostics.openWatch" Classes="localized bar-flat" Click="OnOpenWatchClick" ToolTip.ShowOnDisabled="True" />
                 <Button x:Name="OpenLogFolderButton" Classes="bar-flat" Click="OnOpenLogFolderClick" ToolTip.ShowOnDisabled="True" />
@@ -142,8 +142,9 @@
                                       CanUserReorderColumns="False" SelectionChanged="OnSelectionChanged">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn MinWidth="110" Width="130" Binding="{Binding Category, DataType=desktop:DiagnosticEntry}" />
-                                    <DataGridTextColumn MinWidth="160" Width="3*" Binding="{Binding Resource, DataType=desktop:DiagnosticEntry}" />
-                                    <DataGridTemplateColumn MinWidth="160" Width="7*" SortMemberPath="Summary">
+                                    <DataGridTextColumn MinWidth="110" Width="2*" Binding="{Binding SourceBoard, DataType=desktop:DiagnosticEntry}" />
+                                    <DataGridTextColumn MinWidth="140" Width="4*" Binding="{Binding Resource, DataType=desktop:DiagnosticEntry}" />
+                                    <DataGridTemplateColumn MinWidth="160" Width="5*" SortMemberPath="Summary">
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate x:DataType="desktop:DiagnosticEntry">
                                                 <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" VerticalAlignment="Center" />

@@ -56,6 +56,7 @@ public partial class SourcesPage : UserControl
     internal Func<string, string, bool?>? GetSourceSiteEnabled { get; set; }
     internal Func<string, string, bool>? IsBooruSourceActive { get; set; }
     internal Action<string>? OpenBooruWatchers { get; set; }
+    internal Func<string, int?>? GetBooruWatcherCount { get; set; }
     internal Func<bool>? CanOpenBooruWatchers { get; set; }
     internal Func<string, bool, Task<bool>>? SetSourceSiteEnabled { get; set; }
     /// <summary>The "Sources page: watch rows per source" setting; read on every render so a saved change shows on the next visit.</summary>
@@ -302,6 +303,7 @@ public partial class SourcesPage : UserControl
         bool loadingWatches = _restoringDownloads && row.IsActive && !row.IsBooruOnly;
         watchSummary.Text = loadingWatches ? Texts.T("reader.sidebar.loading") : row.Summary;
         watchSummary.IsVisible = loadingWatches || row.Stats == null;
+        RenderWatchHeading(row);
         SourceStats.IsVisible = !loadingWatches && row.Stats != null;
         if (SourceStats.IsVisible && row.Stats is { } stats) SourceStats.Update(SourceStatFooter.Items(stats));
         ListBox watchList = this.FindControl<ListBox>("SourceWatchesList")!;
@@ -332,6 +334,31 @@ public partial class SourcesPage : UserControl
             this.FindControl<Button>(name)!.IsEnabled = _available && !IsBusy;
         RefreshWatchSelection();
         RefreshWorkViewPresentation();
+    }
+
+    internal void RefreshWatcherCounts()
+    {
+        if (_ended) return;
+        if (Selected is { } row && this.FindControl<Border>("SourceDetailsPanel")!.IsVisible)
+            RenderWatchHeading(row);
+        else RenderSourceOverview();
+    }
+
+    private void RenderWatchHeading(SourceListRow row)
+    {
+        var heading = this.FindControl<TextBlock>("SourceWatchesHeading")!;
+        if (!row.SupportsPostSearch)
+        {
+            heading.Text = Texts.T("sources.watches");
+            return;
+        }
+        int? watchers = !_restoringDownloads && row.IsActive && row.SupportsBooruWatchers
+            ? GetBooruWatcherCount?.Invoke(row.Id) : null;
+        if (!_restoringDownloads && row.Stats == null && row.Summary == Texts.T("sources.noObservation"))
+            this.FindControl<TextBlock>("SourceWatchSummary")!.IsVisible = watchers is null or 0;
+        string searches = !row.SupportsBooruWatchers ? Texts.T("sources.postSearch")
+            : watchers is int count ? Texts.Count("downloads.watcher.tabCount", count) : Texts.T("downloads.watcher.tab");
+        heading.Text = row.IsBooruOnly ? searches : Texts.T("sources.watches") + " · " + searches;
     }
 
     private static readonly (ProviderCapabilities Capability, string Label)[] CapabilityLabels =

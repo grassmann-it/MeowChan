@@ -145,7 +145,12 @@ public sealed class ArchiveReaderContextTargetTests
                 CheckExport();
 
                 menu = OpenRowMenu();
-                MenuItem exportItem = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "export.open-html-dialog"));
+                MenuItem exportGroup = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "archive.menu.export"));
+                ContextGestures.ClickMenuItem(exportGroup, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(exportGroup)));
+                Assert.True(exportGroup.IsSubMenuOpen);
+                Assert.Equal(new[] { "export.open-html-dialog", "export.open-urltext-dialog", "selection.copy-links" },
+                    exportGroup.Items.OfType<MenuItem>().Select(item => item.Tag as string));
+                MenuItem exportItem = Assert.Single(exportGroup.Items.OfType<MenuItem>(), item => Equals(item.Tag, "export.open-html-dialog"));
                 ContextGestures.ClickMenuItem(exportItem, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(exportItem)));
                 CheckExport();
 

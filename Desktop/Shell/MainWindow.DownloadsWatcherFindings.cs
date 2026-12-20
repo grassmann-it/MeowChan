@@ -421,7 +421,8 @@ public partial class MainWindow
                 ? HasDownloadsWatcherDetails(target) ? "downloads.watcher.detailsUnavailable" : "downloads.watcher.detailsLoading"
                 : _downloadsWatcherNoNewFindings ? "downloads.watcher.visit.empty"
                 : findings.Hits == 0 ? "downloads.watcher.noFindings" : "downloads.watcher.details.filterEmpty");
-            if (findings is { Hits: 0 } && target.Next is { } next) message += " · " + next;
+            if (findings is { Hits: 0 } && target.Next is { } next && !HasWatcherRetry(target, watcher))
+                message += " · " + next;
             DownloadsWatcherFindingsEmpty.IsError = findings is null && !loading;
             DownloadsWatcherFindingsEmpty.IconRole = loading ? "clock" : "search";
             DownloadsWatcherFindingsEmpty.Show(message);

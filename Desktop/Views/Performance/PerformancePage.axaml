@@ -118,7 +118,7 @@
                 </Grid>
 
                 <!-- Row 2: Disk Read/Write per minute | Plugin Workers -->
-                <Grid x:Name="MiddleCardsGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.8}">
+                <Grid x:Name="MiddleCardsGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.8}">
                     <!-- Disk I/O per minute -->
                     <Border x:Name="DiskCard" Grid.Row="0" Grid.Column="0" Classes="workspace-section">
                         <Grid RowDefinitions="Auto,*,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
@@ -148,10 +148,7 @@
                                     </StackPanel>
                                 </Grid>
                                 <TextBlock x:Name="DiskPeakDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
-                                <TextBlock x:Name="ProcessDiskReadText" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
-                                <TextBlock x:Name="SqliteReadEstimateText" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" IsVisible="False" />
-                                <TextBlock x:Name="UnattributedDiskReadText" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
-                                <TextBlock x:Name="ProcessDiskReadSourceText" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
+                                <TextBlock x:Name="DiskHistoryEmpty" Classes="muted" TextWrapping="Wrap" />
                             </StackPanel>
                             <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
                                 <Grid Width="82">
@@ -171,6 +168,12 @@
                         </Grid>
                     </Border>
 
+                    <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Spacing="{StaticResource Workspace.Space.4}">
+                        <TextBlock x:Name="ProcessDiskReadText" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
+                        <TextBlock x:Name="SqliteReadEstimateText" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" IsVisible="False" />
+                        <TextBlock x:Name="UnattributedDiskReadText" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
+                        <TextBlock x:Name="ProcessDiskReadSourceText" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
+                    </StackPanel>
                     <!-- Plugin Workers -->
                     <Border x:Name="WorkersCard" Grid.Row="0" Grid.Column="1" Classes="workspace-section">
                         <Grid RowDefinitions="Auto,*,Auto" RowSpacing="{StaticResource Workspace.Space.8}">

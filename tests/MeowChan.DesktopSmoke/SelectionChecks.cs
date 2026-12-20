@@ -13,6 +13,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -301,22 +302,21 @@ internal static class SelectionChecks
         Math.Min(Math.Max(112, row.Bounds.Width / 2), Math.Max(8, row.Bounds.Width - 8)), row.Bounds.Height / 2);
     private static void RequireArchiveMenuOrder(ContextMenu menu, bool single)
     {
-        // Keep the existing ArchiveCommandChecks batch contract exact. Page-URL
-        // text export accepts one thread, not a batch; validate its single-target
-        // slot too instead of silently ignoring extra commands or sorting tags.
-        // Fable §1 Z2 adds the third-party action directly after the source for these /g/ threads.
+        // All watches were removed before switching to Archive. Check submenu placement and every leaf in order.
         var expected = new List<string>
         {
-            "thread.favorite-toggle", "thread.read", "gallery.open", "thread.details", "thread.show-in-media", "export.open-html-dialog",
-            "selection.copy-links", "location.open-folder", "location.open-source", "location.open-third-party-archive", "watch.check", "watch.retry-media",
-            "rules.edit-scope", "watch.remove"
+            single ? "thread.read" : "note:0", "gallery.open", "thread.favorite-toggle", "thread.details", "thread.show-in-media",
+            "archive.menu.export", "export.open-html-dialog", "selection.copy-links", "archive.menu.open",
+            "location.open-folder", "location.open-source", "location.open-third-party-archive",
+            "rules.edit-scope", "archive.command.unavailable"
         };
         if (single)
         {
             expected.InsertRange(expected.IndexOf("thread.show-in-media") + 1, ["thread.tags", "thread.tag-media", "thread.stamp-media"]);
+            expected.Insert(expected.IndexOf("thread.tags"), "media.sections.tags");
             expected.Insert(expected.IndexOf("export.open-html-dialog") + 1, "export.open-urltext-dialog");
         }
-        MenuItem[] actions = menu.Items.OfType<MenuItem>().Where(item => item.Tag is string).ToArray();
+        MenuItem[] actions = MediaMenuBuilder.MenuItems(menu).ToArray();
         string[] actual = actions.Select(item => AutomationProperties.GetAutomationId(item) ?? string.Empty).ToArray();
         Require(actual.SequenceEqual(expected),
             $"Archive {(single ? "single" : "batch")} context menu action order differs from the shared contract: "

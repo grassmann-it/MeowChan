@@ -205,8 +205,9 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         UpdateOpenLogFolderState();
         DataGrid grid = this.FindControl<DataGrid>("DiagnosticsGrid")!;
         grid.Columns[0].Header = Texts.T("diagnostics.category");
-        grid.Columns[1].Header = Texts.T(_statisticsEntries == null ? "diagnostics.resource" : "stats.col.source");
-        grid.Columns[2].Header = Texts.T("diagnostics.message");
+        grid.Columns[1].Header = Texts.T("column.sourceBoard");
+        grid.Columns[2].Header = Texts.T(_statisticsEntries == null ? "diagnostics.resource" : "stats.col.source");
+        grid.Columns[3].Header = Texts.T("diagnostics.message");
         this.FindControl<DataGrid>("PlatformGrid")!.Columns[0].Header = Texts.T("diagnostics.message");
         AutomationProperties.SetName(this.FindControl<DataGrid>("PlatformGrid")!, Texts.T("diagnostics.platform"));
         RefreshDiagnosticFilterLabels();

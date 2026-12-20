@@ -206,12 +206,16 @@ internal static class SourcesChecks
                     await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                     SourceWatchRow watchRow = watches.ItemsSource!.Cast<SourceWatchRow>().Single();
                     watches.SelectedItem = watchRow;
-                    // One watch is two lines: its URL, then the status with the current request pause. No grid, no second copy.
+                    // One watch is two lines: its title, then the status with the current request pause. No grid, no second copy.
                     await Program.WaitUntilAsync(() => watches.GetVisualDescendants().OfType<TextBlock>().Count() == 2);
                     string?[] watchLines = watches.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text).ToArray();
-                    Require(watchLines[0] == watchRow.Resource && watchLines[1] == watchRow.Status && watchLines[1]!.Contains("25")
-                        && !page.GetVisualDescendants().OfType<DataGrid>().Any(),
-                        "A watch was not shown as its URL line plus one status line.");
+                    // The overview table stays mounted while the selected source shows its two-line preview.
+                    var overviewTable = page.FindControl<DataGrid>("SourceOverviewTable")!;
+                    Require(watchLines[0] == thread.Snapshot.Title && watchLines[0] == watchRow.Resource
+                        && watchRow.Address == thread.Snapshot.Url && watchLines[1] == watchRow.Status && watchLines[1]!.Contains("25")
+                        && !overviewTable.IsEffectivelyVisible
+                        && page.GetVisualDescendants().OfType<DataGrid>().All(grid => ReferenceEquals(grid, overviewTable)),
+                        "A watch was not shown as its title plus one status line with the address retained.");
                     Require(!page.FindControl<Button>("SourceAllWatchesButton")!.IsVisible,
                         "A single watch offered a \"show all\" link although nothing is beyond the preview.");
                     page.FindControl<Button>("SourceOpenWatchButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
