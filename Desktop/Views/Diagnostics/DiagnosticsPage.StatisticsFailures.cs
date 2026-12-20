@@ -47,6 +47,6 @@ public partial class DiagnosticsPage
                 failure.Source + " · " + local.ToString("G", Texts.Culture) + Environment.NewLine + summary, null)
             { Kind = DiagnosticKind.TransportFailure, TransportSourceId = failure.Source };
         }).ToArray();
-        DiagnosticGrid.Columns[1].Header = Texts.T(_statisticsEntries == null ? "diagnostics.resource" : "stats.col.source");
+        DiagnosticGrid.Columns[2].Header = Texts.T(_statisticsEntries == null ? "diagnostics.resource" : "stats.col.source");
     }
 }

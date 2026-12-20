@@ -17,9 +17,13 @@ public partial class DiagnosticsPage
     {
         DataGrid grid = this.FindControl<DataGrid>("DiagnosticsGrid")!;
         grid.Columns[0].IsVisible = _visibleDiagnostics.Select(entry => entry.Category).Distinct(StringComparer.Ordinal).Count() > 1;
+        // Transport history already identifies the source alongside its timestamp.
+        grid.Columns[1].IsVisible = _statisticsEntries == null;
         Expander section = this.FindControl<Expander>("DiagnosticOverviewSection")!;
         ItemsControl body = this.FindControl<ItemsControl>("DiagnosticOverview")!;
         section.IsVisible = !hasSelection && _visibleDiagnostics.Count > 0;
+        // Only the empty state and the split with details need the spare viewport height.
+        DiagnosticsContentRoot.RowDefinitions[2].Height = section.IsVisible ? GridLength.Auto : GridLength.Star;
         SyncDiagnosticsSectionHosts();
         if (!section.IsVisible) return;
 

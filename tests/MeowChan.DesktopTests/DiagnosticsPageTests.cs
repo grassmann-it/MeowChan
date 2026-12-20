@@ -498,11 +498,24 @@ public sealed class DiagnosticsPageTests
             Assert.False(grip.IsVisible);
             Assert.InRange(Math.Abs(BoundsIn(listPane, split).Width - split.Bounds.Width), 0, 1);
 
+            Assert.Equal("4chan /g/", problem.SourceBoard);
+            Assert.Equal(Texts.T("column.sourceBoard"), grid.Columns[1].Header);
+            Assert.True(grid.Columns[1].IsVisible);
+            Assert.Equal(new[] { 2d, 4d, 5d }, grid.Columns.Skip(1).Select(column => column.Width.Value));
+            var overview = page.FindControl<Expander>("DiagnosticOverviewSection")!;
+            Assert.True(overview.IsEffectivelyVisible);
+            var root = page.FindControl<Grid>("DiagnosticsContentRoot")!;
+            Assert.InRange(BoundsIn(overview, root).Top - BoundsIn(listPane, root).Bottom, 0, root.RowSpacing + 1);
+            Assert.All(page.FindControl<WrapPanel>("DiagnosticsActionToolbar")!.Children.OfType<Button>(),
+                button => Assert.Contains("bar-flat", button.Classes));
+
             // Selection opens the detail pane on the right; Escape from details closes it and returns focus to the grid.
             grid.SelectedItem = problem;
             Settle();
             Assert.True(detailPane.IsVisible);
             Assert.True(grip.IsVisible);
+            Assert.False(overview.IsVisible);
+            Assert.True(root.RowDefinitions[2].Height.IsStar);
             Assert.Equal(360, detailPane.Bounds.Width, 1);
             Assert.InRange(Math.Abs(BoundsIn(listPane, split).Width - (split.Bounds.Width - 360 - split.ColumnSpacing)), 0, 1);
             Assert.True(details.Focus(NavigationMethod.Tab));
