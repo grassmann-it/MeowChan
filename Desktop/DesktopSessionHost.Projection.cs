@@ -86,6 +86,7 @@ internal sealed record DesktopSessionProjection(long Epoch, long Version, Deskto
         {
             DesktopBoardEntry before = previous.View.Boards[index], after = current.View.Boards[index];
             if (before.WatchId != after.WatchId || before.BoardName != after.BoardName
+                || before.WatchedThreads != after.WatchedThreads || before.IntervalSeconds != after.IntervalSeconds
                 || before.Snapshot.LastCheckFailure != after.Snapshot.LastCheckFailure)
                 return true;
         }
@@ -409,9 +410,13 @@ internal sealed partial class DesktopSessionHost
         for (int index = 0; index < view.Boards.Count; index++)
         {
             DesktopBoardEntry entry = view.Boards[index];
-            if (_boardAdmission.Get(entry.Snapshot.Url).WatcherName is not { } name || name == entry.BoardName) continue;
+            var policy = _boardAdmission.Get(entry.Snapshot.Url);
             updated ??= view.Boards.ToArray();
-            updated[index] = entry with { BoardName = name };
+            updated[index] = entry with
+            {
+                BoardName = policy.WatcherName ?? BoardRow.DisplayName(entry.Snapshot.Id.Board, entry.BoardName),
+                IntervalSeconds = policy.WatcherIntervalMinutes is { } minutes ? minutes * 60 : Config.RecheckTimer
+            };
         }
         return updated == null ? view : view with { Boards = Array.AsReadOnly(updated) };
     }

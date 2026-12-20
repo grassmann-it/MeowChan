@@ -3380,6 +3380,7 @@
     "settings.designTokens.depthOff": "Vypnuto",
     "settings.designTokens.depthSubtle": "Jemné",
     "settings.designTokens.depthStandard": "Standardní (výchozí)",
+    "settings.designTokens.settingsWidth": "Maximální šířka stránky nastavení (DIP)",
     "settings.personalAppearance.label": "Osobní vzhled",
     "settings.personalAppearance.hint": "Osobní volby pro tvary, hustotu, písma a čtečku zůstávají i po změně motivu. Obnovením oblasti necháte znovu rozhodovat aktivní motiv.",
     "settings.personalAppearance.resetShape": "Obnovit tvary",

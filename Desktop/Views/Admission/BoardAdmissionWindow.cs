@@ -94,6 +94,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         }
     }
     private readonly List<Draft> _drafts = new();
+    private readonly DialogContentSize _catalogSize = new();
     private readonly WorkView _view;
     private readonly Func<string, CancellationToken, Task<BoardAdmissionPreview>> _preview;
     private readonly CancellationTokenSource _cancel = new();
@@ -233,6 +234,14 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
                 RowSpacing = 8, Margin = new Thickness(0, 8, 0, 0)
             };
             content.RowDefinitions[3].MinHeight = list.MinHeight;
+            retry.PropertyChanged += (_, change) =>
+            {
+                if (change.Property != IsVisibleProperty) return;
+                // With no catalogue, give the rules the spare height and keep a minimal preview slot.
+                content.RowDefinitions[3].Height = retry.IsVisible ? new GridLength(list.MinHeight) : GridLength.Star;
+                _catalogSize.Update(this, _drafts.All(item => item.Retry.IsVisible),
+                    new Size(ClientSize.Width, WorkspaceMetrics.DialogMinimumSize(DialogSize.XL).Height));
+            };
             content.Children.Add(headerScroll);
             Grid.SetRow(divider, 1);
             content.Children.Add(divider);

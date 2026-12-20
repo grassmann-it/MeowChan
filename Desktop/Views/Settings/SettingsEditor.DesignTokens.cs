@@ -12,12 +12,24 @@ namespace MeowChan;
 public partial class SettingsEditor
 {
     public const decimal UiTextPercentMin = Config.UiTextPercentMinimum, UiTextPercentMax = Config.UiTextPercentMaximum;
+    public const decimal SettingsContentMaxWidthMin = Config.SettingsContentMaxWidthMinimum, SettingsContentMaxWidthMax = Config.SettingsContentMaxWidthMaximum;
     public const decimal MotionDurationPercentMin = Config.MotionDurationPercentMinimum, MotionDurationPercentMax = Config.MotionDurationPercentMaximum;
 
     public const decimal ShapePercentMin = PersonalAppearance.ShapePercentMinimum, ShapePercentMax = PersonalAppearance.ShapePercentMaximum;
     public const decimal DensityPercentMin = PersonalAppearance.DensityPercentMinimum, DensityPercentMax = PersonalAppearance.DensityPercentMaximum;
 
     private decimal? _uiTextPercent, _motionDurationPercent, _shapePercent, _densityPercent;
+    private decimal? _settingsContentMaxWidth;
+    public decimal? SettingsContentMaxWidth
+    {
+        get => _settingsContentMaxWidth;
+        set => SetField(ref _settingsContentMaxWidth, value, nameof(SettingsContentMaxWidth));
+    }
+
+    public string SettingsContentMaxWidthLabel => Texts.T("settings.designTokens.settingsWidth");
+    public string SettingsContentMaxWidthHint => DefaultAndRange(Config.SettingsContentMaxWidthDefault, SettingsContentMaxWidthMin, SettingsContentMaxWidthMax);
+    public string SettingsContentMaxWidthHelp => FieldHelp(nameof(SettingsContentMaxWidthInput), SettingsContentMaxWidthHint);
+
     private SettingsChoice? _selectedOverlayDepth, _selectedMotionEasing;
     private bool _motionFeedback = true, _motionSurfaces = true, _motionContent = true;
 
@@ -138,10 +150,12 @@ public partial class SettingsEditor
             SetReadingFontSizeChoiceWithoutDraftEdit(Choice(ReadingFontSizeChoices, config.EffectiveReadingFontSizeChoice));
         }
         UiTextPercent = config.UiTextPercent;
+        SettingsContentMaxWidth = config.SettingsContentMaxWidth;
         MotionDurationPercent = config.MotionDurationPercent;
         SetShapePercentDraft(config.PersonalAppearance.ShapePercent ?? PersonalAppearance.ShapePercentDefault);
         SetDensityPercentDraft(config.PersonalAppearance.DensityPercent ?? PersonalAppearance.DensityPercentDefault);
         ResetNumber(UiTextPercentInput, config.UiTextPercent);
+        ResetNumber(SettingsContentMaxWidthInput, config.SettingsContentMaxWidth);
         ResetNumber(MotionDurationPercentInput, config.MotionDurationPercent);
         MotionFeedback = config.MotionCategories.Feedback;
         MotionSurfaces = config.MotionCategories.Surfaces;
@@ -177,6 +191,7 @@ public partial class SettingsEditor
             new(Config.OverlayDepthDefault.ToString(CultureInfo.InvariantCulture), Texts.T("settings.designTokens.depthStandard"))
         ];
         Raise([nameof(OverlayDepthChoices), nameof(UiTextPercentLabel), nameof(MotionDurationPercentLabel),
+            nameof(SettingsContentMaxWidthLabel), nameof(SettingsContentMaxWidthHint), nameof(SettingsContentMaxWidthHelp),
             nameof(OverlayDepthLabel), nameof(OverlayDepthHint), nameof(UiTextPercentHint), nameof(MotionDurationPercentHint),
             nameof(UiTextPercentHelp), nameof(MotionDurationPercentHelp),
             nameof(PersonalAppearanceResetLabel), nameof(PersonalAppearanceResetHint),
@@ -190,6 +205,7 @@ public partial class SettingsEditor
     private void SaveDesignTokenDraft(Config candidate)
     {
         candidate.UiTextPercent = GetInteger(UiTextPercent, UiTextPercentLabel, Config.UiTextPercentMinimum, Config.UiTextPercentMaximum);
+        candidate.SettingsContentMaxWidth = GetInteger(SettingsContentMaxWidth, SettingsContentMaxWidthLabel, Config.SettingsContentMaxWidthMinimum, Config.SettingsContentMaxWidthMaximum);
         candidate.MotionDurationPercent = GetInteger(MotionDurationPercent, MotionDurationPercentLabel,
             Config.MotionDurationPercentMinimum, Config.MotionDurationPercentMaximum);
         int shape = GetInteger(ReadAppearanceNumber(ShapePercentInput), ShapePercentLabel, PersonalAppearance.ShapePercentMinimum, PersonalAppearance.ShapePercentMaximum);
@@ -390,6 +406,7 @@ public partial class SettingsEditor
         yield return (ShapePercentInput, ShapePercent, ShapePercentLabel, "%", ShapePercentMin, ShapePercentMax, true);
         yield return (DensityPercentInput, DensityPercent, DensityPercentLabel, "%", DensityPercentMin, DensityPercentMax, true);
         yield return (UiTextPercentInput, UiTextPercent, UiTextPercentLabel, "%", Config.UiTextPercentMinimum, Config.UiTextPercentMaximum, true);
+        yield return (SettingsContentMaxWidthInput, SettingsContentMaxWidth, SettingsContentMaxWidthLabel, string.Empty, Config.SettingsContentMaxWidthMinimum, Config.SettingsContentMaxWidthMaximum, true);
         yield return (MotionDurationPercentInput, MotionDurationPercent, MotionDurationPercentLabel, "%",
             Config.MotionDurationPercentMinimum, Config.MotionDurationPercentMaximum, true);
     }

@@ -198,7 +198,16 @@ public partial class MainWindow
     {
         modes.SelectionBoxItemTemplate = modes.Classes.Contains("view-icon-only")
             ? new FuncDataTemplate<object>((_, _) => CommandBindings.IconFromKey("columns", deferMask: true))
-            : new FuncDataTemplate<object>((value, _) => new TextBlock { Text = WorkspaceModeSelectionText(value) });
+            : new FuncDataTemplate<object>((value, _) => new StackPanel
+            {
+                Orientation = Avalonia.Layout.Orientation.Horizontal,
+                Spacing = WorkspaceMetrics.IconTextGap,
+                Children =
+                {
+                    CommandBindings.IconFromKey("columns", deferMask: true),
+                    new TextBlock { Text = WorkspaceModeSelectionText(value), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }
+                }
+            });
     }
 
     private static void RefreshWorkspaceModeTooltip(ComboBox modes)

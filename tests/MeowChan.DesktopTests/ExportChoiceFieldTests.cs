@@ -15,6 +15,7 @@ public sealed class ExportChoiceFieldTests
         field.Set("Format", Options("HTML page"), "HTML page", true);
         Assert.False(field.Box.IsVisible);
         Assert.True(field.Fixed.IsVisible);
+        Assert.Equal(Avalonia.Layout.VerticalAlignment.Center, field.Fixed.VerticalAlignment);
         Assert.Equal("HTML page", field.Fixed.Text);
         Assert.Equal("Format", field.Label.Text);
         field.Set("Format", Options("HTML page", "Link list"), "Link list", true);

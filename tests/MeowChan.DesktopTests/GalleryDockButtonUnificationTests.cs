@@ -62,6 +62,13 @@ public sealed class GalleryDockButtonUnificationTests
         }
 
         Assert.False(FindLogical<Button>(viewer, "GalleryFavorite").IsEffectivelyVisible);
+        if (width == 1380)
+        {
+            foreach (string name in new[] { "GalleryFit", "GalleryActual", "GalleryToggleContext" })
+                Assert.True(Assert.IsType<GalleryToolbarActionContent>(FindVisual<Button>(viewer, name).Content).ShowLabel);
+            Assert.IsType<string>(viewer.ModeViewButton.Content);
+            Assert.IsType<string>(viewer.ModeTagButton.Content);
+        }
         Button favorite = Assert.Single(viewer.OverflowItems, button =>
             button.Tag is GalleryViewer.OverflowItem { Id: "favorites.toggle" });
         Assert.True(favorite.IsVisible && favorite.IsEnabled);
@@ -109,6 +116,11 @@ public sealed class GalleryDockButtonUnificationTests
         host.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
         Layout(host);
         ToggleButton toggle = FindVisual<ToggleButton>(viewer, "GalleryToolsToggle");
+        Button back = FindLogical<Button>(viewer, "GalleryClose");
+        Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(back.FindResource(back.ActualThemeVariant, "Workspace.MediaOverlayScrim")).Color,
+            Assert.IsAssignableFrom<ISolidColorBrush>(back.Background).Color);
+        Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(back.FindResource(back.ActualThemeVariant, "Workspace.OnMediaOverlayScrim")).Color,
+            Assert.IsAssignableFrom<ISolidColorBrush>(back.Foreground).Color);
         Assert.True(toggle.TryFindResource("Workspace.Text", toggle.ActualThemeVariant, out object? text));
         Color foreground = Assert.IsAssignableFrom<ISolidColorBrush>(text).Color;
         AssertEye("eye-off");

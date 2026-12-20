@@ -223,8 +223,8 @@ public partial class MainWindow
 
     /// <summary>The narrowest window (DIPs) that has room for the header display beside the fixed header icons.</summary>
     internal const double HeaderMonitorMinimumWidth = 760;
-    /// <summary>The room one optional header icon takes: the 30-dip icon and the 6-dip spacing of the utility row.</summary>
-    internal const double HeaderIconRoom = 36;
+    /// <summary>The room one optional header icon takes: the 32-dip icon and the 8-dip spacing of the utility row.</summary>
+    internal const double HeaderIconRoom = 40;
     private const double ReadingHeaderDragRoom = 8;
     private double ReadingControlsWidth => ContinueReadingButton.Width + ContinueReadingHistoryButton.Width;
 

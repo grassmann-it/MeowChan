@@ -447,6 +447,10 @@ public sealed class TaggingLayoutRhythmTests
                 row.Children.Add(probe);
             }
             Assert.Equal(row.ColumnSpacing, page.ColumnHeader.ColumnSpacing);
+            Assert.Equal(Texts.T("archive.columns.rating"), page.ColumnHeader.Children.OfType<TextBlock>().Single(c => Grid.GetColumn(c) == 8).Text);
+            Assert.Equal(Avalonia.Media.TextAlignment.Right, page.ColumnHeader.Children.OfType<TextBlock>().Single(c => Grid.GetColumn(c) == 6).TextAlignment);
+            StackPanel rating = Assert.IsType<StackPanel>(row.Children.Single(c => Grid.GetColumn(c) == 8));
+            Assert.Contains(rating.Children, child => AutomationProperties.GetAutomationId(child) == "TaggingQueueRowRating");
 
             foreach (Grid grid in new Grid[] { row, page.ColumnHeader })
             {

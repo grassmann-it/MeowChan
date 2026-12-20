@@ -65,7 +65,7 @@ public sealed class WorkspaceTokenTests
     [InlineData("Workspace.Text.Subtitle", "15")]
     [InlineData("Workspace.Text.Title", "18")]
     [InlineData("Workspace.Size.Control", "32")]
-    [InlineData("Workspace.Size.HeaderIcon", "30")]
+    [InlineData("Workspace.Size.HeaderIcon", "32")]
     [InlineData("Workspace.Size.Input", "32")]
     [InlineData("Workspace.Size.Nav", "36")]
     [InlineData("Workspace.Size.Chip", "24")]

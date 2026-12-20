@@ -63,6 +63,17 @@ public sealed class DisabledStyleTests
     }
 
     [Fact]
+    public void DisabledNumericEditorUsesUndimmedMutedInk()
+    {
+        XElement rule = Assert.Single(StyleElements(), s => Parts(s).Contains(":is(NumericUpDown):disabled"));
+        Assert.Contains(":is(NumericUpDown):disabled /template/ TextBox#PART_TextBox", Parts(rule));
+        Assert.Contains(rule.Elements(A + "Setter"), s => (string?)s.Attribute("Property") == "Foreground"
+            && (string?)s.Attribute("Value") == "{DynamicResource Workspace.Muted}");
+        Assert.Contains(rule.Elements(A + "Setter"), s => (string?)s.Attribute("Property") == "Opacity"
+            && (string?)s.Attribute("Value") == "1");
+    }
+
+    [Fact]
     public void EveryButtonClassWithAColourNamesItsDisabledLook()
     {
         string[] missing = ColouredButtonClasses().Where(cls => !Exempt.ContainsKey(cls) && !NamesDisabled(cls)).ToArray();

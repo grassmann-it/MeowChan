@@ -28,16 +28,17 @@ internal sealed class TaggingQueueRowView : Grid
     /// <summary>The gap between two columns, in the header and in every row, with or without the preview column.</summary>
     internal const double ColumnGap = WorkspaceMetrics.Space12;
     /// <summary>Layout limits of the table's columns (the file and source widths stand in a 3 : 2 ratio between them).</summary>
-    internal const double FileMinWidth = 160, SourceMinWidth = 120, SourceMaxWidth = 420;
+    internal const double FileMinWidth = 120, SourceMinWidth = 120, SourceMaxWidth = 420;
     /// <summary>The compact table keeps every column but gives the text columns less room before they start trimming.</summary>
     internal const double CompactFileMinWidth = 72, CompactSourceMinWidth = 56, CompactSourceMaxWidth = 240;
+    private const double RatingWidth = 76, CompactRatingWidth = 60;
     private const double CompactKindWidth = 48, CompactGroupWidth = 64, CompactTagsWidth = 40, CompactStateWidth = 96;
     /// <summary>The page's list surface and its header each have 12 dip margins on both sides.</summary>
     internal const double TableViewportInset = 48;
 
     /// <summary>
     /// The one definition of the columns of the header and of the rows: # · preview (0 wide when hidden) · type · file (3*) · thread or
-    /// source (2*, at most <see cref="SourceMaxWidth"/>) · group · tags · state. A fresh set per call (a definition belongs to one grid).
+    /// source (2*, at most <see cref="SourceMaxWidth"/>) · group · tags · state · rating. A fresh set per call (a definition belongs to one grid).
     /// Both grids use these same widths and the same <see cref="ColumnGap"/>, so a scroll bar that narrows the rows moves nothing apart.
     /// </summary>
     internal static ColumnDefinitions BuildColumns(bool showPreview, bool compact = false, bool showKind = true, bool showGroup = true)
@@ -46,7 +47,7 @@ internal sealed class TaggingQueueRowView : Grid
         // cells of that column (NumberMargin, TagsMargin) reach into the gaps, so the next visible column still stands one ColumnGap after it.
         double number = NumberWidth - (showPreview ? 0 : ColumnGap) - (!showPreview && !showKind ? ColumnGap : 0);
         double preview = showPreview ? PreviewColumnWidth - (showKind ? 0 : ColumnGap) : 0;
-        double tags = (compact ? CompactTagsWidth : 72) - (showGroup ? 0 : ColumnGap);
+        double tags = (compact ? CompactTagsWidth : 60) - (showGroup ? 0 : ColumnGap);
         return new ColumnDefinitions
         {
             new ColumnDefinition(number, GridUnitType.Pixel),
@@ -58,23 +59,24 @@ internal sealed class TaggingQueueRowView : Grid
                 MinWidth = compact ? CompactSourceMinWidth : SourceMinWidth,
                 MaxWidth = compact ? CompactSourceMaxWidth : SourceMaxWidth
             },
-            new ColumnDefinition(showGroup ? (compact ? CompactGroupWidth : 132) : 0, GridUnitType.Pixel),
+            new ColumnDefinition(showGroup ? (compact ? CompactGroupWidth : 104) : 0, GridUnitType.Pixel),
             new ColumnDefinition(tags, GridUnitType.Pixel),
-            new ColumnDefinition(compact ? CompactStateWidth : 128, GridUnitType.Pixel)
+            new ColumnDefinition(compact ? CompactStateWidth : 112, GridUnitType.Pixel),
+            new ColumnDefinition(compact ? CompactRatingWidth : RatingWidth, GridUnitType.Pixel)
         };
     }
 
     /// <summary>The width of the preview column (the picture is <see cref="PreviewSize"/> wide inside it).</summary>
     internal const double PreviewColumnWidth = 64;
 
-    /// <summary>Returns the minimum width needed to keep all eight columns in the table, including their seven gaps.</summary>
+    /// <summary>Returns the minimum width needed to keep all nine columns in the table, including their eight gaps.</summary>
     internal static double MinimumTableWidth(bool showPreview, bool compact)
     {
         double file = compact ? CompactFileMinWidth : FileMinWidth;
         double source = compact ? CompactSourceMinWidth : SourceMinWidth;
         double fixedColumns = (showPreview ? NumberWidth : NumberWidth - ColumnGap) + (showPreview ? PreviewColumnWidth : 0) + (compact ? CompactKindWidth : 64) + file + source
-            + (compact ? CompactGroupWidth : 132) + (compact ? CompactTagsWidth : 72) + (compact ? CompactStateWidth : 128);
-        return fixedColumns + ColumnGap * 7;
+            + (compact ? CompactGroupWidth : 104) + (compact ? CompactTagsWidth : 60) + (compact ? CompactStateWidth : 112);
+        return fixedColumns + (compact ? CompactRatingWidth : RatingWidth) + ColumnGap * 8;
     }
 
     /// <summary>
@@ -147,9 +149,8 @@ internal sealed class TaggingQueueRowView : Grid
         Children.Add(number);
         StackPanel decisions = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, Children = { _favoriteMark, _ratingMark, _ratingValue } };
         AutomationProperties.SetAccessibilityView(decisions, AccessibilityView.Raw);
-        SetColumn(decisions, 1);
-        Grid file = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4, Children = { _name, decisions } };
-        Add(_preview, 1); Add(_kind, 2); Add(file, 3); Add(_source, 4); Add(_group, 5); Add(_tags, 6);
+        Add(decisions, 8);
+        Add(_preview, 1); Add(_kind, 2); Add(_name, 3); Add(_source, 4); Add(_group, 5); Add(_tags, 6);
         Grid state = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8, VerticalAlignment = VerticalAlignment.Center };
         SetColumn(_state, 1);
         state.Children.Add(_stateIcon);

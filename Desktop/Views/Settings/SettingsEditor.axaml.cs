@@ -1459,6 +1459,12 @@ namespace MeowChan
 
         private void OnEditorSizeChanged(object? sender, SizeChangedEventArgs e) => ApplyEditorWidth(e.NewSize.Width);
 
+        private void OnProfileFolderSizeChanged(object? sender, SizeChangedEventArgs e)
+        {
+            if (sender is Grid grid)
+                ProfileFolderPathText.MaxWidth = Math.Clamp(e.NewSize.Width - grid.ColumnSpacing - ProfileFolderOpenButton.Width, 0, 600);
+        }
+
         private void ApplyEditorWidth(double editorWidth)
         {
             bool categories = SettingsHeaderLayout.ShowsCategories(editorWidth);
@@ -1488,7 +1494,7 @@ namespace MeowChan
             SettingsFormLayout.ColumnSpacing = navigationGap;
             Grid.SetColumn(SettingsContentColumn, categories ? 1 : 0);
             Grid.SetColumnSpan(SettingsContentColumn, categories ? 1 : 2);
-            double sharedWidth = Math.Min(1088, Math.Max(0, editorWidth - 40));
+            double sharedWidth = Math.Min(_config.SettingsContentMaxWidth, Math.Max(0, editorWidth - 40));
             SettingsFormLayout.Width = sharedWidth;
             SettingsHeader.Width = sharedWidth;
             SettingsFooter.Width = sharedWidth;
@@ -1967,6 +1973,7 @@ namespace MeowChan
                 if (!_isClosed)
                 {
                     CancelChangesAfterSave(savedShortcuts);
+                    ApplyEditorWidth(Bounds.Width);
                     if (_selectedCategoryId == "settings.behavior")
                         OpenActions.Start(() => RefreshBrowserLinkRegistrationAsync(), "browser-links.status");
                     SetStatusMessage(ShortcutsEditor.IsDirty ? "settings.unsaved" : "settings.saved");

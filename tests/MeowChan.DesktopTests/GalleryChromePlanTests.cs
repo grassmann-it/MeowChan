@@ -328,9 +328,10 @@ public sealed class GalleryChromePlanTests
 
     [Theory]
     [InlineData(800, false)]
-    [InlineData(1280, false)]
+    [InlineData(1280, true)]
+    [InlineData(1380, true)]
     [InlineData(1920, true)]
-    public void CollectionIsOfferedAtEveryWidthAndDestinationsKeepPriorityOverZoom(double width, bool zoom)
+    public void CollectionIsOfferedAtEveryWidthAndZoomFitsOnTheLeadingEdge(double width, bool zoom)
     {
         GalleryChromePlan plan = Plan(Input(view: WorkView.Advanced, width: width) with
         {
@@ -356,6 +357,7 @@ public sealed class GalleryChromePlanTests
         Assert.Equal(GalleryChromePlan.CompactWidth, GalleryViewer.CompactToolbarWidth);
         Assert.False(Plan(Input(width: GalleryChromePlan.CompactWidth)).ModeIcons);
         Assert.True(Plan(Input(width: GalleryChromePlan.CompactWidth - 1)).ModeIcons);
+        Assert.False(Plan(Input(width: 1012, panelOpen: true)).ModeIcons);
     }
 
     [Fact]

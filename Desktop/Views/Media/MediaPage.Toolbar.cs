@@ -83,7 +83,6 @@ public sealed partial class MediaPage
         _nameFilter.ScopeChip = _searchScope;
         _nameFilter.HorizontalAlignment = HorizontalAlignment.Stretch;
         _nameFilter.MinWidth = 0;
-        _nameFilter.MaxWidth = MediaToolbarLayout.SearchMaxWidth;
         _nameFilter.VerticalAlignment = VerticalAlignment.Center;
         Grid tools = new MediaToolbarGrid(this)
         {
@@ -371,11 +370,11 @@ public sealed partial class MediaPage
             inlineWidth += (labelled ? widths.Labelled : widths.Compact) + (inlineWidth > 0 ? ToolbarGap : 0);
         }
         if (!_mediaTitleQuery.IsVisible || _toolbarQuery is not { } query) return;
-        // What the header does not need goes to the search, up to its preferred width; the count takes the rest.
+        // Once the actions and count fit, let the search use the entire remaining row.
         double used = inlineWidth;
         double spare = Math.Max(0, Room(needsMenu || _titleInline != offered) - used);
         double least = MediaToolbarLayout.SearchMinWidth + NaturalWidth(query);
-        double preferred = Math.Min(least + spare, MediaToolbarLayout.SearchMaxWidth + NaturalWidth(query));
+        double preferred = least + spare;
         if (_preferredToolbarQueryWidth == preferred) return;
         _preferredToolbarQueryWidth = preferred;
         _toolbar?.InvalidateMeasure();

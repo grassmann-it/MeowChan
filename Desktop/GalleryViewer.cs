@@ -477,7 +477,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         view.Margin = new Thickness(WorkspaceMetrics.Space8, 0, 0, 0);
         rightSide.Children.Add(_overflowButton);
         rightSide.Children.Add(_panelSlot);
-        StackPanel zoom = _zoomTools = ToolGroup("GalleryZoomTools", view);
+        StackPanel zoom = _zoomTools = ToolGroup("GalleryZoomTools", leftSide);
         // The tools a work view brings onto the bar (rating, tags, slideshow numbers, mode, help): a group of its own, away from
         // the favourite and the way back; empty (hidden) in Barebones.
         _workViewTools = ToolGroup("GalleryWorkViewTools", view);

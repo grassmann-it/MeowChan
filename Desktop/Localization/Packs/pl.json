@@ -3379,6 +3379,7 @@
     "settings.designTokens.depthOff": "Wyłączone",
     "settings.designTokens.depthSubtle": "Delikatne",
     "settings.designTokens.depthStandard": "Standardowe (domyślne)",
+    "settings.designTokens.settingsWidth": "Maksymalna szerokość strony ustawień (DIP)",
     "settings.personalAppearance.label": "Osobisty wygląd",
     "settings.personalAppearance.hint": "Osobiste ustawienia kształtu, gęstości, czcionek i czytnika pozostają po zmianie motywu. Przywróć wybrany obszar, aby znów decydował aktywny motyw.",
     "settings.personalAppearance.resetShape": "Przywróć kształt",

@@ -30,6 +30,7 @@ namespace MeowChan.Desktop;
     Justification = "Closed cancels and disposes the token sources owned by the window.")]
 internal sealed class MediaConflictsDialog : Window
 {
+    private readonly DialogContentSize _contentSize = new();
     private const int DefaultPageSize = 100;
     private const double StackedWidth = 900;
     private const double ThumbnailSize = 36;
@@ -301,6 +302,7 @@ internal sealed class MediaConflictsDialog : Window
     {
         bool showLoading = _loaded.Count == 0 && (_busy || !_hasLoaded);
         bool showEmpty = _loaded.Count == 0 && !showLoading && !_readFailed;
+        if (!showLoading && !_readFailed) _contentSize.Empty(this, showEmpty);
         if (showLoading) _empty.Show(Texts.T("resume.history.loading"));
         else if (showEmpty) _empty.Show(Texts.T("transfer.conflicts.empty"));
         _empty.IsVisible = showLoading || showEmpty;

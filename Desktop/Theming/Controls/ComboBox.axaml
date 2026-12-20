@@ -341,7 +341,7 @@
         <!--  Disabled State  -->
         <Style Selector="^:disabled">
             <Setter Property="Cursor" Value="Arrow" />
-            <Setter Property="Opacity" Value="0.75" />
+            <Setter Property="Opacity" Value="1" />
             <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ButtonDefaultDisabledBorderBrush}" />
             <Style Selector="^ /template/ ContentPresenter#ContentPresenter">
@@ -398,7 +398,7 @@
             </Style>
             <Style Selector="^:disabled">
                 <Setter Property="Cursor" Value="Arrow" />
-                <Setter Property="Opacity" Value="0.75" />
+                <Setter Property="Opacity" Value="1" />
                 <Style Selector="^ /template/ Border#Background">
                     <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
                     <Setter Property="BorderBrush" Value="{DynamicResource ButtonDefaultDisabledBorderBrush}" />

@@ -236,13 +236,31 @@ public sealed class SettingsCategoryNavigationTests
             }
         });
 
-    private static void InWindow(Action<SettingsEditor, Window> run, string mode = "Barebones") => BooruComponentDispatcher.Run(() =>
+    [Theory]
+    [InlineData(819, 960, 779, false)]
+    [InlineData(820, 960, 780, true)]
+    [InlineData(1920, 959, 960, true)]
+    [InlineData(1920, 1601, 1600, true)]
+    public void WidthLimitKeepsSharedAxesAndNavigation(double width, int limit, double expected, bool categories) =>
+        InWindow((editor, window) =>
+        {
+            window.Width = width;
+            window.PlatformImpl!.Resize(new Size(width, 1040), WindowResizeReason.User);
+            Settle(window);
+            foreach (string name in new[] { "SettingsHeader", "SettingsFormLayout", "SettingsFooter" })
+                Assert.Equal(expected, editor.FindControl<Control>(name)!.Bounds.Width, 0);
+            Assert.Equal(categories, editor.FindControl<Control>("SettingsCategories")!.IsVisible);
+            Assert.Equal(!categories, editor.FindControl<Control>("SettingsSections")!.IsVisible);
+            Assert.Equal((decimal?)Math.Clamp(limit, 960, 1600), editor.SettingsContentMaxWidth);
+        }, limit: limit);
+
+    private static void InWindow(Action<SettingsEditor, Window> run, string mode = "Barebones", int limit = 1088) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
         Texts.Initialize();
         Texts.SetLanguage("en");
-        Config config = new() { DownloadPath = profile.Path, WorkspaceMode = mode };
+        Config config = new() { DownloadPath = profile.Path, WorkspaceMode = mode, SettingsContentMaxWidth = limit };
         using SettingsEditor editor = new(config, _ => throw new InvalidOperationException("Navigation tests must not save."))
         {
             IsAvailable = true

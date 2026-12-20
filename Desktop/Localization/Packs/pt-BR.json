@@ -3346,6 +3346,7 @@
     "settings.designTokens.depthOff": "Desativadas",
     "settings.designTokens.depthSubtle": "Suaves",
     "settings.designTokens.depthStandard": "Padrão",
+    "settings.designTokens.settingsWidth": "Largura máxima da página de configurações (DIP)",
     "settings.personalAppearance.label": "Aparência pessoal",
     "settings.personalAppearance.hint": "Suas escolhas pessoais de forma, densidade, fontes e leitor permanecem ao trocar de tema. Redefina uma área para deixar o tema ativo decidir novamente.",
     "settings.personalAppearance.resetShape": "Redefinir forma",

@@ -245,6 +245,7 @@ internal static class R08dSettingsCatalog
         ("settings.designTokens.depthOff", "Off", "Aus"),
         ("settings.designTokens.depthSubtle", "Subtle", "Dezent"),
         ("settings.designTokens.depthStandard", "Standard (default)", "Standard (Vorgabe)"),
+        ("settings.designTokens.settingsWidth", "Maximum settings page width (DIP)", "Maximale Breite der Einstellungsseite (DIP)"),
         ("settings.personalAppearance.label", "Personal appearance", "Persönliche Darstellung"),
         ("settings.personalAppearance.hint", "Personal choices for shape, density, fonts and the reader stay across theme switches. Reset an area to let the active theme decide again.",
             "Persönliche Vorgaben für Form, Dichte, Schriften und den Reader bleiben beim Themenwechsel erhalten. Setze einen Bereich zurück, damit das aktive Thema wieder entscheidet."),

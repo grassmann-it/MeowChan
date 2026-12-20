@@ -26,6 +26,7 @@ internal sealed class ExportChoiceField : StackPanel
     }
 
     private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border _fixedSlot;
     private bool _updating;
 
     internal ExportChoiceField(string name)
@@ -37,14 +38,15 @@ internal sealed class ExportChoiceField : StackPanel
         Box.SelectionBoxItemTemplate = new FuncDataTemplate<Option>((option, _) =>
             new TrimTipTextBlock { Text = option?.Label });
         Fixed = new TextBlock { Name = name + "Fixed", FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap,
-            Padding = new Thickness(0, WorkspaceMetrics.Space8),
+            VerticalAlignment = VerticalAlignment.Center };
+        _fixedSlot = new Border { Child = Fixed,
             [!MinHeightProperty] = new DynamicResourceExtension("Workspace.Layout.ControlHeight.Active") };
         _label.Classes.Add("workspace-field-label");
         AutomationProperties.SetLabeledBy(Box, _label);
         AutomationProperties.SetLabeledBy(Fixed, _label);
         Children.Add(_label);
         Children.Add(Box);
-        Children.Add(Fixed);
+        Children.Add(_fixedSlot);
         Box.SelectionChanged += (_, _) =>
         {
             if (!_updating && Box.SelectedItem is Option option) Chosen?.Invoke(option.Value);
@@ -76,7 +78,7 @@ internal sealed class ExportChoiceField : StackPanel
             bool choice = shown.Count > 1;
             Box.IsVisible = choice;
             Box.IsEnabled = enabled;
-            Fixed.IsVisible = shown.Count == 1;
+            _fixedSlot.IsVisible = Fixed.IsVisible = shown.Count == 1;
             Fixed.Text = shown.Count == 1 ? shown[0].Label : string.Empty;
             IsVisible = shown.Count > 0;
             AutomationProperties.SetName(Box, label);

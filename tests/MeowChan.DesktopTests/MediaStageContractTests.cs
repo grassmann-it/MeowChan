@@ -107,7 +107,7 @@ public sealed class MediaStageContractTests
             Assert.Equal(color, !bar.IsOverflowed(MediaStageSlot.ColorLabel));
             Assert.Equal(tags, !bar.IsOverflowed(MediaStageSlot.Rate));
             Assert.Equal(enlarge, !bar.IsOverflowed(MediaStageSlot.Enlarge));
-            Assert.Equal(100, bar[MediaStageSlot.Rating]!.Bounds.Width);
+            Assert.Equal(120, bar[MediaStageSlot.Rating]!.Bounds.Width);
             Assert.Contains(bar.More, bar.VisibleControls());
             var tagIcon = Assert.IsType<Grid>(count.Children[0]);
             var compactLabel = Assert.IsType<Avalonia.Controls.Shapes.Ellipse>(tagIcon.Children[1]);
@@ -334,7 +334,7 @@ public sealed class MediaStageContractTests
             if (control is Button)
             {
                 Assert.Equal(MediaStageBar.Control, bounds.Height, 0);
-                Assert.True(bounds.Width > 0, control.Name);
+                Assert.True(bounds.Width >= 24, control.Name);
             }
             Assert.InRange(bounds.Center.Y, bar.BandHeight / 2 - 1, bar.BandHeight / 2 + 1);
             Assert.True(new Rect(bar.Bounds.Size).Inflate(0.5).Contains(bounds), $"{where}: {control.Name} lies outside the bar");

@@ -5892,6 +5892,7 @@
     "settings.designTokens.depthOff": "オフ",
     "settings.designTokens.depthSubtle": "控えめ",
     "settings.designTokens.depthStandard": "標準（既定）",
+    "settings.designTokens.settingsWidth": "設定ページの最大幅 (DIP)",
     "settings.personalAppearance.label": "個人の外観設定",
     "settings.personalAppearance.hint": "形状、密度、フォント、リーダーの個人設定はテーマを切り替えても保持されます。領域をリセットすると、現在のテーマの設定に戻ります。",
     "settings.personalAppearance.resetShape": "形状をリセット",

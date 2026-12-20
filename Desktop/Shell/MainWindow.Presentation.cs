@@ -222,7 +222,8 @@ public partial class MainWindow
         }
         LocalizeWorkspace();
         foreach (ThreadRow row in UrlList) row.UpdateSnapshot(new DesktopThreadEntry(row.WatchId, row.Snapshot, row.HostName, row.BoardName));
-        foreach (BoardRow row in BoardsList) row.UpdateSnapshot(new DesktopBoardEntry(row.WatchId, row.Snapshot, row.HostName, row.NiceName));
+        foreach (BoardRow row in BoardsList) row.UpdateSnapshot(new DesktopBoardEntry(row.WatchId, row.Snapshot, row.HostName, row.NiceName)
+            { WatchedThreads = row.WatchedThreads, IntervalSeconds = row.IntervalSeconds });
         RefreshWorkspace();
     }
 
@@ -369,6 +370,8 @@ public partial class MainWindow
                     nameof(ThreadRow.SourceBoard) => "column.sourceBoard",
                     nameof(ThreadRow.HostName) => "column.source",
                     nameof(ThreadRow.BoardName) or nameof(BoardRow.NiceName) => "column.board",
+                    nameof(BoardRow.WatchedThreads) => "downloads.threads",
+                    nameof(BoardRow.IntervalSeconds) => "detail.infoCheckInterval",
                     nameof(ThreadRow.ThreadNumber) => "column.threadId",
                     nameof(ThreadRow.Title) => "column.threadTitle",
                     nameof(ThreadRow.Status) => "column.status",

@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
 
 namespace MeowChan.Desktop.Controls;
@@ -77,8 +78,35 @@ internal static class DialogWindow
         }
         window.CanMaximize = maximize ?? OffersMaximize(size, modal, heightToContent);
         window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        if (modal) window.ShowInTaskbar = false;
+        if (modal)
+        {
+            window.ShowInTaskbar = false;
+            window.Opened += ShowOwnerScrim;
+        }
         DialogFit.OnOpen(window);
+    }
+
+    private static void ShowOwnerScrim(object? sender, EventArgs e)
+    {
+        if (sender is not Window { Owner: Window { Content: Control content } } dialog
+            || OverlayLayer.GetOverlayLayer(content) is not { } layer) return;
+        Border scrim = new() { Name = "DialogOwnerScrim", IsHitTestVisible = false };
+        void Fit(object? source, SizeChangedEventArgs args)
+        {
+            scrim.Width = args.NewSize.Width;
+            scrim.Height = args.NewSize.Height;
+        }
+        scrim.Width = layer.Bounds.Width;
+        scrim.Height = layer.Bounds.Height;
+        layer.Children.Add(scrim);
+        IDisposable background = scrim.Bind(Border.BackgroundProperty, content.GetResourceObservable("Workspace.Scrim"));
+        layer.SizeChanged += Fit;
+        dialog.Closed += (_, _) =>
+        {
+            layer.SizeChanged -= Fit;
+            layer.Children.Remove(scrim);
+            background.Dispose();
+        };
     }
 
     /// <summary>Puts <paramref name="content"/> below the app caption of the right variant and makes it the window's content.</summary>
@@ -99,4 +127,44 @@ internal static class DialogWindow
         ArgumentNullException.ThrowIfNull(window);
         return WindowChrome.WrapContent(window, KindFor(modal), captionName);
     }
+}
+
+/// <summary>Apply a compact size once per content transition, preserving the previous list size across reloads.</summary>
+internal sealed class DialogContentSize
+{
+    private Size? _listSize;
+    private Size _compactSize;
+    private double _listMinimum;
+
+    internal void Update(Window window, bool compact, Size target)
+    {
+        if (window.WindowState != WindowState.Normal || (!compact && !_listSize.HasValue)) return;
+        Size current = window.ClientSize;
+        if (current.Width <= 0 || current.Height <= 0) return;
+        bool resized = _listSize.HasValue && current != _compactSize;
+        if (compact)
+        {
+            if (resized) return;
+            if (!_listSize.HasValue)
+            {
+                _listSize = current;
+                _listMinimum = window.MinHeight;
+                window.MinHeight = Math.Min(window.MinHeight, WorkspaceMetrics.DialogMinimumSize(DialogSize.M).Height);
+            }
+            Size limit = _listSize.Value;
+            target = new Size(Math.Min(target.Width, limit.Width), Math.Min(target.Height, limit.Height));
+            _compactSize = target;
+            if (target == current) return;
+        }
+        else
+        {
+            target = resized ? current : _listSize!.Value;
+            _listSize = null;
+            window.MinHeight = _listMinimum;
+        }
+        DialogFit.Apply(window, target);
+    }
+
+    internal void Empty(Window window, bool empty) => Update(window, empty,
+        new Size(WorkspaceMetrics.DialogPreferredSize(DialogSize.M).Width, WorkspaceMetrics.DialogMinimumSize(DialogSize.L).Height));
 }

@@ -341,6 +341,8 @@ public partial class MainWindow
         AutomationProperties.SetHelpText(BoardsTab, pending);
         bool threadsEmpty = _startupPreviewShown ? HistoricThreads.Count == 0 : VisibleThreads.Count == 0;
         bool boardsEmpty = VisibleBoards.Count == 0;
+        BoardsDataGrid.HeadersVisibility = boardsEmpty && !_startupPreviewShown
+            ? DataGridHeadersVisibility.None : DataGridHeadersVisibility.Column;
         StartupCapabilities capabilities = CurrentStartupCapabilities;
         bool starting = !current && !watchers && !_startupPreviewShown
             && (_session.State == DesktopSessionState.Starting || capabilities.RecoveryFailed);

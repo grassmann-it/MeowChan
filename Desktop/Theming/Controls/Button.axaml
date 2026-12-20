@@ -115,7 +115,7 @@
             <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
         </Style>
         <Style Selector="^.danger:disabled, ^.danger:disabled:pointerover, ^.danger:disabled:pressed">
-            <Setter Property="Opacity" Value="0.75" />
+            <Setter Property="Opacity" Value="1" />
         </Style>
         <Style Selector="^.danger:disabled /template/ ContentPresenter#PART_ContentPresenter, ^.danger:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter, ^.danger:disabled:pressed /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />

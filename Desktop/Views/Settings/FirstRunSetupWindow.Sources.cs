@@ -102,7 +102,7 @@ internal partial class FirstRunSetupWindow
         foreach ((BundledSourceInfo source, CheckBox toggle) in _sourceToggles)
         {
             string label = source.RequiresAccount ? Texts.T("booru.accounts.required", source.DisplayName) : source.DisplayName;
-            var text = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+            var text = new TextBlock { Text = label, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
             string note = source.IsExperimental ? " · " + Texts.T("sources.maturity.experimental") : string.Empty;
             if (source.IsExperimental)
             {
@@ -111,6 +111,7 @@ internal partial class FirstRunSetupWindow
                 text.Inlines = new InlineCollection { new Run(label), maturity };
             }
             toggle.Content = text;
+            ToolTip.SetTip(toggle, label + note);
             AutomationProperties.SetName(toggle, label + note);
             AutomationProperties.SetHelpText(toggle, Texts.T("setup.sources.toggleHint", source.DisplayName));
         }

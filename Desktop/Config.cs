@@ -3742,6 +3742,7 @@ namespace MeowChan
                 ElevationAndFocusGlow = ElevationAndFocusGlow,
                 DisableEffectsOnBatteryOrRdp = DisableEffectsOnBatteryOrRdp,
                 UiTextPercent = UiTextPercent,
+                SettingsContentMaxWidth = SettingsContentMaxWidth,
                 MotionDurationPercent = MotionDurationPercent,
                 MotionEasing = MotionEasing,
                 MotionCategories = MotionCategories,
@@ -4346,6 +4347,7 @@ namespace MeowChan
             ElevationAndFocusGlow = source.ElevationAndFocusGlow;
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
             UiTextPercent = source.UiTextPercent;
+            SettingsContentMaxWidth = source.SettingsContentMaxWidth;
             MotionDurationPercent = source.MotionDurationPercent;
             MotionEasing = source.MotionEasing;
             MotionCategories = source.MotionCategories;
@@ -4909,6 +4911,7 @@ namespace MeowChan
             ElevationAndFocusGlow = source.ElevationAndFocusGlow;
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
             UiTextPercent = source.UiTextPercent;
+            SettingsContentMaxWidth = source.SettingsContentMaxWidth;
             MotionDurationPercent = source.MotionDurationPercent;
             MotionEasing = source.MotionEasing;
             MotionCategories = source.MotionCategories;

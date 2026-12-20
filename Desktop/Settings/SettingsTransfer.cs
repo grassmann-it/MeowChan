@@ -899,6 +899,7 @@ public static class SettingsTransfer
             ElevationAndFocusGlow = source.ElevationAndFocusGlow,
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp,
             UiTextPercent = source.UiTextPercent,
+            SettingsContentMaxWidth = source.SettingsContentMaxWidth,
             MotionDurationPercent = source.MotionDurationPercent,
             MotionEasing = source.MotionEasing,
             MotionCategories = source.MotionCategories,
@@ -1178,6 +1179,8 @@ public static class SettingsTransfer
         nameof(Config.ViewerBackdropIntensityPercent) => rawValue is >= Config.ViewerBackdropIntensityPercentMinimum and <= Config.ViewerBackdropIntensityPercentMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.PageHeaderTitleMinWidth) => rawValue is >= Config.PageHeaderTitleMinWidthMinimum and <= Config.PageHeaderTitleMinWidthMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.SettingsContentMaxWidth) => rawValue is >= Config.SettingsContentMaxWidthMinimum and <= Config.SettingsContentMaxWidthMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.MediaPanelAutoWidthPercent) => rawValue is >= Config.MediaPanelAutoWidthPercentMinimum and <= Config.MediaPanelAutoWidthPercentMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,

@@ -527,7 +527,7 @@ internal sealed partial class GalleryViewer
 
     private void UpdateToolbarDensity()
     {
-        bool compact = GalleryChromePlan.UseIcons(_overflowDockWidth ?? DockWidth, ToolbarCustomization.Current);
+        bool compact = GalleryChromePlan.UseIcons(_overflowDockWidth ?? DockWidth, ToolbarCustomization.Current, _contextOpen);
         if (compact == _compactToolbar) return;
         _compactToolbar = compact;
         _toolbar.Classes.Set("compact", compact);

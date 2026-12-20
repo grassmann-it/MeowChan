@@ -41,6 +41,23 @@ public sealed class MediaConflictsSichtung5Tests : IDisposable
     }
 
     [Fact]
+    public void EmptyComparisonShrinksAfterLoading() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaConflictsDialog dialog = new(
+            (_, _, _) => Task.FromResult(new MediaConflictPage(0, [])),
+            (_, _, _) => throw new InvalidOperationException());
+        dialog.Show();
+        try
+        {
+            WaitUntil(dialog, () => Find<WorkspaceEmptyState>(dialog, "MediaConflictsEmpty").IsVisible
+                && dialog.ClientSize == new Size(640, 400), "compact empty conflict list");
+            Assert.False(Find<Grid>(dialog, "MediaConflictActions").IsVisible);
+        }
+        finally { dialog.Close(); }
+    });
+
+    [Fact]
     public void DecisionRowStandsOnceBelowComparisonAndJumpsToNextOpenConflictPreservingFocusAndKeyboardNavigation() =>
         BooruComponentDispatcher.Run(() =>
         {

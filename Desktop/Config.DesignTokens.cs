@@ -17,6 +17,14 @@ public partial class Config
         OverlayDepthMinimum = (int)ElevationProfile.Flat, OverlayDepthMaximum = (int)ElevationProfile.Standard;
 
     private int _uiTextPercent = UiTextPercentDefault;
+    internal const int SettingsContentMaxWidthDefault = 1088, SettingsContentMaxWidthMinimum = 960, SettingsContentMaxWidthMaximum = 1600;
+    private int _settingsContentMaxWidth = SettingsContentMaxWidthDefault;
+    public int SettingsContentMaxWidth
+    {
+        get => _settingsContentMaxWidth;
+        set => _settingsContentMaxWidth = Math.Clamp(value, SettingsContentMaxWidthMinimum, SettingsContentMaxWidthMaximum);
+    }
+
     private int _motionDurationPercent = MotionDurationPercentDefault;
     private int _overlayDepth = OverlayDepthDefault;
     private string _motionEasing = MotionEasingTheme;

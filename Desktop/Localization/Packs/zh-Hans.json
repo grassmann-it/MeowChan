@@ -5912,6 +5912,7 @@
     "settings.designTokens.depthOff": "关闭",
     "settings.designTokens.depthSubtle": "轻微",
     "settings.designTokens.depthStandard": "标准（默认）",
+    "settings.designTokens.settingsWidth": "设置页面最大宽度 (DIP)",
     "settings.personalAppearance.label": "个人外观",
     "settings.personalAppearance.hint": "形状、密度、字体和阅读器的个人设置会在切换主题后保留。重置某一区域即可重新交由当前主题决定。",
     "settings.personalAppearance.resetShape": "重置形状",

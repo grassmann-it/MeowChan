@@ -500,6 +500,8 @@ public sealed class TaggingResponsiveSelectionBarTests
         Settle(window);
 
         string expected = Texts.T("tagging.page.group.all");
+        Assert.Equal(WorkspaceMetrics.InputHeight, page.PanelToggle.Bounds.Width);
+        Assert.Equal(WorkspaceMetrics.InputHeight, page.PanelToggle.Bounds.Height);
         TrimTipTextBlock label = Assert.Single(page.GroupBox.GetVisualDescendants().OfType<TrimTipTextBlock>(),
             text => text.IsEffectivelyVisible && text.Text == expected);
         Assert.False(label.IsTrimmed);
@@ -608,6 +610,7 @@ public sealed class TaggingResponsiveSelectionBarTests
             TaggingHeaderPlan plan = Assert.IsType<TaggingHeaderPlan>(page.Header.Plan);
             Assert.Equal(7, plan.QueueInline | plan.QueueMenu);
             Assert.Equal(0, plan.QueueInline & plan.QueueMenu);
+            Assert.Equal(plan.QueueInline & 4, plan.QueueLabels & 4);
             Button[] buttons = [page.GroupManageButton, page.ClearDoneButton, page.ClearButton];
             string[] ids = ["tagging.toolbar.groups", "tagging.clear-done", "tagging.clear"];
             string[] entries = page.HeaderMenuModel()?.Entries.Select(entry => entry.Id).ToArray() ?? [];

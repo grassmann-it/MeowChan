@@ -119,6 +119,8 @@ public partial class AboutWindow : Window
         };
     }
 
+    private Size? _overviewSize;
+
     protected override void OnOpened(EventArgs e)
     {
         // Avalonia has measured the initial tab. Keep its opening height through tab changes and allow manual resizing.
@@ -126,6 +128,8 @@ public partial class AboutWindow : Window
         SizeToContent = SizeToContent.Manual;
         MaxHeight = double.PositiveInfinity;
         base.OnOpened(e);
+        if (AboutTabs.SelectedItem != WhatsNewTab && AboutTabs.SelectedItem != LicensesTab)
+            _overviewSize = ClientSize;
     }
 
     internal void ApplyWindowMaterial(WindowMaterialPreferences settings)
@@ -250,6 +254,13 @@ public partial class AboutWindow : Window
     private void OnAboutTabChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (!ReferenceEquals(e.Source, AboutTabs)) return;
+        if (AboutTabs.SelectedItem == WhatsNewTab || AboutTabs.SelectedItem == LicensesTab)
+        {
+            // Expand once for long documents. Preserve a manual resize and keep subsequent switches stable.
+            if (_overviewSize == ClientSize && WindowState == WindowState.Normal)
+                DialogFit.Apply(this, WorkspaceMetrics.DialogPreferredSize(DialogSize.XL));
+            _overviewSize = null;
+        }
         if (AboutTabs.SelectedItem == WhatsNewTab) ResetReleaseNotePosition();
         LoadReleaseNotesIfSelected();
         OpenActions.Start(LoadLicensesIfSelectedAsync, "about.licenses");
@@ -261,7 +272,10 @@ public partial class AboutWindow : Window
         {
             // Opening release notes directly keeps the full reading area even when local notes are missing.
             SizeToContent = SizeToContent.Manual;
-            Height = WorkspaceMetrics.DialogPreferredSize(DialogSize.L).Height;
+            MaxHeight = double.PositiveInfinity;
+            Size reading = WorkspaceMetrics.DialogPreferredSize(DialogSize.XL);
+            Width = reading.Width;
+            Height = reading.Height;
         }
         AboutTabs.SelectedItem = WhatsNewTab;
         ResetReleaseNotePosition();

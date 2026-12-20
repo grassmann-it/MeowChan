@@ -183,7 +183,7 @@ public sealed partial class TaggingPage
             _group.FontSize, _group.Foreground).Width;
         Thickness padding = _group.Padding;
         double chrome = padding.Left + padding.Right + WorkspaceMetrics.ChevronNormal + WorkspaceMetrics.Space12
-            + WorkspaceMetrics.IconTextGap;
+            + WorkspaceMetrics.IconNormal + 2 * WorkspaceMetrics.IconTextGap;
         return Math.Clamp(Math.Ceiling(textWidth + chrome), TaggingHeaderSettings.GroupMinWidth, TaggingHeaderSettings.GroupMaxWidth);
     }
 
@@ -192,7 +192,9 @@ public sealed partial class TaggingPage
         string? id = WorkViewElement.GetId(button);
         var layouts = ToolbarCustomization.Current;
         bool forcedMenu = inOpenMenu || id != null && ToolbarCustomization.IsForcedMenu(layouts, id);
-        return new(offered ? HeaderButtonWidths(button) : default, layouts.For(layoutKey).LabelFor(id), forcedMenu,
+        ToolbarItemLabel label = layouts.For(layoutKey).LabelFor(id);
+        if (id == "tagging.toolbar.clear" && label == ToolbarItemLabel.Default) label = ToolbarItemLabel.Text;
+        return new(offered ? HeaderButtonWidths(button) : default, label, forcedMenu,
             id != null && layouts.ChoiceOf(id)?.Pinned == true, ActionToolBar.GetOverflowPriority(button),
             layoutKey == WorkViewPolicy.TaggingToolbarLabels.Key
                 && WorkViewPolicy.TaggingToolbarLabels.RankOf(id).Class == ToolbarLabelClass.Core);
@@ -246,7 +248,7 @@ public sealed partial class TaggingPage
             : Texts.T("tagging.page.title") + " · " + ActionToolBar.OverflowAccessibleName(QueueOverflowCount);
         AutomationProperties.SetAutomationId(_selMore, _selectionMenuAllowed ? "tagging.selection.more" : "tagging.actions.more");
         if (!_selectionMenuAllowed && QueueOverflowCount == 1
-            && QueueActions.FirstOrDefault(IsQueueOverflowed) is { } single
+            && QueueActions.FirstOrDefault(IsQueueOverflowed) is { } single && !ReferenceEquals(single, _clear)
             && WorkViewElement.GetId(single) is { } id && !ToolbarCustomization.IsForcedMenu(ToolbarCustomization.Current, id)
             && (IconButtons.KeyOf(single) ?? MenuIcons.KeyOf((single.Content as IconLabel)?.Icon)) is { } icon
             && AutomationProperties.GetName(single) is { } label)

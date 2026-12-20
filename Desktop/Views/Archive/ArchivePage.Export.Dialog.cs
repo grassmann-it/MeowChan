@@ -102,7 +102,7 @@ public partial class ArchivePage
         TextBlock contentLabel = ExportName(new TextBlock(), "ArchiveExportContentLabel");
         Button hint = ExportName(new Button(), "ArchiveExportHint");
         content.Children.Add(ExportSection(contentLabel, new StackPanel { Spacing = WorkspaceMetrics.Space4,
-            Children = { BuildExportChoices(), compactScope, fixedScope, scopeDetails } }, hint));
+            Children = { BuildExportChoices(compactScope), fixedScope, scopeDetails } }, hint));
 
         TextBlock targetLabel = ExportName(new TextBlock(), "ArchiveExportTargetLabel");
         TextBox destination = ExportName(new TextBox { MaxLength = 32768 }, "ArchiveExportDestination");
@@ -179,7 +179,7 @@ public partial class ArchivePage
             Child = new ScrollViewer { Content = error, MaxHeight = 120, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled } }, "ArchiveExportErrorBanner");
         // MD4 overlay header: the title, then the cross alone at the right edge (end slot) like a dialog's. The cross is the footer Close's twin: it
         // runs the same OnExportClose, so while an export runs it cancels it, exactly as the footer button and Escape do.
-        Button headerClose = ExportName(new Button(), "ArchiveExportHeaderClose"); headerClose.Click += OnExportClose;
+        Button headerClose = ExportName(new Button { Classes = { "bar-flat" } }, "ArchiveExportHeaderClose"); headerClose.Click += OnExportClose;
         Control header = OverlayFrame.Header(title, headerClose, Texts.T("action.close"));
         Button close = ExportName(new Button(), "ArchiveExportClose"); close.Click += OnExportClose;
         Button open = ExportName(new Button(), "ArchiveExportOpen"); MeowChan.Desktop.Controls.IconButtons.WithText(open, "folder"); open.Click += OnExportOpen;
@@ -190,7 +190,7 @@ public partial class ArchivePage
         Border footer = DialogFooter.Build(start, [close], footerStatus, statusAbove: true, leading: [open]);
         // The title and actions stay in place while sections scroll in the dialog body.
         Grid body = MeowChan.Desktop.Controls.DialogFrame.Build(header, DialogFrame.Body(content), footer, errorBanner);
-        // E5: the in-window modal card (overlay fill, outline, radius 8, overlay shadow, no inset of its own) on the page's Workspace.Scrim.
+        // E5: the in-window modal card (overlay fill, outline, radius 0, overlay shadow, no inset of its own) on the page's Workspace.Scrim.
         _exportCard = new Border { Child = body, MaxWidth = 680, Padding = default, ClipToBounds = true, Margin = new Thickness(WorkspaceMetrics.SectionInset),
             HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center };
         NameScope.SetNameScope(_exportCard, _exportNames);

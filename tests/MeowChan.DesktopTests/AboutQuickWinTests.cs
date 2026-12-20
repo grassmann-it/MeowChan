@@ -89,7 +89,8 @@ public sealed class AboutQuickWinTests : IDisposable
                 tabs.SelectedIndex = index;
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
-                Assert.Equal(openingHeight, window.ClientSize.Height);
+                if (index == 1) Assert.Equal(openingHeight, window.ClientSize.Height);
+                else Assert.Equal(WorkspaceMetrics.DialogPreferredSize(DialogSize.XL), window.ClientSize);
             }
             Assert.True(Avalonia.Application.Current!.TryGetResource("Workspace.Font.Mono", window.ActualThemeVariant, out object? monoResource));
             Assert.Equal(Assert.IsType<FontFamily>(monoResource), licenseText.FontFamily);

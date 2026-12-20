@@ -376,7 +376,7 @@ internal static class WorkspaceChips
     /// <summary>
     /// M2: the one chip of an applied or drafted filter value, on the media page and in the archive. A chip is <c>chip chip-filter</c>,
     /// an exclusion additionally <c>chip-exclude</c> (its label says "Without …"); the chip's own close mark removes it.
-    /// <para>A <paramref name="negatable"/> chip (tag, type, source, board) also carries a 20×20 switch in front of the label, and a click
+    /// <para>A <paramref name="negatable"/> chip (tag, type, source, board) also carries a 24×24 switch in front of the label, and a click
     /// on its body does the same (E4): both call <paramref name="toggle"/>. Enter or Space on the chip switches as well, Delete or
     /// Backspace removes. <paramref name="valueName"/> is what the switch names ("Switch to exclude: surface").</para>
     /// <para>Every other chip only removes: Enter, Space, Delete or Backspace remove it, as before.</para>
@@ -423,7 +423,7 @@ internal static class WorkspaceChips
         glyph.AttachedToVisualTree += (_, _) => glyph.Data ??= Geometry.Parse(geometry);
         Button button = new()
         {
-            Name = TermToggleName, Content = glyph, Width = 20, Height = 20, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0),
+            Name = TermToggleName, Content = glyph, Width = 24, Height = 24, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0),
             Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             VerticalAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center

@@ -167,7 +167,8 @@ internal sealed class MediaStageBar : Panel
     internal Action<int>? Step { get; set; }
     internal bool NavigationOnly { get; init; }
     private bool _compactNavigation;
-    private double NavigationButtonWidth => _compactNavigation ? 22 : Control;
+    private bool _compactActions;
+    private double NavigationButtonWidth => _compactNavigation || _compactActions ? WorkspaceMetrics.Space24 : Control;
     private double MinimumPositionWidth => _compactNavigation && _details == null && !KeepFullPosition
         ? 42 : DockStageMetrics.PositionWidth;
     internal bool CompactNavigation
@@ -693,11 +694,20 @@ internal sealed class MediaStageBar : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         if (_details != null) CompactNavigation = availableSize.Width < (CompactDock ? 480 : 400);
+        // Keep the five full star targets and the position. Reclaim padding from square actions first.
+        _compactActions = IsOffered(MediaStageSlot.Rating) && availableSize.Width < 400;
+        Previous.Width = Next.Width = NavigationButtonWidth;
+        foreach (var (slot, control) in _slots)
+        {
+            if (slot is MediaStageSlot.Favorite or MediaStageSlot.More or MediaStageSlot.Enlarge && control is Button button)
+                button.Width = _compactActions ? WorkspaceMetrics.Space24 : Control;
+        }
         if (_compactLabelDot != null && _tagCount != null && RateAndTag is { } tags)
         {
             bool compactTags = availableSize.Width < 360;
             _tagCount.IsVisible = !CompactDock && !compactTags;
-            tags.Width = CompactDock || compactTags ? Control : availableSize.Width < 400 ? 40 : TagActionWidth;
+            tags.Width = CompactDock || compactTags ? (_compactActions ? DockStageMetrics.CompactControl : Control)
+                : availableSize.Width < 400 ? 40 : TagActionWidth;
             if (_colorButton != null) _colorButton.Width = DockStageMetrics.CompactControl;
         }
         foreach (Control child in Children) child.Measure(new Size(double.PositiveInfinity, Control));
@@ -719,6 +729,7 @@ internal sealed class MediaStageBar : Panel
     private double SlotWidth(MediaStageSlot slot, double starWidth) => slot switch
     {
         MediaStageSlot.Rating => _stars.Length * starWidth,
+        MediaStageSlot.Favorite or MediaStageSlot.More or MediaStageSlot.Enlarge when _compactActions => WorkspaceMetrics.Space24,
         MediaStageSlot.ColorLabel => (_colorButton?.Width ?? DockStageMetrics.CompactControl) + WorkspaceMetrics.Space4,
         MediaStageSlot.Rate when _tagCount != null => RateAndTag?.Width ?? TagActionWidth,
         MediaStageSlot.View or MediaStageSlot.Save => Math.Max(DockStageMetrics.StagePrimaryActionMinimumWidth,
@@ -732,7 +743,7 @@ internal sealed class MediaStageBar : Panel
         double width = Math.Max(0, finalSize.Width - 2 * Inset);
         double top = (finalSize.Height - Control) / 2;
         double positionWidth = PositionWidth();
-        double starWidth = finalSize.Width < DockStageMetrics.CompactStageWidth ? WorkspaceMetrics.IconNormal : DockStageMetrics.StarHitWidth;
+        const double starWidth = DockStageMetrics.StarHitWidth;
         if (_details != null)
         {
             if (IsOffered(MediaStageSlot.Occurrences)) _overflow.Add(MediaStageSlot.Occurrences);

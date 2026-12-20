@@ -163,7 +163,7 @@ public sealed class MediaFilterChipTests : IDisposable
         Assert.Equal(Texts.T("media.filter.chip.help"), AutomationProperties.GetHelpText(chip));
         Button toggle = WorkspaceChips.TermChipToggle(chip)!;
         Assert.Equal(WorkspaceChips.TermToggleName, toggle.Name);
-        Assert.Equal((20d, 20d), (toggle.Width, toggle.Height));
+        Assert.Equal((24d, 24d), (toggle.Width, toggle.Height));
         Assert.Equal(Texts.T("tags.filter.toExclude", "Videos"), AutomationProperties.GetName(toggle));
 
         toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -256,9 +256,9 @@ public sealed class MediaFilterChipTests : IDisposable
     public static TheoryData<string> Languages() => new() { "en", "de", "es", "fr", "ru", "zh-Hans", "ja", "ko", "pt-BR", "cs", "it", "pl" };
 
     // A rough width of a chip at the body size (13 px Inter: about 7 dip per Latin or Cyrillic letter, 13 per CJK/Hangul sign) plus
-    // its frame: 2×8 padding, the 16 dip close mark with 6 dip spacing and, for a negatable chip, the 20 dip switch with 4 dip spacing.
+    // its frame: 2×8 padding, the 24 dip close target with 6 dip spacing and, for a negatable chip, the 24 dip switch with 4 dip spacing.
     internal static double EstimatedChipWidth(string label, bool negatable) =>
-        label.Sum(letter => letter >= '⺀' ? 13d : 7d) + 16 + 16 + 6 + (negatable ? 24 : 0);
+        label.Sum(letter => letter >= '⺀' ? 13d : 7d) + 16 + 24 + 6 + (negatable ? 28 : 0);
 
     [Theory]
     [MemberData(nameof(Languages))]

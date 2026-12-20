@@ -1089,8 +1089,8 @@
         <!-- Semi's public theme resources retain MeowChan's density and interaction behavior. -->
         <Thickness x:Key="DataGridCellTextBlockDefaultMargin">12,0</Thickness>
         <x:Double x:Key="DataGridCellMinHeight">0</x:Double>
-        <!-- D6: one radius (8, Workspace.Shape.Radius.Overlay) for every overlay Semi draws: menu, flyout, tooltip, toast, drop-down and
-             suggestion popups. Menu items keep Semi's own item radius. -->
+        <!-- D6: one radius (0, Workspace.Shape.Radius.Overlay) for every overlay Semi draws: menu, flyout, tooltip, toast, drop-down and
+             suggestion popups. Only pills are rounded. -->
         <CornerRadius x:Key="MenuFlyoutCornerRadius">0</CornerRadius>
         <!-- Menu layout (CM1): a popup menu is as wide as its widest row between 224 and 480 dip (28 and 60 steps of 8); MenuLayout (code) reads
              both keys and the label column gives way to the maximum with an ellipsis and a tooltip. The right edge of the shared
@@ -1167,9 +1167,9 @@
                < Raised 3 (interactive: buttons, column heads) < Overlay 4 (menu, flyout, toast: Overlay +
                ControlBorder + Shadow.Overlay). Shadow.Overlay is the only shadow: never in lists, tiles or cards.
                Scrim dims the content behind blocking in-window overlays (every blocking dim layer uses Workspace.Scrim, no literal).
-             Cards, three classes (DS-P4 / P6): workspace-section (Panel, borderless, radius 4, inset 16: the section container of a page),
-               workspace-card (Card + CardEdge, radius 6, inset Card: a content card in a list or on a section) and workspace-overlay
-               (Overlay + ControlBorder, radius 8: an in-window overlay), plus workspace-section-flush (a section with inset 0 for
+             Cards, three classes (DS-P4 / P6): workspace-section (Panel, borderless, radius 0, inset 16: the section container of a page),
+               workspace-card (Card + CardEdge, radius 0, inset Card: a content card in a list or on a section) and workspace-overlay
+               (Overlay + ControlBorder, radius 0: an in-window overlay), plus workspace-section-flush (a section with inset 0 for
                content that runs to the edge: tables, media grids, reader content, a frame that brings its own insets).
                Border.panel and Border.raised are retired.
              Radius (single Workspace.Shape.Radius.* family): Outer/Band 0 (window, title bar, caption, tab/nav bars, transport),
@@ -1269,7 +1269,7 @@
         <CornerRadius x:Key="Workspace.Shape.Radius.PillEnd">0,9999,9999,0</CornerRadius>
         <x:Double x:Key="Workspace.Size.Control">32</x:Double>
         <x:Double x:Key="Workspace.Size.IconFlyout">44</x:Double>
-        <x:Double x:Key="Workspace.Size.HeaderIcon">30</x:Double>
+        <x:Double x:Key="Workspace.Size.HeaderIcon">32</x:Double>
         <x:Double x:Key="Workspace.Size.ChromeUtility">32</x:Double>
         <x:Double x:Key="Workspace.Size.Rating">32</x:Double>
         <x:Double x:Key="Workspace.Size.SplitMenu">32</x:Double>
@@ -1643,7 +1643,7 @@
         <Setter Property="Padding" Value="6" /><Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <!-- The network/disk graph in the header is a button: compact, no outline until it has focus or the pointer. -->
-    <Style Selector="Button.header-graph"><Setter Property="Padding" Value="6,2" /><Setter Property="MinHeight" Value="0" /><Setter Property="BorderBrush" Value="Transparent" /></Style>
+    <Style Selector="Button.header-graph"><Setter Property="Padding" Value="6,2" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.HeaderIcon}" /><Setter Property="BorderBrush" Value="Transparent" /></Style>
     <Style Selector="Button.header-graph.has-problems">
         <Setter Property="Background" Value="{DynamicResource Workspace.WarningSurface}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Warning}" />
@@ -1746,6 +1746,10 @@
     <Style Selector="Button.nav:disabled TextBlock, Button.nav:disabled:pointerover TextBlock, Button.nav.selected:disabled TextBlock"><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /></Style>
     <Style Selector="Button.nav:disabled Path, Button.nav:disabled:pointerover Path, Button.nav.selected:disabled Path"><Setter Property="Stroke" Value="{DynamicResource Workspace.Muted}" /></Style>
     <Style Selector="TextBox, NumericUpDown"><Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Active}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" /></Style>
+    <Style Selector=":is(NumericUpDown):disabled, :is(NumericUpDown):disabled /template/ TextBox#PART_TextBox">
+        <Setter Property="Opacity" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
     <!-- Semi's translucent dark-blue selection has little contrast on dark fields.
          Keep its native presenter and retained-selection behavior with an opaque pair. -->
     <Style Selector="TextBox">
@@ -1763,7 +1767,7 @@
     <Style Selector="WrapPanel[Orientation=Horizontal] > CheckBox, StackPanel[Orientation=Horizontal] > CheckBox">
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="ComboBox.footer-mode"><Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" /></Style>
+    <Style Selector="ComboBox.footer-mode"><Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.Band.Footer}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" /></Style>
     <Style Selector="controls|PageHeader">
         <Setter Property="Spacing" Value="{DynamicResource Workspace.Layout.Space.PageInset}" />
     </Style>
@@ -2360,6 +2364,25 @@
     <Style Selector="Border.dock-stage-transport TextBlock#GalleryVideoTime">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" />
         <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Caption.LineHeight}" />
+    </Style>
+    <Style Selector="Button.gallery-back, Button.gallery-back /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton#GalleryGifPlayPause, ToggleButton#GalleryGifPlayPause /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton#GalleryGifPlayPause:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrim}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.MediaOverlayBorder}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Button.gallery-back TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Button.gallery-back:disabled, ToggleButton#GalleryGifPlayPause:disabled">
+        <Setter Property="Opacity" Value="0.75" />
+    </Style>
+    <Style Selector="Button.gallery-back:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton#GalleryGifPlayPause:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton#GalleryGifPlayPause:checked:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimHover}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
     </Style>
     <Style Selector="ToggleButton.dock-stage-info">
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
@@ -3239,7 +3262,8 @@
     </Style>
     <!-- The close mark is a template button: without this it inherits the 30-px minimum and frame of every Button. -->
     <Style Selector="ursa|ClosableTag.chip /template/ Button#PART_CloseButton">
-        <Setter Property="MinHeight" Value="0" /><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="6,0,0,0" />
+        <Setter Property="MinHeight" Value="24" /><Setter Property="MinWidth" Value="24" />
+        <Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="6,0,0,0" />
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
@@ -4722,9 +4746,9 @@
     <Style Selector="TextBlock.stats-value"><Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Subtitle}" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="FontFeatures" Value="tnum" /></Style>
 
     <!-- D3 surfaces (design language 5, 6.2 / P6). workspace-card: content card on Panel or Background (Booru hit, watcher, reader post
-         through the same tokens): Card + CardEdge 1 px, radius 6 (Workspace.Shape.Radius.Card), no shadow, never a card inside a card. workspace-card-active: the
+         through the same tokens): Card + CardEdge 1 px, radius 0 (Workspace.Shape.Radius.Card), no shadow, never a card inside a card. workspace-card-active: the
          selected card, AccentSurface with the accent edge 3,1,1,1 (never the tint alone). workspace-overlay: the in-window overlay
-         level (filter surface): Overlay + ControlBorder + radius 8. No shadow on it (D6 measurement: an in-window overlay
+         level (filter surface): Overlay + ControlBorder + radius 0. No shadow on it (D6 measurement: an in-window overlay
          repaints its shadow whenever the grid behind scrolls; the smoke "motion shadow cost" shows mean 14.6 to 16.0 ms, p95 16.9 to 22.4 ms
          under software rendering, so the edge alone separates it; the shadow stays on Semi's popups and toasts, which are own surfaces). workspace-thumb-placeholder: the quiet
          static slot behind a thumbnail that has not arrived (no box once the image is there). -->
