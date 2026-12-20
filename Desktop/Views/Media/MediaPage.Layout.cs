@@ -687,7 +687,7 @@ public sealed partial class MediaPage
         bool focusLost = !panelShown && _panelShown && (_panel?.IsKeyboardFocusWithin == true || _panelHandle.IsFocused);
         bool wasDeferredMount = _panelMountDeferred;
         bool deferPanel = !mountDeferredPanel && (_panel == null || wasDeferredMount)
-            && panelShown && _grid.Selection.Count == 0 && _panelWanted == null
+            && panelShown && (_grid.Selection.Count == 0 || wasDeferredMount && _deferSetup) && _panelWanted == null
             && (_panelDeferOnColdStart || _snapshot is { Complete: false });
         if (panelShown && !deferPanel)
         {
@@ -695,14 +695,12 @@ public sealed partial class MediaPage
             _panelMountDeferred = false;
             _panelDeferOnColdStart = false;
             ReaderMediaSidebar created = EnsurePanel();
-            if (!content.Children.Contains(created))
-            {
-                using var attachment = PerformanceDiagnostics.Measure("media.panel.attach");
-                content.Children.Add(created);
-            }
+            // Explicit opens can bypass the queued cold-start steps.
+            created.MountPendingEmptyState();
+            AttachPanel(content, created);
         }
         else _panelMountDeferred = deferPanel;
-        if (_panel is { } panel)
+        if (!deferPanel && _panel is { } panel)
         {
             KeyboardNavigation.SetTabNavigation(panel, tabMode);
             KeyboardNavigation.SetTabIndex(panel, gridFirst ? 2 : 0);

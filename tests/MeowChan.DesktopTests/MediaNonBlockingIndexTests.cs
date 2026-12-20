@@ -73,7 +73,7 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(false)]
-    [InlineData(true, Skip = "1.2.2 r328 A-Index: split warm publication, tile layout and sidebar mounting to meet the 50 ms UI budget.")]
+    [InlineData(true)]
     public void WarmIndexStaysInteractiveDuringHeldRefresh(bool enforceFrameBudget) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -155,6 +155,7 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
             long probeStart = Stopwatch.GetTimestamp();
             probe.Start();
             void Mark(string phase) => PerformanceDiagnostics.Record(phase, "mark");
+            window.LayoutUpdated += (_, _) => PerformanceDiagnostics.Record("test.layout", "layout");
 
             // Activate Media while the live refresh is held open: ReadAsync loads the warm cache without blocking.
             Mark("test.activate");
@@ -206,6 +207,11 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
 
             await page.RunMediaCommandOnTileAsync("media.tags.edit", firstRow).WaitAsync(Deadline);
             Assert.Contains("media.tags.edit:" + firstRow.Entry.Name, executedCommands);
+
+            await BooruTestSupport.WaitAsync(() => ReferenceEquals(page.PanelRow, firstRow)
+                && page.Panel?.Frame.IsAttachedToVisualTree() == true && page.PanelTask.IsCompleted,
+                "the selected stage while the shared refresh is held");
+            Assert.False(page.BuildTask.IsCompleted);
 
             // Capture under the same writer lease so the held refresh also keeps its reader generation.
             await Task.Run(() => CaptureFileAsync(catalogWriter, downloads, 4, "zeta-cat.bmp"));
@@ -259,7 +265,7 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
                 + $"{Stopwatch.GetElapsedTime(startedAt, gap.Start).TotalMilliseconds:F1} ms:");
             foreach (PerformanceEvent item in diagnostics.Events.Where(item => item.Thread == uiThread
                 && item.Timestamp >= gap.Start && item.Timestamp <= gap.End
-                && (item.Outcome == "mark" || item.Outcome == "end" && Stopwatch.GetElapsedTime(0, item.Value).TotalMilliseconds >= 2)))
+                && (item.Outcome is "mark" or "layout" || item.Outcome == "end" && Stopwatch.GetElapsedTime(0, item.Value).TotalMilliseconds >= 2)))
             {
                 output.WriteLine($"  {Stopwatch.GetElapsedTime(startedAt, item.Timestamp).TotalMilliseconds:F1} ms "
                     + $"{item.Phase} {Stopwatch.GetElapsedTime(0, item.Value).TotalMilliseconds:F1} ms");
@@ -269,12 +275,58 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
         // through realization, so its elapsed time includes work reported by other scopes.
         foreach (PerformanceEvent phase in diagnostics.Events.Where(item => item.Thread == uiThread
             && item.Outcome == "end" && item.Phase is "media.page.dataCallback.cached" or "media.grid.firstLayout"
-                or "media.panel.create" or "media.panel.mountDeferred" or "media.panel.attach" or "media.page.dataCallback.publish"))
+                or "media.panel.create" or "media.panel.configure" or "media.panel.mountDeferred" or "media.panel.attach"
+                or "media.panel.applySelection" or "media.header.selection.mount" or "media.page.dataCallback.publish"))
             output.WriteLine($"  {phase.Phase} ended at {Stopwatch.GetElapsedTime(startedAt, phase.Timestamp).TotalMilliseconds:F1} ms "
                 + $"after {Stopwatch.GetElapsedTime(0, phase.Value).TotalMilliseconds:F1} ms");
         foreach (PerformanceEvent marker in diagnostics.Events.Where(item => item.Outcome == "mark"))
             output.WriteLine($"  {Stopwatch.GetElapsedTime(startedAt, marker.Timestamp).TotalMilliseconds:F1} ms {marker.Phase}");
     }
+
+    [Fact]
+    public void DeferredPanelMountsOnlyTheLatestSelectionAfterItsEmptyShell() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaPage page = new(_ => throw new FileNotFoundException(), deferSetup: true)
+        {
+            IsAvailable = true,
+            PanelThumbnailWaitMsSource = () => 0,
+            TileThumbnailDecoder = (_, _) => Task.FromResult<Avalonia.Media.Imaging.Bitmap?>(null)
+        };
+        Window window = new() { Content = page, Width = 1280, Height = 820, ShowInTaskbar = false };
+        try
+        {
+            page.CompleteInitialSetup();
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            page.ShowSnapshotForTests(new MediaLibrarySnapshot(
+                [MediaTagCountsTests.Entry(1), MediaTagCountsTests.Entry(2)], [], [], complete: true));
+            await page.PresentTask;
+            await BooruTestSupport.WaitAsync(() => page.Panel is { IsEffectivelyVisible: true } visible
+                && visible.IsAttachedToVisualTree(), "the initial Media shell");
+            ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+            WorkspaceEmptyState empty = Find<WorkspaceEmptyState>(panel, "ReaderMediaSidebarEmptyState");
+            Assert.True(empty.IsEffectivelyVisible);
+            Assert.True(empty.Action?.IsEffectivelyEnabled);
+            Assert.False(panel.Frame.IsAttachedToVisualTree());
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(), control => control.Name == "MediaSelectionRow");
+
+            page.Grid.SelectedIndex = 0;
+            page.Grid.SelectedIndex = 1;
+            Assert.False(panel.Frame.IsAttachedToVisualTree());
+            await BooruTestSupport.WaitAsync(() => page.PanelRow?.Index == 1 && panel.Frame.IsAttachedToVisualTree(),
+                "the latest choice after mounting the stage");
+            Assert.Same(page.Grid.SelectedItem, page.PanelRow);
+            Assert.Same(panel, page.Panel);
+            Assert.True(Find<Grid>(page, "MediaSelectionRow").IsEffectivelyVisible);
+            await page.PanelTask.WaitAsync(Deadline);
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+        }
+    });
 
     [Fact]
     public void BooruHandoffLandsImmediatelyOnAlreadyIndexedPostDuringHeldIndexRefresh() => BooruComponentDispatcher.Run(async () =>

@@ -91,7 +91,28 @@ internal sealed partial class ReaderMediaSidebar
         PositionBars();
     }
 
-    internal void AttachSectionPostDock(Func<Control, Button, Button, Button, MediaStagePostSection> create)
+    private (int Index, MediaStagePostSection Stage)? _pendingStage;
+
+    internal bool MountPendingEmptyState()
+    {
+        if (_pendingStage == null || _emptyState.Parent != null) return false;
+        // Restore the original order above the live region and below the dock header.
+        _layout.Children.Insert(_layout.Children.IndexOf(_live) + 1, _emptyState);
+        return true;
+    }
+
+    internal bool PrepareStageActions() => _sectionLayout?.PrepareActions() == true;
+
+    internal bool MountPendingStage()
+    {
+        if (_pendingStage is not { } pending) return false;
+        MountPendingEmptyState();
+        _pendingStage = null;
+        _layout.Children.Insert(pending.Index, pending.Stage);
+        return true;
+    }
+
+    internal void AttachSectionPostDock(Func<Control, Button, Button, Button, MediaStagePostSection> create, bool deferStage = false)
     {
         _usesSectionPostDock = true;
         // The heading is part of the dock. Its old floating close and metadata surfaces would always be hidden.
@@ -107,7 +128,15 @@ internal sealed partial class ReaderMediaSidebar
         _stageBar = stage.StageBar;
         AutomationProperties.SetAutomationId(stage, "MediaSectionStage");
         Grid.SetRow(stage, 1);
-        _layout.Children.Insert(index, stage);
+        // An empty Media panel needs only its header, live region and selection action.
+        // Leave the picture, post and stage controls outside the styled tree until the first selection.
+        if (deferStage)
+        {
+            _emptyState.DeferMascot = true;
+            _layout.Children.Remove(_emptyState);
+            _pendingStage = (index, stage);
+        }
+        else _layout.Children.Insert(index, stage);
         PositionBars();
     }
 

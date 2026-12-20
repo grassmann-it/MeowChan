@@ -82,7 +82,7 @@ public sealed partial class MediaPage : UserControl
     private readonly Button _retryIndex = new() { Name = "MediaRetryIndex", Classes = { "primary" } };
     private readonly WorkspaceEmptyState _indexState = new()
     {
-        Name = "MediaIndexState", Classes = { "workspace-empty-icon-state" }, IconRole = "clock", IsVisible = false
+        Name = "MediaIndexState", DeferMascot = true, Classes = { "workspace-empty-icon-state" }, IconRole = "clock", IsVisible = false
     };
     private readonly ProgressBar _indexProgressBar = new()
     {
@@ -366,8 +366,6 @@ public sealed partial class MediaPage : UserControl
         InstallPanelArrowTracking();
         _grid.AddHandler(KeyDownEvent, OnGridOpenKey, RoutingStrategies.Tunnel);
         InstallTileInteraction(); // double click on a tile, Ctrl+wheel and Ctrl+Plus/Minus for the tile size (MediaPage.Interaction.cs)
-        if (deferSetup)
-            _grid.AddHandler(PointerPressedEvent, OnDeferredPanelTilePress, RoutingStrategies.Bubble, handledEventsToo: true);
         _grid.KeyDown += OnMediaGridCommandKey;
         _grid.AddHandler(KeyDownEvent, OnGridPageShortcut, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnPageRateAndTagKey, RoutingStrategies.Tunnel);
@@ -567,7 +565,7 @@ public sealed partial class MediaPage : UserControl
             _archiveIndexShown = new(warmCurrent);
             _cacheWrite = archive.CacheWrite;
             _validatingIndex = CanValidateInBackground(force, refresh);
-            Present(keepView: true, background: warmCurrent.Entries.Count >= BackgroundPresentEntries);
+            Present(keepView: true, background: _deferSetup || warmCurrent.Entries.Count >= BackgroundPresentEntries);
         }
         _validatingIndex = CanValidateInBackground(force, refresh);
         _loadingCache = (archive != null && (_snapshot == null || _archiveCachePreview))
@@ -650,7 +648,9 @@ public sealed partial class MediaPage : UserControl
                     SetSnapshot(visible, providerEntries);
                     bool canValidateInBackground = CanValidateInBackground(force, refresh);
                     _validatingIndex = canValidateInBackground && !replacesPreview;
-                    Present(keepView: true, background: archive != null && visible.Entries.Count >= BackgroundPresentEntries);
+                    // Even a small cold presentation pays for the filter and sort paths on first use.
+                    // Give input a turn between the cache callback and the first grid layout.
+                    Present(keepView: true, background: archive != null && (_deferSetup || visible.Entries.Count >= BackgroundPresentEntries));
                 }
                 if (replacesPreview)
                 {
@@ -967,6 +967,8 @@ public sealed partial class MediaPage : UserControl
                 if (gate != null) await gate(run, presenting.Token).ConfigureAwait(false);
                 return computed;
             }, presenting.Token);
+            if (_deferSetup && !_firstLayoutRecorded && ArchiveIndex != null)
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background, presenting.Token);
             if (presenting.IsCancellationRequested || _lifetime.IsCancellationRequested || !ReferenceEquals(_presenting, presenting)
                 || !IsCurrentFilterRevision(revision))
             {

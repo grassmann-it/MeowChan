@@ -384,6 +384,14 @@ internal sealed class MediaStageLayout : Panel
         Localize();
     }
 
+    // On first selection we can pay for styling before describing the medium makes the bar visible.
+    internal bool PrepareActions()
+    {
+        if (!_deferHiddenChrome || _bar.Parent != null) return false;
+        Children.Add(_bar);
+        return true;
+    }
+
     private void AttachChrome(Control chrome)
     {
         if (!_deferHiddenChrome || chrome.IsVisible) Mount();
@@ -399,7 +407,7 @@ internal sealed class MediaStageLayout : Panel
         {
             if (change.Property != IsVisibleProperty || !chrome.IsVisible) return;
             chrome.PropertyChanged -= OnVisible;
-            Mount();
+            if (chrome.Parent == null) Mount();
         }
     }
 

@@ -76,6 +76,7 @@ public sealed partial class MediaPage
     internal IReadOnlyList<MediaLibraryTile> SelectedTiles => MediaLibrarySelection.Pick(_tiles, _grid.Selection.SelectedIndexes);
 
     private StackPanel? _selectionBar;
+    private DeferredLayoutUpdate? _selectionMount;
 
     private StackPanel BuildSelectionBar()
     {
@@ -317,7 +318,23 @@ public sealed partial class MediaPage
         // (no tile list is built, which for a selected library of 200,000 tiles would be copied and sorted on every update).
         int count = _grid.Selection.Count;
         UpdateMediaHeaderContext();
-        if (count > 0) EnsureSelectionBar();
+        if (count > 0 && _selectionBar == null)
+        {
+            if (_deferSetup)
+            {
+                (_selectionMount ??= new(() =>
+                {
+                    if (_lifetime.IsCancellationRequested || _grid.Selection.Count == 0) return;
+                    EnsureSelectionBar();
+                    // Measure and fit the actions after the hidden row has acquired its styles.
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (!_lifetime.IsCancellationRequested) UpdateSelectionBar();
+                    }, DispatcherPriority.Background);
+                })).Request();
+            }
+            else EnsureSelectionBar();
+        }
         if (_selectionBar == null)
         {
             UpdateExportAll();

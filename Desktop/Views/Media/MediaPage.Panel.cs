@@ -38,7 +38,7 @@ namespace MeowChan;
 // (never in a text field). Its place in the body row is MediaPage.Layout.cs; on narrow widths it docks at the bottom when height permits and keeps the choice.
 public sealed partial class MediaPage
 {
-    private ReaderMediaSidebar? _panel;
+    private ReaderMediaSidebar? _panel, _preparedPanel;
     private ReaderInlineVideoSlot? _panelVideo;
     private readonly ReaderInlineVideoController _panelVideoController = new();
     private bool _panelShown, _panelCollapsed;
@@ -258,12 +258,32 @@ public sealed partial class MediaPage
         if (!_panelMountDeferred || !_panelShown || _lifetime.IsCancellationRequested) return;
         if (_panel == null)
         {
-            // Return to input between constructing the sidebar and styling it in the page tree.
-            EnsurePanel();
+            // Construct the view, wire its sections and attach the empty shell on separate input turns.
+            if (_preparedPanel == null) _preparedPanel = CreatePanelView();
+            else EnsurePanel();
+            ScheduleDeferredPanelMount();
+            return;
+        }
+        // Applying the shell's styles and laying out its visible header are separate first-use costs.
+        if (_contentGrid is { } content && _panel.Parent == null)
+        {
+            AttachPanel(content, _panel);
+            ScheduleDeferredPanelMount();
+            return;
+        }
+        if (_panel.MountPendingEmptyState())
+        {
             ScheduleDeferredPanelMount();
             return;
         }
         MountDeferredPanel();
+    }
+
+    private static void AttachPanel(Grid content, ReaderMediaSidebar panel)
+    {
+        if (content.Children.Contains(panel)) return;
+        using var phase = PerformanceDiagnostics.Measure("media.panel.attach");
+        content.Children.Add(panel);
     }
 
     private void StopPanelThumbnailWait()
@@ -272,12 +292,6 @@ public sealed partial class MediaPage
         _panelThumbnailWaitFinished = true;
         _panelThumbnailDeadline?.Stop();
         _panelThumbnailDeadline = null;
-    }
-
-    private void OnDeferredPanelTilePress(object? sender, PointerPressedEventArgs e)
-    {
-        if (_panelMountDeferred && e.GetCurrentPoint(_grid).Properties.IsLeftButtonPressed && RowAt(e.Source) != null)
-            MountDeferredPanel();
     }
 
     private void MountDeferredPanel()
@@ -304,11 +318,10 @@ public sealed partial class MediaPage
     internal Func<MediaTagDockPreferences>? ReadTagDockPreferences { get; set; }
     internal void RefreshTagDockLayout() => _panel?.RefreshTagDockLayout();
 
-    private ReaderMediaSidebar EnsurePanel()
+    private ReaderMediaSidebar CreatePanelView()
     {
-        if (_panel is { } existing) return existing;
         using var phase = PerformanceDiagnostics.Measure("media.panel.create");
-        ReaderMediaSidebar panel = _panel = new ReaderMediaSidebar(colorLabelActions: true, fitVideoFrame: true)
+        return new ReaderMediaSidebar(colorLabelActions: true, fitVideoFrame: true)
         {
             Name = "MediaPanel", IsVisible = false, Focusable = true, IsTabStop = false,
             UseGalleryCursor = true, TitleKey = "media.layout.panel", EmptyKey = "emptyState.media.description",
@@ -316,12 +329,20 @@ public sealed partial class MediaPage
             ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.noPicture", DecisionKeyContext = "media", BuildTagMenu = BuildPanelTagMenu,
             MetadataDelaySource = PanelMetadataDelaySource, PixelOwner = PreviewOwner.MediaSidebar
         };
+    }
+
+    private ReaderMediaSidebar EnsurePanel()
+    {
+        if (_panel is { } existing) return existing;
+        ReaderMediaSidebar panel = _panel = _preparedPanel ?? CreatePanelView();
+        _preparedPanel = null;
+        using var phase = PerformanceDiagnostics.Measure("media.panel.configure");
         panel.EmptyActionKey = "emptyState.media.selectFirst";
         panel.EmptyActionRequested += (_, _) => SelectFirstShownMedium();
         panel.InfoVisibilityChanged += () => _mediaView?.Refresh();
         panel.ReadTagDockPreferences = ReadTagDockPreferences;
         panel.EnableSideTagDock();
-        panel.AttachSectionPostDock(CreatePanelPostDock);
+        panel.AttachSectionPostDock(CreatePanelPostDock, deferStage: _deferSetup);
         panel.ConfigureStageSections(CurrentPanelSections, preferences =>
         {
             _mediaSections = preferences;
@@ -565,6 +586,11 @@ public sealed partial class MediaPage
         {
             EnsurePanel();
             _panelThrottle.Reset();
+            if (PendingPanelSelection != null)
+            {
+                _panelSelectionUpdate!.Request();
+                return;
+            }
             _panelWanted = _panelRow ?? SelectedRow;
             RefreshPanel();
         }
@@ -774,10 +800,27 @@ public sealed partial class MediaPage
 
     private void ApplyPanelSelection()
     {
+        using var phase = PerformanceDiagnostics.Measure("media.panel.applySelection");
         MediaLibraryTileRow? pick = PendingPanelSelection;
+        if (pick != null && _panelShown && !_lifetime.IsCancellationRequested)
+        {
+            if (_panelMountDeferred)
+            {
+                // A selection ends the thumbnail wait, but must not build the whole panel in one input turn.
+                StopPanelThumbnailWait();
+                ScheduleDeferredPanelMount();
+                return;
+            }
+            if (_panel?.MountPendingStage() == true || _panel?.PrepareStageActions() == true)
+            {
+                // Attach the frame, style the still-hidden actions, then size the decode.
+                // Recheck the latest choice after each input turn.
+                _panelSelectionUpdate!.Request();
+                return;
+            }
+        }
         _pendingPanelSelection = null;
         if (pick == null || !_panelShown || _lifetime.IsCancellationRequested) return;
-        if (_panelMountDeferred) MountDeferredPanel();
         if (_panelAtBottom && !_panelAtTop && _panelWanted == null && _plan is { } plan) LayoutBody(plan);
         if (!ReferenceEquals(pick, _panelRow) || !ReferenceEquals(pick, _panelWanted)) RequestPanel(pick);
     }
@@ -914,6 +957,8 @@ public sealed partial class MediaPage
             ScheduleAnnouncement(Texts.T("media.panel.regionEmpty"));
             return;
         }
+        // Restores, arrow navigation and explicit commands can bypass the selection notification.
+        panel.MountPendingStage();
         MediaLibraryEntry entry = PanelEntry(row);
         string mediumKey = PanelVideoKey(entry);
         if (panel.Load.ShownKey != mediumKey)
