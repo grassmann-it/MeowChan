@@ -439,8 +439,13 @@ public sealed class FooterDisplayInteractionTests
         SettingsEditor editor = window.SettingsEditor;
         Assert.All(new[] { "FooterIoInput", "ShowFooterNetworkInput", "ShowFooterDiskInput", "FooterStatisticsInput", "FooterStatusMinWidthInput" },
             name => Assert.Null(editor.FindControl<Control>(name)));
+        Button save = Find<Button>(editor, "SaveSettingsButton");
+        await BooruTestSupport.WaitAsync(() => editor.IsEditable && save.IsEffectivelyVisible,
+            "the mounted settings draft to be editable");
         editor.StatsHeaderMonitorShown = false;
-        Find<Button>(editor, "SaveSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await BooruTestSupport.WaitAsync(() => editor.CanCommit && save.IsEffectivelyEnabled,
+            "the changed header monitor draft to be ready to save");
+        save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await BooruTestSupport.WaitAsync(() => !editor.IsBusy && session.Config.StatsHeaderGraph == IoStatsDisplay.HeaderGraphOff,
             "title bar I/O turned off");
         Assert.False(header.IsEffectivelyVisible);
