@@ -20,6 +20,11 @@ public sealed class BoardRow : INotifyPropertyChanged, IDisposable
     public string BoardCode => Snapshot.Id.Board;
     public string HostName { get; private set; } = string.Empty;
     public string NiceName { get; private set; } = string.Empty;
+    public int? WatchedThreads { get; private set; }
+    public int? IntervalSeconds { get; private set; }
+    public string ThreadsText => WatchedThreads?.ToString("N0", Texts.Culture) ?? "—";
+    public string IntervalText => IntervalSeconds is { } seconds
+        ? Texts.T("perf.duration.seconds", seconds.ToString("N0", Texts.Culture)) : "—";
     public string Status { get; private set; } = string.Empty;
     public string ErrorDetails { get; private set; } = string.Empty;
     public string DownloadDirectory { get; private set; } = string.Empty;
@@ -32,6 +37,9 @@ public sealed class BoardRow : INotifyPropertyChanged, IDisposable
     public bool StatusDotSuccess => !StatusDotError && !StatusDotWarning;
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    internal static string DisplayName(string code, string name) =>
+        name.Equals($"/{code}/ - {code}", StringComparison.OrdinalIgnoreCase) ? $"/{code}/" : name;
 
     public BoardRow(DesktopBoardEntry entry)
     {
@@ -53,6 +61,7 @@ public sealed class BoardRow : INotifyPropertyChanged, IDisposable
             throw new ArgumentException("A row cannot be rebound to another watch lifetime.", nameof(entry));
         BoardSnapshot snapshot = entry.Snapshot;
         bool unchanged = _presentationLanguage == Texts.Language
+            && WatchedThreads == entry.WatchedThreads && IntervalSeconds == entry.IntervalSeconds
             && ReferenceEquals(_presentationLanguages, Texts.Languages)
             && HostName == entry.HostName && NiceName == entry.BoardName && Snapshot == snapshot;
         Snapshot = snapshot;
@@ -61,6 +70,8 @@ public sealed class BoardRow : INotifyPropertyChanged, IDisposable
         _presentationLanguages = Texts.Languages;
         HostName = entry.HostName;
         NiceName = entry.BoardName;
+        WatchedThreads = entry.WatchedThreads;
+        IntervalSeconds = entry.IntervalSeconds;
         DownloadDirectory = snapshot.DownloadDirectory;
         string? request = RequestStatus.Format(snapshot.RequestProgress);
         // Same headline and inspector text as threads, Diagnostics and Sources (DiagnosticFailurePresentation).

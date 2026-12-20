@@ -16,6 +16,13 @@ public sealed class BoardWatcherRegistryTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
 
+    [Theory]
+    [InlineData("/po/ - po", "/po/")]
+    [InlineData("/po/ - Papercraft", "/po/ - Papercraft")]
+    [InlineData("Origami", "Origami")]
+    public void BoardNameOnlyDropsRepeatedCodes(string name, string expected) =>
+        Assert.Equal(expected, BoardRow.DisplayName("po", name));
+
     [Fact]
     public async Task RestartRestoresWatcherNameAndIntervalsAndGlobalChangesOnlyAffectInheritedBoards()
     {
@@ -34,6 +41,10 @@ public sealed class BoardWatcherRegistryTests
             Assert.Equal(TimeSpan.FromSeconds(70), await source.Inherited.DelayAfterNextCheckAsync());
             AssertBoardName(host, customUrl, "Recent photos");
             AssertBoardName(host, inheritedUrl, source.Inherited.NiceName);
+            DesktopBoardEntry custom = Assert.Single(host.GetView().Boards, entry => entry.Snapshot.Url == customUrl);
+            Assert.Equal(720, custom.IntervalSeconds);
+            Assert.Equal(70, Assert.Single(host.GetView().Boards, entry => entry.Snapshot.Url == inheritedUrl).IntervalSeconds);
+            Assert.Equal(0, custom.WatchedThreads);
         }
 
         var reopened = new FixtureSource();

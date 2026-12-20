@@ -657,6 +657,20 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Threads" Width="Auto" HeaderTemplate="{StaticResource Downloads.Table.NumericHeading}" SortMemberPath="WatchedThreads">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate x:DataType="desktop:BoardRow">
+                                        <TextBlock Classes="tnum" VerticalAlignment="Center" TextAlignment="Right" Text="{Binding ThreadsText}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Check interval" Width="Auto" HeaderTemplate="{StaticResource Downloads.Table.NumericHeading}" SortMemberPath="IntervalSeconds">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate x:DataType="desktop:BoardRow">
+                                        <TextBlock Classes="tnum" VerticalAlignment="Center" TextAlignment="Right" Text="{Binding IntervalText}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTemplateColumn Header="Status" Width="*" SortMemberPath="Status">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:BoardRow">

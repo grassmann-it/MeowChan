@@ -32,6 +32,8 @@ public sealed record DesktopThreadEntry(long WatchId, ThreadSnapshot Snapshot, s
 public sealed record DesktopBoardEntry(long WatchId, BoardSnapshot Snapshot, string HostName, string BoardName)
 {
     internal long WorkGeneration { get; init; }
+    internal int? WatchedThreads { get; init; }
+    internal int? IntervalSeconds { get; init; }
 }
 
 internal enum EarlyDownloadPause { None, Requested, Confirmed, SessionOnly }
@@ -641,6 +643,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             }
 
             List<DesktopThreadEntry> threadEntries = new List<DesktopThreadEntry>(view.Threads.Count);
+            Dictionary<(string Source, string Board), int>? counts = view.Boards.Count == 0 ? null : new();
             foreach (KeyValuePair<IThread, ThreadSnapshot> item in view.Threads)
             {
                 if (!_threads.TryGetValue(item.Key, out WatchIdentity? identity))
@@ -654,6 +657,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     WorkGeneration = item.Key is MeowChan.Boards.Base.BaseThread thread ? thread.WatchGeneration : 0
                 });
                 downloadTracking?.Observe(identity.Id, item.Value);
+                if (counts != null)
+                {
+                    var key = (item.Value.Id.Source, item.Value.Id.Board);
+                    counts[key] = counts.GetValueOrDefault(key) + 1;
+                }
                 activity = activity.Add(item.Value);
             }
             List<DesktopBoardEntry> boardEntries = new List<DesktopBoardEntry>(view.Boards.Count);
@@ -667,6 +675,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 }
                 boardEntries.Add(new DesktopBoardEntry(identity.Id, item.Value, identity.HostName, item.Key.NiceName)
                 {
+                    WatchedThreads = counts!.GetValueOrDefault((item.Value.Id.Source, item.Value.Id.Board)),
                     WorkGeneration = item.Key is MeowChan.Boards.Base.BaseBoard board ? board.WatchGeneration : 0
                 });
                 activity = activity.Add(item.Value);
