@@ -617,6 +617,28 @@ public partial class ArchivePage
         return Math.Max(minimum, listHeight - readerHeader);
     }
 
+    private double PreferredSideWidth(double readerWidth, double gaps, double maximum)
+    {
+        // Leave room for a pinned reference beside the posts when the wide layout
+        // supplies a default sidebar. An explicit splitter width still wins.
+        double width = ReaderMedia.SidebarWidth;
+        if (!_largeReader && width == ReaderDisplayPreferences.MediaSidebarWidthDefault)
+        {
+            if (_useWideSidebar)
+            {
+                Thickness border = ArchiveReaderContent.BorderThickness;
+                double referenceRoom = ReaderReferenceWideWidth + border.Left + border.Right;
+                width = Math.Min(width, ReaderMediaSidebarRules.MaximumWidth(readerWidth, gaps, referenceRoom));
+            }
+            // With a quarter of the page already taken by the automatic thread list,
+            // leave over half for posts and the translated reader navigation.
+            if (_archiveSplitWidth == null && _archiveLayout == "List" && ArchiveSplitter.IsVisible && !ThreadStripWanted)
+                width = Math.Min(width, Math.Max(ReaderDisplayPreferences.MediaSidebarWidthMinimum,
+                    Math.Round(ThreadListViewportWidth / 5)));
+        }
+        return Math.Min(width, maximum);
+    }
+
     private Rect MediaSidebarDockPreview(PanelDragEdge edge)
     {
         Grid? host = _largeReader ? _largeReaderFrame : ArchiveReaderPane;
@@ -629,7 +651,7 @@ public partial class ArchivePage
         {
             double maximum = ReaderMediaSidebarRules.MaximumWidth(readerWidth, ReaderMediaSidebarRules.Gaps(_largeReader),
                 ReaderMedia.ContentMinimumWidth);
-            double width = Math.Min(ReaderMedia.SidebarWidth, maximum);
+            double width = PreferredSideWidth(readerWidth, ReaderMediaSidebarRules.Gaps(_largeReader), maximum);
             double x = edge == PanelDragEdge.Left ? origin.X : origin.X + readerWidth - width;
             return new Rect(x, area.Top, width, area.Height);
         }
@@ -733,7 +755,7 @@ public partial class ArchivePage
         ColumnDefinitions columns = host.ColumnDefinitions;
         ColumnDefinition side = columns[sidebarColumn], postsTrack = columns[postsColumn];
         double maximum = ReaderMediaSidebarRules.MaximumWidth(readerWidth, gaps, media.ContentMinimumWidth);
-        double width = Math.Min(media.SidebarWidth, maximum);
+        double width = PreferredSideWidth(readerWidth, gaps, maximum);
         double bottomContentMinimum = Math.Min(AdaptiveMediaDockRules.ContentMinimumHeight,
             Math.Max(0, (large ? host.Bounds.Height : availableHeight) - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
         RowDefinitions contentRows = large ? host.RowDefinitions : pane.RowDefinitions;
