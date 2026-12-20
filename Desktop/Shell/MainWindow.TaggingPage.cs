@@ -88,8 +88,12 @@ public partial class MainWindow
             ChooseMediaTileSize = ChooseSharedTileSize,
             ReadPanelLayout = CurrentMediaLayout,
             SavePanelWidth = ChooseSharedPanelWidth,
-            SavePanelEnabled = enabled => OpenActions.Start(
-                () => _session.SaveViewPreferencesAsync(config => config.TaggingPagePanel = enabled), "tagging.panel"),
+            SavePanelEnabled = (narrow, closedWide) => OpenActions.Start(
+                () => _session.SaveViewPreferencesAsync(config =>
+                {
+                    if (narrow.HasValue) config.TaggingPagePanel = narrow.Value;
+                    config.TaggingPagePanelClosedWide = closedWide;
+                }), "tagging.panel"),
             SavePanelDock = (placement, dockHeight, manual) => OpenActions.Start(
                 () => _session.SaveViewPreferencesAsync(config =>
                 {

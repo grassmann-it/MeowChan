@@ -1147,6 +1147,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             // Collapsing at 950x480 cleanly retired the live player.
             Assert.Equal(1, livePlayer.DisposeCalls);
 
+            page.ConfigurePanelInfo(ReaderMediaPreferences.Default with { WideSidebarAutoOpen = false });
             // Back to 950x900 restores the bottom dock automatically; manual close (✕) keeps it closed across all widths.
             MeasureAt(950, 900);
             Assert.True(page.IsPanelShown && page.IsPanelAtBottom);
@@ -1738,6 +1739,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 }
                 Assert.Equal(1, livePlayer.DisposeCalls);
 
+                page.ApplyReaderMediaPreferences(page.ReaderMedia with { WideSidebarAutoOpen = false });
                 // Restoring height brings back bottom dock; manual close (✕) keeps it closed.
                 ResizeHost(950, 900);
                 Assert.True(page.IsMediaSidebarShown && page.IsMediaSidebarAtBottom);
@@ -1816,7 +1818,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     SavePanelWidth = width => { sharedWidth = width; savedWidths.Add(width); },
                     SavePanelDock = (placement, height, _) => savedDock.Add((placement, height)),
                     SavePanelLayoutLock = locked => savedLocks.Add(locked),
-                    SavePanelEnabled = enabled => savedEnabled.Add(enabled)
+                    SavePanelEnabled = (narrow, _) => { if (narrow.HasValue) savedEnabled.Add(narrow.Value); }
                 };
                 page.RestorePanelEnabled(true);
                 window.Content = page;
@@ -2045,6 +2047,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 }
                 Assert.Equal(1, livePlayer.DisposeCalls);
 
+                // Exercise the single manual choice with automatic wide opening disabled.
+                page.ConfigurePanelInfo(ReaderMediaPreferences.Default with { WideSidebarAutoOpen = false });
                 // Restoring height brings back bottom dock; ✕ closes and persists across all widths.
                 Settle(window, 950, 900);
                 Assert.True(page.IsPanelShown && page.IsPanelAtBottom);

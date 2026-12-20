@@ -45,6 +45,47 @@ public sealed class TaggingPagePanelTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void WidePanelKeepsTheNarrowChoiceAndSelection(bool grid) => WithPage(grid, async fixture =>
+    {
+        await fixture.ShowsAsync(1);
+        fixture.ClickEntry(1);
+        TaggingPage page = fixture.Page;
+        page.TogglePanel();
+        await fixture.WaitAsync(() => !fixture.Session.Config.TaggingPagePanel, "saved narrow choice");
+        page.Width = 1400;
+        fixture.Window.PlatformImpl!.Resize(new Size(1920, 900), WindowResizeReason.Application);
+        Check(1599, false);
+        Check(1600, true);
+        Check(1568, true);
+        Check(1567, false);
+        Check(1600, true);
+        page.TogglePanel();
+        await fixture.WaitAsync(() => fixture.Session.Config.TaggingPagePanelClosedWide, "saved wide choice");
+        Assert.False(fixture.Session.Config.TaggingPagePanel);
+        page.ConfigurePanelInfo(ReaderMediaPreferences.From(fixture.Session.Config));
+        Check(1400, false);
+        Check(1600, false);
+        page.TogglePanel();
+        await fixture.WaitAsync(() => !fixture.Session.Config.TaggingPagePanelClosedWide, "manual reopening");
+        Assert.False(fixture.Session.Config.TaggingPagePanel);
+        Check(1600, true);
+        page.ApplyPanelPlacement(MediaSidebarPlacement.Bottom, save: false);
+        Check(1600, false);
+
+        void Check(int width, bool visible)
+        {
+            page.Width = width;
+            ContextGestures.Settle(fixture.Window);
+            Assert.Equal(width, page.Bounds.Width);
+            Assert.Equal(visible, page.IsPanelShown);
+            Assert.Equal(visible, page.PanelToggle.IsChecked);
+            Assert.Equal(1, fixture.FocusedNumber());
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void DownArrowShowsTheNextMediumInThePanel(bool grid) => WithPage(grid, async fixture =>
     {
         await fixture.ShowsAsync(1);
@@ -1385,7 +1426,11 @@ public sealed class TaggingPagePanelTests
                 Fixture fixture = new(window, page, session, items, clock);
                 page.ReadPanelLayout = () => fixture.Layout;
                 page.SavePanelWidth = value => fixture.Layout = fixture.Layout with { PanelWidth = value };
-                page.SavePanelEnabled = enabled => _ = session.SaveViewPreferencesAsync(config => config.TaggingPagePanel = enabled);
+                page.SavePanelEnabled = (narrow, closedWide) => _ = session.SaveViewPreferencesAsync(config =>
+                {
+                    if (narrow.HasValue) config.TaggingPagePanel = narrow.Value;
+                    config.TaggingPagePanelClosedWide = closedWide;
+                });
                 window.Show();
                 window.PlatformImpl!.Activated?.Invoke();
                 try
