@@ -353,6 +353,7 @@ public partial class MainWindow
         {
             config.ThreadPreviewPlacement = ThreadPreviewPlacement.Auto;
             config.DownloadsInspectorDockWidth = null;
+            config.DownloadsInspectorClosedWide = false;
             config.DownloadsDetailsDockSize = DetailsDockSize.Half;
             config.DownloadsDetailsDockHeight = Config.DownloadsDetailsDockHeightDefault;
             config.DownloadsDetailsListRows = Config.DownloadsDetailsListRowsDefault;

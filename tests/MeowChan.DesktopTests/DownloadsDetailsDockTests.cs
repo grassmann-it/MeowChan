@@ -67,6 +67,60 @@ public sealed class DownloadsDetailsDockTests
     });
 
     [Fact]
+    public void WideDownloadsUsesPageWidthAndKeepsTheNarrowChoice() => RunWithGrid(async fixture =>
+    {
+        MainWindow window = fixture.Window;
+        Config config = window.SessionHost.Config;
+        Grid page = fixture.Find<Grid>("WorkspaceContentGrid");
+        Border inspector = fixture.Find<Border>("WorkspaceInspector");
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Auto;
+        fixture.ShowThreads([Thread(1, directory: "downloads")], 1);
+        fixture.Select(1);
+        fixture.Layout();
+        if (inspector.IsVisible) fixture.CallWindow("ToggleWorkspaceDetails");
+        Assert.True(fixture.Find<Control>("UrlInput").Focus());
+        var focus = window.FocusManager?.GetFocusedElement();
+        object? selection = fixture.Threads.SelectedItem;
+        At(1599, false);
+        At(1600, true);
+        Assert.Same(focus, window.FocusManager?.GetFocusedElement());
+        Assert.Same(selection, fixture.Threads.SelectedItem);
+        At(1568, true);
+        At(1567, false);
+        At(1600, true);
+        Click(fixture.Find<Button>("InspectorCloseButton"));
+        fixture.Layout();
+        Assert.False(inspector.IsVisible);
+        await window.SessionHost.FlushPreferencesAsync();
+        Assert.True(Config.LoadConfig(window.SessionHost.ProfileDirectory).DownloadsInspectorClosedWide);
+        At(1567, false);
+        At(1600, false);
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+        fixture.CallWindow("UpdateWorkspaceLayout");
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+        Assert.True(inspector.IsVisible);
+        Assert.Equal(2, Grid.GetRow(inspector));
+        Assert.False(config.DownloadsInspectorClosedWide);
+        fixture.CallWindow("ToggleWorkspaceDetails");
+        At(1700, false);
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+        fixture.CallWindow("UpdateWorkspaceLayout");
+        fixture.Layout();
+        Assert.True(inspector.IsVisible);
+        At(1567, false);
+
+        void At(int width, bool open)
+        {
+            window.PlatformImpl!.Resize(new Size(width + window.Bounds.Width - page.Bounds.Width, 900), WindowResizeReason.Application);
+            fixture.Layout();
+            fixture.Layout();
+            Assert.Equal(width, page.Bounds.Width, 0);
+            Assert.Equal(open, inspector.IsVisible);
+        }
+    });
+
+    [Fact]
     public void DockGeometryAndToolbarSettleAcrossWidths() => RunWithGrid(fixture =>
     {
         using DockLayoutCycleProbe cycles = new();
