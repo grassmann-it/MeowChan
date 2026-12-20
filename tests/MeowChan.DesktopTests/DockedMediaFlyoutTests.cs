@@ -248,9 +248,9 @@ public sealed class DockedMediaFlyoutTests
         ContextGestures.CommitRender(suggestionRoot);
         AssertSuggestionMounted();
         Assert.Same(suggestion, Assert.Single(surface.SuggestionButtons));
-        Point suggestionPoint = Assert.IsType<Point>(suggestion.TranslatePoint(new Rect(suggestion.Bounds.Size).Center, suggestionRoot));
-        Assert.Contains(suggestion, Assert.IsAssignableFrom<Visual>(suggestionRoot.InputHitTest(suggestionPoint)).GetSelfAndVisualAncestors());
-        ContextGestures.Click(suggestion);
+        // The scroll presenter can still own the next frame after BringIntoView.
+        // Require the rendered center to hit this exact chip, then press without another layout pass.
+        await ContextGestures.TraceCenterClickAsync(suggestionRoot, suggestion, MouseButton.Left);
         await BooruTestSupport.WaitAsync(() => HasTag(mouseTag), "the mouse tag to be stored");
         popup.Close();
         // Closing completes Result before the host refreshes the dock and restores focus.

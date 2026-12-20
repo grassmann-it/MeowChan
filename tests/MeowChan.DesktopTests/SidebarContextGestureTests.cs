@@ -68,6 +68,19 @@ public sealed class SidebarContextGestureTests
         ContextClick.MacOSForTests = mac;
         try
         {
+            // Entering the auto-hide stage reveals its bars. For the 19 × 13 fixture
+            // even a small shift can leave the pointer over the frame instead.
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                ContextGestures.Settle(window);
+                ContextGestures.CommitRender(window);
+                if (picture.TranslatePoint(new Rect(picture.Bounds.Size).Center, window) is not { } center) return false;
+                window.MouseMove(center);
+                ContextGestures.Settle(window);
+                return picture.IsPointerOver && sidebar.CanUseMediaActions && !sidebar.IsShowingStalePicture
+                    && picture.TranslatePoint(new Rect(picture.Bounds.Size).Center, window) is { } current
+                    && current.Equals(center);
+            }, "the pointer over the settled b.png picture");
             string route = await ContextGestures.TraceCenterClickAsync(window, picture,
                 mac ? MouseButton.Left : MouseButton.Right, mac ? RawInputModifiers.Control : RawInputModifiers.None);
             Assert.True(frame.ContextMenu?.IsOpen == true,
