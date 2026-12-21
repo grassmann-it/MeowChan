@@ -475,6 +475,8 @@ public sealed class MediaSimilarCommandTests : IDisposable
             FindSimilarMediaRequested = requested.Add,
             IsAvailable = true
         };
+        // Keep the full-width action bar for the direct selection-button scenario.
+        page.ApplyReaderMediaPreferences(page.ReaderMedia with { SidebarClosedWide = true });
         Window window = new() { Content = page, Width = 1920, Height = 900 };
         try
         {

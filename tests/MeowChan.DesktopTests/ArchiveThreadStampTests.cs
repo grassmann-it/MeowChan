@@ -238,6 +238,8 @@ public sealed class ArchiveThreadStampTests
                 TagPopoverOptions = context => QuickTagPopoverOptions.Defaults(context) with { Stamp = stamp },
                 IsAvailable = true
             };
+            // Exercise direct toolbar targets with the full table and reader side by side.
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with { SidebarClosedWide = true });
             Window window = new() { Content = page, Width = 1720, Height = 900 };
             string language = Texts.Language;
             try
