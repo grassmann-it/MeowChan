@@ -105,7 +105,7 @@ public sealed partial class MediaPage
         {
             _selectionFitPosted = false;
             FitSelectionLine();
-        }, DispatcherPriority.Loaded);
+        }, _deferSetup ? DispatcherPriority.Background : DispatcherPriority.Loaded);
     }
 
     private static void SetSelectionAvailability(Button button, bool available)

@@ -696,6 +696,23 @@ internal sealed class MediaStageBar : Panel
         foreach (Control child in Children) child.Measure(new Size(double.PositiveInfinity, Control));
     }
 
+    private int _measuredActions;
+
+    // Measures the actions in slices: after each child, stop once the budget is spent. Returns true while children remain.
+    internal bool MeasureActions(TimeSpan budget)
+    {
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        Size available = new(double.PositiveInfinity, Control);
+        while (_measuredActions < Children.Count)
+        {
+            Children[_measuredActions++].Measure(available);
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(start) >= budget) break;
+        }
+        if (_measuredActions < Children.Count) return true;
+        _measuredActions = 0;
+        return false;
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         if (_details != null) CompactNavigation = availableSize.Width < (CompactDock ? 480 : 400);

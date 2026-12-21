@@ -397,8 +397,8 @@ internal sealed class MediaStageLayout : Panel
             return true;
         }
         if (!_prepareActionTemplates) return false;
-        _prepareActionTemplates = false;
-        _bar.MeasureActions();
+        // One input turn measures at most the slice budget; the caller asks again while children remain.
+        _prepareActionTemplates = _bar.MeasureActions(TimeSpan.FromMilliseconds(8));
         return true;
     }
 

@@ -53,6 +53,14 @@ public sealed partial class MediaPage
     private MediaLibraryEntryState? _panelMetadata;
     internal Func<int>? PanelMetadataDelaySource { get; set; }
     private GalleryEntry? _panelSavedVersion;
+    // What the last DescribePanel presented: an unchanged re-sync need not describe the same row again.
+    private PanelDescription? _panelDescribed;
+    private sealed record PanelDescription(ReaderMediaSidebar Panel, MediaLibraryTileRow Row, MediaLibraryEntry Entry,
+        MediaLibraryEntryState? State, GalleryEntry? SavedVersion, string? ThreadTitle, bool Exposed, bool Obscured);
+
+    private PanelDescription DescribedState(ReaderMediaSidebar panel, MediaLibraryTileRow row) =>
+        new(panel, row, PanelEntry(row), PanelShowsAlternateVersion(row) ? null : row.State, _panelSavedVersion, _panelThreadTitle,
+            panel.IsLocalPictureExposed, _panelObscured);
     private string _panelDimensions = string.Empty;
     private readonly ReaderMediaFollowThrottle _panelThrottle = new();
     private readonly Stopwatch _panelClock = Stopwatch.StartNew();
@@ -863,6 +871,14 @@ public sealed partial class MediaPage
             // The same occurrence in a new list keeps its decoded picture and open sections without a loading flicker.
             SetPanelRow(pick);
             _panelWanted = pick;
+            if (!_panel.IsReadingMetadata && _panelDescribed is { } described
+                && ReferenceEquals(described.Row, pick) && Equals(described, DescribedState(_panel, pick!)))
+            {
+                // Same row, entry, state, title and saved version: the description stands. Only the position can have moved.
+                _panel.SetThreadPosition(PanelPositionOf(pick!));
+                PanelTask = _panel.MetadataTask;
+                return;
+            }
             DescribePanel(_panel, pick!, inPlace: true, deferFacts: keepReply && ArchiveIndex != null);
             PanelTask = _panel.MetadataTask;
             return;
@@ -1035,6 +1051,7 @@ public sealed partial class MediaPage
         _panelRow = row;
         if (changed)
         {
+            _panelDescribed = null;
             _panelMetadata = null;
             if (row != null) _panel?.BeginMetadataLoad();
             _panelSavedVersion = null;
@@ -1053,6 +1070,7 @@ public sealed partial class MediaPage
     {
         MediaLibraryEntry entry = PanelEntry(row);
         bool alternate = PanelShowsAlternateVersion(row);
+        _panelDescribed = DescribedState(panel, row);
         DescribePanelThread(panel, entry);
         string postLine = entry.PostId != null ? Texts.T("reader.postNumber", entry.PostId)
             : row.IsProviderMedium ? Texts.T("reader.postNumber", entry.BooruPostId!) : string.Empty;
@@ -1130,18 +1148,13 @@ public sealed partial class MediaPage
                 provenance: MediaProvenanceText.Summary(null, entry.IsPreviewOnly), hash: entry.Sha256, previewOnly: entry.IsPreviewOnly);
         }
 
+        // The row already carries its projected state: publish it as final, without a read, a worker hop or the notice delay for an unavailable result.
+        // A new medium still presents on a later turn (as the read did), so the picture and the header settle first.
         PanelMetadata immediate = new(rowState);
-        if (inPlace && !panel.IsReadingMetadata)
-        {
-            panel.ApplyProjectedMetadata(MetadataAvailable(immediate) ? immediate : null, Current, PresentMetadata, deferFacts, _lifetime);
-            return;
-        }
-
-        panel.LoadMetadata(token =>
-        {
-            token.ThrowIfCancellationRequested();
-            return Task.FromResult(immediate);
-        }, MetadataAvailable, Current, PresentMetadata, _lifetime);
+        // A different medium keeps the previous layout until its metadata arrives (as the read did).
+        if (!inPlace && !panel.IsReadingMetadata) panel.BeginMetadataLoad();
+        panel.ApplyProjectedMetadata(MetadataAvailable(immediate) ? immediate : null, Current, PresentMetadata,
+            deferFacts || !inPlace, _lifetime);
     }
 
     private void PresentPanelHeaderCommands(ReaderMediaSidebar panel, MediaLibraryTileRow row, MediaLibraryEntry entry)
