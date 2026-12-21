@@ -139,14 +139,15 @@ public sealed class PolishEContractTests : IDisposable
         });
 
     [Fact]
-    public void DiagnosticsPolishSetsPrimaryCheckNowAndHidesEmptySessionFeedback() =>
+    public void DiagnosticsPolishUsesFlatCheckNowAndHidesEmptySessionFeedback() =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             using DiagnosticsPage page = new();
-            // S2: Check now is the single primary action.
+            // Check now belongs to the uniform Diagnostics action bar.
             Button checkNow = page.FindControl<Button>("RetryDiagnosticButton")!;
-            Assert.Contains("primary", checkNow.Classes);
+            Assert.Contains("bar-flat", checkNow.Classes);
+            Assert.DoesNotContain("primary", checkNow.Classes);
             // S3: Empty session messages expander stays hidden.
             Expander feedback = page.FindControl<Expander>("SessionFeedbackSection")!;
             Assert.False(feedback.IsVisible);
