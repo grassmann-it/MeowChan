@@ -179,18 +179,6 @@ byte-identical local originals share a tile, they keep separate occurrences.
 The dialog can show source tags for a verified matching Booru original, subject
 to the current content rules.
 
-<!-- RELEASE-GALLERY-1.2.0:START:help-booru-en -->
-<!--
-<table>
-  <tr><th>Booru Gallery (English)</th><th>Booru Watchers (English)</th></tr>
-  <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/booru-gallery-en-dark.png"><img src="../Assets/screenshots/1.2.0/booru-gallery-en-light.png" alt="MeowChan 1.2.0 — Booru search and inline gallery (English)"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/booru-watchers-en-dark.png"><img src="../Assets/screenshots/1.2.0/booru-watchers-en-light.png" alt="MeowChan 1.2.0 — Booru watchers overview (English)"></picture></td>
-  </tr>
-</table>
--->
-<!-- RELEASE-GALLERY-1.2.0:END -->
-
 ### Return to 1.1.3
 
 **No downgrade.** MeowChan 1.2.1 cannot convert its profile back for 1.1.3, and
@@ -377,18 +365,6 @@ erfordert die Freigabe zum Senden der Prüfsummen. **Alle Fundstellen…** zeigt
 Quelle, Instanz und Post. Identische Dateien können mehrere Fundstellen haben.
 Bei verifizierten Booru-Originalen gelten für sichtbare Quell-Tags die
 aktuellen Inhaltsregeln.
-
-<!-- RELEASE-GALLERY-1.2.0:START:help-booru-de -->
-<!--
-<table>
-  <tr><th>Booru-Galerie (Deutsch)</th><th>Booru-Watcher (Deutsch)</th></tr>
-  <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/booru-gallery-de-dark.png"><img src="../Assets/screenshots/1.2.0/booru-gallery-de-light.png" alt="MeowChan 1.2.0 — Booru-Suche und Galerie (Deutsch)"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/booru-watchers-de-dark.png"><img src="../Assets/screenshots/1.2.0/booru-watchers-de-light.png" alt="MeowChan 1.2.0 — Booru-Watcher-Übersicht (Deutsch)"></picture></td>
-  </tr>
-</table>
--->
-<!-- RELEASE-GALLERY-1.2.0:END -->
 
 ### Zu 1.1.3 zurückkehren
 
@@ -1798,18 +1774,6 @@ Pluginseite unterscheidet laufende Isolation (**Läuft nach wiederholten
 Abstürzen im eigenen Prozess**) von vorgemerkter Isolation (**Eigener Prozess
 für den nächsten Start vorgesehen**).
 
-<!-- RELEASE-GALLERY-1.2.0:START:help-plugins -->
-<!--
-<table>
-  <tr><th>Sources &amp; Plugins (English)</th><th>Pluginseite (Deutsch)</th></tr>
-  <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/plugins-en-dark.png"><img src="../Assets/screenshots/1.2.0/plugins-en-light.png" alt="MeowChan 1.2.0 — Sources and Plugins page (English)"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/plugins-de-dark.png"><img src="../Assets/screenshots/1.2.0/plugins-de-light.png" alt="MeowChan 1.2.0 — Quellen- und Pluginseite (Deutsch)"></picture></td>
-  </tr>
-</table>
--->
-<!-- RELEASE-GALLERY-1.2.0:END -->
-
 ### Additional sources and image filters
 
 For Dobrochan Refuge, add a board such as `https://rf.dobrochan.net/vichan/d/`
@@ -2990,18 +2954,6 @@ Status → Diagnostics does not re-enable acknowledged messages. Passive popup e
 not acknowledge a failure. Unstructured provider errors still distinguish their
 exact diagnostic text; changed error details can represent a separate occurrence.
 
-<!-- RELEASE-GALLERY-1.2.0:START:help-settings -->
-<!--
-<table>
-  <tr><th>Settings (English)</th><th>Einstellungen (Deutsch)</th></tr>
-  <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/settings-en-dark.png"><img src="../Assets/screenshots/1.2.0/settings-en-light.png" alt="MeowChan 1.2.0 — Settings editor (English)"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/settings-de-dark.png"><img src="../Assets/screenshots/1.2.0/settings-de-light.png" alt="MeowChan 1.2.0 — Einstellungen (Deutsch)"></picture></td>
-  </tr>
-</table>
--->
-<!-- RELEASE-GALLERY-1.2.0:END -->
-
 ### App themes and colors
 
 Open **Settings → Interface**. In the **Theme** list, choose **Dark**,
@@ -3557,18 +3509,6 @@ Systemproxy nicht. Kann der HTTP-Client keinen Proxy-Tunnel aufbauen, zeigt
 **Status → Diagnose** **Proxy-Tunnel fehlgeschlagen** an. Ein dabei
 angezeigter HTTP-Status stammt vom Proxy.
 
-<!-- RELEASE-GALLERY-1.2.0:START:help-status -->
-<!--
-<table>
-  <tr><th>Status &amp; Performance (English)</th><th>Status &amp; Leistung (Deutsch)</th></tr>
-  <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/status-performance-en-dark.png"><img src="../Assets/screenshots/1.2.0/status-performance-en-light.png" alt="MeowChan 1.2.0 — Status and Performance page (English)"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/status-performance-de-dark.png"><img src="../Assets/screenshots/1.2.0/status-performance-de-light.png" alt="MeowChan 1.2.0 — Status- und Leistungsseite (Deutsch)"></picture></td>
-  </tr>
-</table>
--->
-<!-- RELEASE-GALLERY-1.2.0:END -->
-
 ### Log files / Protokolldateien
 
 **Open log folder** opens the folder with MeowChan's log files in your file manager. You find it under
@@ -3978,33 +3918,15 @@ blur-background = true;
 
 ## Images, search and navigation
 
-The [interface screenshots](screenshots/README.md) show the 0.9.0 workspace,
-including Barebones and Advanced, the reader and gallery. Capture checkpoints,
-provenance and limits are recorded with the images. For the curated 1.2.0
-gallery (1600×1000, light/dark, English and German), see the
-[1.2.0 screenshot inventory](../Assets/screenshots/1.2.0/README.md).
+The [1.2.0 screenshots](../Assets/screenshots/1.2.0/README.md#promo-screenshots)
+show the Reader, Downloads, Gallery, Tagging and Booru with captions in English
+and German. The [0.9.0 screenshots](screenshots/README.md) also compare the
+Barebones and Advanced views.
 
-<!-- RELEASE-GALLERY-1.2.0:START:help-workspace -->
-<!--
-<table>
-  <tr><th>Downloads with Details (English)</th><th>Downloads mit Details (Deutsch)</th></tr>
-  <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/downloads-details-en-dark.png"><img src="../Assets/screenshots/1.2.0/downloads-details-en-light.png" alt="MeowChan 1.2.0 — Downloads with Details inspector (English)"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/downloads-details-de-dark.png"><img src="../Assets/screenshots/1.2.0/downloads-details-de-light.png" alt="MeowChan 1.2.0 — Downloads mit Details-Leiste (Deutsch)"></picture></td>
-  </tr>
-  <tr><th>Thread Reader (English)</th><th>Thread-Leser (Deutsch)</th></tr>
-  <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/reader-en-dark.png"><img src="../Assets/screenshots/1.2.0/reader-en-light.png" alt="MeowChan 1.2.0 — Thread Reader (English)"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/reader-de-dark.png"><img src="../Assets/screenshots/1.2.0/reader-de-light.png" alt="MeowChan 1.2.0 — Thread-Leser (Deutsch)"></picture></td>
-  </tr>
-  <tr><th>Media &amp; Gallery (English)</th><th>Medien-Galerie (Deutsch)</th></tr>
-  <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/media-gallery-en-dark.png"><img src="../Assets/screenshots/1.2.0/media-gallery-en-light.png" alt="MeowChan 1.2.0 — Media and Gallery viewer (English)"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/media-gallery-de-dark.png"><img src="../Assets/screenshots/1.2.0/media-gallery-de-light.png" alt="MeowChan 1.2.0 — Medien-Galerie (Deutsch)"></picture></td>
-  </tr>
-</table>
--->
-<!-- RELEASE-GALLERY-1.2.0:END -->
+**Deutsch:** Die [Screenshots zu 1.2.0](../Assets/screenshots/1.2.0/README.md#promo-screenshots)
+zeigen Reader, Downloads, Galerie, Taggen und Booru mit deutschen und englischen
+Bildunterschriften. Die [Screenshots zu 0.9.0](screenshots/README.md) vergleichen
+auch die Ansichten „Minimal“ und „Erweitert“.
 
 Choose **Read posts** to open the large thread reader across the work area, with
 readable posts and embedded media. Up/Down moves exactly one post. Left/Right
@@ -5345,18 +5267,6 @@ zurücknehmen kann (Standard 20, 1–100). Eine kleinere Zahl vergisst ältere
 Schritte, ohne die Warteschlange zu ändern. Wird ein Eintrag während des
 Durchgangs aus der Warteschlange entfernt, nimmt **Rückgängig** die neueste
 noch vorhandene Entscheidung zurück.
-
-<!-- RELEASE-GALLERY-1.2.0:START:help-tagging -->
-<!--
-<table>
-  <tr><th>Tagging (English)</th><th>Tagging (Deutsch)</th></tr>
-  <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/tagging-en-dark.png"><img src="../Assets/screenshots/1.2.0/tagging-en-light.png" alt="MeowChan 1.2.0 — Tagging queue and quick-tag panel (English)"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="../Assets/screenshots/1.2.0/tagging-de-dark.png"><img src="../Assets/screenshots/1.2.0/tagging-de-light.png" alt="MeowChan 1.2.0 — Tagging-Warteschlange und Schnell-Tagging (Deutsch)"></picture></td>
-  </tr>
-</table>
--->
-<!-- RELEASE-GALLERY-1.2.0:END -->
 
 ### Several files in a thread's media tab
 
