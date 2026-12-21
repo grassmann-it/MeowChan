@@ -57,7 +57,15 @@ public sealed class DialogFitCoverageTests
         {
             string source = File.ReadAllText(Source(path));
             Assert.Single(Regex.Matches(source, @"DialogFit\.OnOpen\(|DialogWindow\.Configure\(this"));
-            Assert.DoesNotContain("DialogFit.Apply(", source); // Opening is the moment; later calls would fight the user.
+            if (path == "Desktop/Views/About/AboutWindow.axaml.cs")
+            {
+                // The first reading tab gets one XL fit only if the overview was left at its opening size.
+                Assert.Single(Regex.Matches(source, @"DialogFit\.Apply\("));
+                Assert.Matches(@"(?ms)^    private void OnAboutTabChanged\([^\r\n]*\)\s*\{(?:(?!^    \}).)*"
+                    + @"if \(_overviewSize == ClientSize && WindowState == WindowState.Normal\)\s*"
+                    + @"DialogFit\.Apply\(this, WorkspaceMetrics\.DialogPreferredSize\(DialogSize\.XL\)\);\s*_overviewSize = null;", source);
+            }
+            else Assert.DoesNotContain("DialogFit.Apply(", source);
         }
         // The Booru viewer also clamps persisted bounds to the saved monitor before Show chooses where to open it.
         string viewer = File.ReadAllText(Source(BooruResultViewer));
