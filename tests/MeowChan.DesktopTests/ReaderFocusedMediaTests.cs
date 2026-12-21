@@ -58,7 +58,7 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
                     ReaderExpandReplies = autoOpenReplies,
                     ReaderFocusedMediaEnlarge = true,
                     ReaderFocusedMediaScalePercent = 100,
-                    ReaderMediaSidebar = false
+                    ReaderMediaSidebar = false, ReaderMediaSidebarClosedWide = true
                 };
                 ReaderSettingsPreferences.Apply(page, config);
                 window.Content = embedded ? page : page.DetachReader();
@@ -392,7 +392,7 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
             {
                 Config config = new()
                 {
-                    ReaderMediaSidebar = false,
+                    ReaderMediaSidebar = false, ReaderMediaSidebarClosedWide = true,
                     ReaderExpandReplies = tallPost,
                     ReaderFoldLines = 100,
                     ReaderFocusedPostTopPaddingPercent = paddingPercent
