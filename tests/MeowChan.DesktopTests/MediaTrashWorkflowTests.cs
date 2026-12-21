@@ -598,9 +598,9 @@ public sealed class MediaTrashWorkflowTests
         using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
             lease.RunStoreWrite(admission, () => { new LegacyTrashStore(lease).Insert(reservation); return true; });
         page.Grid.Selection.SelectRange(0, 1);
-        Button move = Find<Button>(page, "MediaSelectionTrash");
-        await BooruTestSupport.WaitAsync(() => move.IsEffectivelyEnabled && move.IsEffectivelyVisible, "batch command available");
-        Click(move);
+        await BooruTestSupport.WaitAsync(() => page.GetVisualDescendants().OfType<Button>().SingleOrDefault(button =>
+            button.Name == "MediaSelectionTrash") is { IsEffectivelyEnabled: true, IsEffectivelyVisible: true }, "batch command available");
+        Click(Find<Button>(page, "MediaSelectionTrash"));
         await BooruTestSupport.WaitAsync(() => Undo() != null, "one parked file can be undone after hitting capacity");
         Assert.Equal(Texts.T("mediaTrash.moved", 1), Undo()!.Message);
         LegacyTrashEntry parked = Assert.Single(await host.ReadLegacyTrashAsync(), entry => entry.Phase == LegacyTrashPhase.Parked);

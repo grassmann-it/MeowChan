@@ -1083,9 +1083,11 @@ public sealed class MediaPageContentBoundaryTests
         Assert.Contains("media.toolbar.albums", page.HeaderMoreIds);
         page.Grid.Selection.Select(0);
         window.UpdateLayout();
-        Button addToAlbum = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaSelectionAddToAlbum");
-        await BooruTestSupport.WaitAsync(() => addToAlbum.IsEffectivelyVisible || page.SelectionMoreIds.Contains("media.selection.album-add"),
+        Button? AlbumAction() => page.GetVisualDescendants().OfType<Button>().SingleOrDefault(button => button.Name == "MediaSelectionAddToAlbum");
+        await BooruTestSupport.WaitAsync(() => AlbumAction() is { } action
+            && (action.IsEffectivelyVisible || page.SelectionMoreIds.Contains("media.selection.album-add")),
             "the album action to be placed in the selection toolbar");
+        Button addToAlbum = Assert.IsType<Button>(AlbumAction());
         Assert.True(addToAlbum.IsEffectivelyVisible ^ page.SelectionMoreIds.Contains("media.selection.album-add"));
         MediaLibraryEntry[] ordered = page.ShownEntries.OrderByDescending(entry => entry.BooruPostId, StringComparer.Ordinal).ToArray();
         Assert.Equal(2, ordered.Length);

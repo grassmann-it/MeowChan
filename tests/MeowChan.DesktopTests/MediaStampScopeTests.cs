@@ -190,6 +190,7 @@ public sealed class MediaStampScopeTests
         Assert.Equal(Texts.T("media.matches.taggable", "2", "3"), scope.Text);
         string[] admittedPosts = ["101", "102"];
         Assert.Equal(admittedPosts, page.Tiles.Select(tile => tile.Entry.BooruPostId).Order(StringComparer.Ordinal));
+        await MediaPageSelectionLayoutTests.WaitForSelectionRowAsync(page);
         Button selectionMore = ById<Button>(page, "MediaSelectionMore");
         Assert.StartsWith(Texts.T("workview.pageActions", Texts.T("nav.media")) + " · ", AutomationProperties.GetName(more));
         int overflowCount = page.SelectionMoreIds.Count;
@@ -319,6 +320,7 @@ public sealed class MediaStampScopeTests
         Assert.False(MatchItem(flyout, "MediaStampTagAll").IsEnabled);
         Assert.False(MatchItem(flyout, "MediaStampStampAll").IsEnabled);
         flyout.Hide();
+        await MediaPageSelectionLayoutTests.WaitForSelectionRowAsync(page);
         Assert.False(ById<Button>(page, "MediaStampApply").IsEnabled);
         PressMediaStamp(grid);
         Assert.False(ById<Button>(page, "MediaStampUndo").IsEffectivelyVisible);
@@ -794,6 +796,7 @@ public sealed class MediaStampScopeTests
         Assert.Null(page.AddFilterTerm(MediaFilterTerm.InThread(fixture.Entries[2].Key.Thread)));
         await page.PresentTask;
         page.Grid.SelectedIndex = 0;
+        await MediaPageSelectionLayoutTests.WaitForSelectionRowAsync(page);
         Button apply = ById<Button>(page, "MediaStampApply");
         var (entered, release) = HoldStampWrite(session, Assert.IsType<MediaTagSubject.Local>(fixture.Subjects[2]));
         PrivateTagStoreSnapshot before = Snapshot(session);

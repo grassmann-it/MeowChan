@@ -18,6 +18,16 @@ namespace MeowChan.DesktopTests;
 [Collection("Booru exact navigation")]
 public sealed class MediaPageSelectionLayoutTests
 {
+    internal static async Task WaitForSelectionRowAsync(MediaPage page)
+    {
+        var selection = page.SelectedTiles.ToArray();
+        Assert.NotEmpty(selection);
+        await BooruTestSupport.WaitAsync(() => page.GetVisualDescendants().OfType<Grid>()
+            .SingleOrDefault(grid => grid.Name == "MediaSelectionRow") is { IsEffectivelyVisible: true },
+            "the first Media selection row");
+        Assert.Equal(selection, page.SelectedTiles.ToArray());
+    }
+
     [Fact]
     public void TheSelectionAndSummaryShareTheTagSearchCentreAcrossWidths() => BooruComponentDispatcher.Run(() =>
     {

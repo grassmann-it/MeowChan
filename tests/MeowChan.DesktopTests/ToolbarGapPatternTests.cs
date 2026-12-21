@@ -323,8 +323,9 @@ public sealed class ToolbarGapPatternTests
 
     [Fact]
     public void MediaMoreButtonsFollowTheirRemainingActionsWhenMovingToolsToTheBar() =>
-        RateAndTagWindowFixture.RunMediaPage((window, page, _) =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page, _) =>
         {
+            await MediaPageSelectionLayoutTests.WaitForSelectionRowAsync(page);
             ToolbarLayoutSet previous = ToolbarCustomization.Current;
             Button header = Find("MediaMore");
             Button selection = Find("MediaSelectionMore");
@@ -358,8 +359,6 @@ public sealed class ToolbarGapPatternTests
                 }
             }
             finally { ToolbarCustomization.Load(previous.Format()); }
-
-            return Task.CompletedTask;
 
             Button Find(string name) => Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == name);
 
