@@ -406,6 +406,7 @@ public sealed class PageHeaderContractTests
         WithTaggingPage(width, async (host, page, window) =>
         {
             page.ReadPanelLayout = () => MediaPageLayout.Standard with { PanelWidth = 360, PanelSide = MediaPanelSide.Right };
+            page.ConfigurePanelInfo(ReaderMediaPreferences.From(host.Config) with { TaggingPagePanelClosedWide = !panel });
             page.RestorePanelEnabled(panel);
             TagQueueItem reviewed = Item(1), pending = Item(2);
             await host.EnqueueTagQueueAsync([reviewed, pending]);

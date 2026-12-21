@@ -37,7 +37,8 @@ public sealed class TaggingPageProgressLayoutTests
         using TempDirectory profile = new();
         new Config
         {
-            DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced", TaggingPagePanel = false
+            DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced",
+            TaggingPagePanel = false, TaggingPagePanelClosedWide = true
         }.SaveConfig(profile.Path);
         BooruComponentDispatcher.Wait(ExerciseAsync());
 
@@ -129,11 +130,18 @@ public sealed class TaggingPageProgressLayoutTests
                         }
 
                         // Exercise the widest numeric format in the arranged header without persisting a 50,000-row queue.
-                        count.Text = Texts.T("tagging.page.progress.compact",
+                        // Changing the denominator also changes the reserved slot, as in TaggingPage.Render.
+                        var counter = Assert.IsType<TaggingHeaderCounter>(count);
+                        string maximum = Texts.T("tagging.page.progress.compact",
                             Config.TagQueueLimitMaximum, Config.TagQueueLimitMaximum);
+                        counter.Text = maximum;
+                        counter.Reserve(maximum);
+                        header.InvalidateMetrics();
                         window.UpdateLayout();
                         CheckGeometry(header, bar, count, page.StartButton, $"{language}/{width}/{scale} (queue limit)");
-                        count.Text = compact;
+                        counter.Text = compact;
+                        counter.Reserve(Texts.T("tagging.page.progress.compact", 201, 201));
+                        header.InvalidateMetrics();
                         window.UpdateLayout();
                     }
                 }
@@ -169,6 +177,7 @@ public sealed class TaggingPageProgressLayoutTests
         Assert.InRange(track.Width, TaggingHeaderSettings.ProgressTrackFloor - 1, TaggingHeaderSettings.ProgressTrackMax + 1);
         Assert.True(available.Contains(number), $"{stage} · {number}");
         Assert.InRange(number.X - track.Right, 3, 5);
+        Assert.True(Math.Abs(track.Center.Y - start.Center.Y) <= 1, $"{stage} start {start} track {track} count {number}");
         Assert.InRange(track.X - start.Right, 7, 9);
         Assert.InRange(Math.Abs(number.Center.Y - track.Center.Y), 0, 1);
         TextLayout layout = count.TextLayout;
