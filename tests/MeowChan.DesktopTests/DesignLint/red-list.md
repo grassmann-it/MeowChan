@@ -14,81 +14,53 @@ which shortens this list and `design-lint-baseline.txt`. Line numbers are for or
 | `color-hex` | 0 | 0 | Workspace brushes |
 | `color-code` | 0 | 0 | Workspace brushes |
 | `spacing-off-grid` | 0 | 0 | P7: 0/2/4/8/12/16/24/32 or Inset token |
-| `glyph-icon` | 3 | 3 | P6: catalog path icon |
-| `row-height-literal` | 2 | 2 | P7: WorkspaceMetrics |
-| `control-height-literal` | 9 | 6 | P1: Workspace.Size token |
+| `glyph-icon` | 2 | 2 | P6: catalog path icon |
+| `chevron-geometry` | 0 | 0 | IconCatalog chevron role |
+| `row-height-literal` | 0 | 0 | P7: WorkspaceMetrics |
+| `control-height-literal` | 2 | 1 | P1: Workspace.Size token |
 | `page-inset` | 2 | 2 | P2: Workspace.Inset.Page |
-| **total** | **16** | 11 | |
+| `panel-text-style` | 0 | 0 | panel text class |
+| `radius-literal` | 0 | 0 | TS-20 / P6: Workspace.Shape.Radius.* role |
+| `legacy-radius-key` | 0 | 0 | P6: Workspace.Shape.Radius.* family |
+| `static-structural-token` | 0 | 0 | TS-70: DynamicResource for live tokens |
+| **total** | **6** | 5 | |
 
 ## Counts per file
 
-| File | `font-size-literal` | `font-size-off-scale` | `color-hex` | `color-code` | `spacing-off-grid` | `glyph-icon` | `row-height-literal` | `control-height-literal` | `page-inset` | total |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `Desktop/Views/Rules/RulesPage.axaml` |  |  |  |  |  |  |  | 3 |  | 3 |
-| `Desktop/GalleryViewer.Overlay.cs` |  |  |  |  |  |  |  | 2 |  | 2 |
-| `Desktop/Views/Diagnostics/DiagnosticsPage.axaml` |  |  |  |  |  |  | 1 | 1 |  | 2 |
-| `Desktop/Views/Settings/SettingsEditor.axaml` |  |  |  |  |  |  |  | 1 | 1 | 2 |
-| `Desktop/GalleryViewer.cs` |  |  |  |  |  | 1 |  |  |  | 1 |
-| `Desktop/Shell/MainWindow.axaml` |  |  |  |  |  |  |  | 1 |  | 1 |
-| `Desktop/Views/Admission/BoardAdmissionWindow.cs` |  |  |  |  |  |  |  | 1 |  | 1 |
-| `Desktop/Views/Media/BooruMediaDetailsDialog.cs` |  |  |  |  |  | 1 |  |  |  | 1 |
-| `Desktop/Views/Media/MediaPage.cs` |  |  |  |  |  |  |  |  | 1 | 1 |
-| `Desktop/Views/Statistics/StatisticsPage.axaml` |  |  |  |  |  |  | 1 |  |  | 1 |
-| `Desktop/Views/Statistics/StatisticsPage.axaml.cs` |  |  |  |  |  | 1 |  |  |  | 1 |
+| File | `font-size-literal` | `font-size-off-scale` | `color-hex` | `color-code` | `spacing-off-grid` | `glyph-icon` | `chevron-geometry` | `row-height-literal` | `control-height-literal` | `page-inset` | `panel-text-style` | `radius-literal` | `legacy-radius-key` | `static-structural-token` | total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `Desktop/GalleryViewer.Overlay.cs` |  |  |  |  |  |  |  |  | 2 |  |  |  |  |  | 2 |
+| `Desktop/GalleryViewer.cs` |  |  |  |  |  | 1 |  |  |  |  |  |  |  |  | 1 |
+| `Desktop/Views/Media/BooruMediaDetailsDialog.cs` |  |  |  |  |  | 1 |  |  |  |  |  |  |  |  | 1 |
+| `Desktop/Views/Media/MediaPage.cs` |  |  |  |  |  |  |  |  |  | 1 |  |  |  |  | 1 |
+| `Desktop/Views/Settings/SettingsEditor.axaml` |  |  |  |  |  |  |  |  |  | 1 |  |  |  |  | 1 |
 
 ## Violations per file
 
 ### `Desktop/GalleryViewer.Overlay.cs` (2)
 
-- `control-height-literal`: L131 `Button Height=44`, L131 `Button MinHeight=44`
+- `control-height-literal`: L229 `Button Height=44`, L229 `Button MinHeight=44`
 
 ### `Desktop/GalleryViewer.cs` (1)
 
-- `glyph-icon`: L410 `"−(U+2212)"`
-
-### `Desktop/Shell/MainWindow.axaml` (1)
-
-- `control-height-literal`: L24 `Button Height="34"`
-
-### `Desktop/Views/Admission/BoardAdmissionWindow.cs` (1)
-
-- `control-height-literal`: L314 `Button MinHeight=32`
-
-### `Desktop/Views/Diagnostics/DiagnosticsPage.axaml` (2)
-
-- `row-height-literal`: L44 `RowHeight="44"`
-- `control-height-literal`: L86 `TextBox MinHeight="36"`
+- `glyph-icon`: L515 `"−(U+2212)"`
 
 ### `Desktop/Views/Media/BooruMediaDetailsDialog.cs` (1)
 
-- `glyph-icon`: L172 `"×(U+00D7)"`
+- `glyph-icon`: L238 `"×(U+00D7)"`
 
 ### `Desktop/Views/Media/MediaPage.cs` (1)
 
 - `page-inset`: L1 `no reference to Workspace.Inset.Page`
 
-### `Desktop/Views/Rules/RulesPage.axaml` (3)
+### `Desktop/Views/Settings/SettingsEditor.axaml` (1)
 
-- `control-height-literal`: L18 `TagInput style MinHeight="32"`, L218 `Button MinHeight="24"`, L231 `Button MinHeight="24"`
-
-### `Desktop/Views/Settings/SettingsEditor.axaml` (2)
-
-- `control-height-literal`: L18 `ToggleButton style MinHeight="34"`
-- `page-inset`: L62 `Grid no inset`
-
-### `Desktop/Views/Statistics/StatisticsPage.axaml` (1)
-
-- `row-height-literal`: L156 `RowHeight="34"`
-
-### `Desktop/Views/Statistics/StatisticsPage.axaml.cs` (1)
-
-- `glyph-icon`: L182 `"−(U+2212)"`
+- `page-inset`: L218 `Grid no inset`
 
 ## Permanent exceptions (documented, not debt)
 
 - `color-code` in `Desktop/VideoPlayMark.cs` (Color.FromArgb): Video play badge on arbitrary media (palette item 4).
 - `color-code` in `Desktop/VideoPlayMark.cs` (Brushes.White): Play triangle of the video badge (palette item 4).
-- `color-code` in `Desktop/GalleryViewer.Favorites.cs` (Color.FromArgb): Favourite badge on media (palette item 5).
 - `color-code` in `Desktop/GalleryViewer.Favorites.cs` (Brushes.White): Favourite badge star (palette item 5; GalleryFavoriteStateTests pins it).
 - `color-code` in `Desktop/GalleryViewer.Overlay.cs` (Color.FromArgb): Edge hint over media (palette item 6) and overlay tone alpha.
 - `color-code` in `Desktop/GalleryViewer.Overlay.cs` (Color.FromRgb): Edge hint and fallback tone when the Workspace.Overlay resource is missing.
@@ -99,6 +71,8 @@ which shortens this list and `design-lint-baseline.txt`. Line numbers are for or
 - `color-hex` in `Desktop/Theming/ThemeAccentPresets.cs` (): Accent preset values of Light and Dark, one place, gate-tested.
 - `color-code` in `Desktop/Controls/GalleryFilmstrip.cs` (Colors.Black): Opacity-mask gradient of the faded strip ends (GL5e), not a visible colour.
 - `glyph-icon` in `Desktop/Commands/EffectiveShortcutBindings.cs` (): Modifier and navigation key symbols (⌘ ⌥ ⇧ ← ↑ ...) in shortcut gesture text.
+- `spacing-off-grid` in `Desktop/Views/Archive/ArchivePage.axaml` (Padding="3"): Reader navigation capsule inset: keeps the pinned 40 dip bar height (ReaderNavigationBarTests).
+- `glyph-icon` in `Desktop/Localization/PlatformKeyNames.cs` (): The macOS Option key symbol (⌥) as the modifier name inside running texts, the same glyph as the shortcut labels.
 
 ## Layout contracts (documented, not debt)
 
