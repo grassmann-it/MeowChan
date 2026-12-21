@@ -285,12 +285,19 @@ public sealed class ArchiveReaderPopupToggleTests
             button => button.Name == "ReaderMediaSidebarToggle");
         Assert.Equal("reader.toolbar.media-sidebar", WorkViewElement.GetId(toggle));
         Assert.True(toggle.IsEffectivelyVisible && toggle.IsEffectivelyEnabled);
-        bool original = page.ReaderMedia.Sidebar;
+        bool wide = width == 1920;
+        bool original = page.IsMediaSidebarShown;
+        bool narrowChoice = page.ReaderMedia.Sidebar;
+        bool closedWide = page.ReaderMedia.SidebarClosedWide;
         Click(fixture, toggle);
-        Assert.Equal(!original, page.ReaderMedia.Sidebar);
+        Assert.Equal(!original, page.IsMediaSidebarShown);
+        Assert.Equal(wide ? narrowChoice : !narrowChoice, page.ReaderMedia.Sidebar);
+        Assert.Equal(wide ? !closedWide : closedWide, page.ReaderMedia.SidebarClosedWide);
         Assert.False(page.IsQuickSettingsOpen);
         Click(fixture, toggle);
-        Assert.Equal(original, page.ReaderMedia.Sidebar);
+        Assert.Equal(original, page.IsMediaSidebarShown);
+        Assert.Equal(narrowChoice, page.ReaderMedia.Sidebar);
+        Assert.Equal(closedWide, page.ReaderMedia.SidebarClosedWide);
         Assert.False(page.IsQuickSettingsOpen);
     });
 
