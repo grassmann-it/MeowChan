@@ -358,13 +358,16 @@ public sealed class DownloadsDetailsDockTests
     });
 
     [Fact]
-    public void LockingFullHeightDetailsRestoresTheDownloadListAndPreviousDockSize() => RunWithGrid(fixture =>
+    public void LockingFullHeightDetailsRestoresTheDownloadListAndPreviousDockSize() => RunWithGrid(async fixture =>
     {
         var config = fixture.Window.SessionHost.Config;
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
         config.DownloadsDetailsDockSize = DetailsDockSize.Half;
         Open(fixture, 1920, 1000);
         Border panel = fixture.Find<Border>("WorkspaceInspector");
+        // Opening and resizing the inspector can still publish an earlier preference snapshot.
+        await fixture.Window.SessionHost.FlushPreferencesAsync();
+        fixture.Layout();
         double height = panel.Bounds.Height;
         object? selection = fixture.Threads.SelectedItem;
         Button full = fixture.Find<Button>("DownloadsDetailsFull");
@@ -388,7 +391,8 @@ public sealed class DownloadsDetailsDockTests
         Assert.Same(selection, fixture.Threads.SelectedItem);
         Assert.Equal(DetailsDockSize.Half, config.DownloadsDetailsDockSize);
         Assert.Equal(height, panel.Bounds.Height, 1);
-        return Task.CompletedTask;
+        await fixture.Window.SessionHost.FlushPreferencesAsync();
+        Assert.True(Config.LoadConfig(config.ProfileDirectory!).DownloadsLayoutLocked);
     });
 
     [Theory]
