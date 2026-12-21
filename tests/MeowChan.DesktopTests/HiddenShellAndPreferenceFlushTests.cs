@@ -134,9 +134,16 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
             var close = typeof(DesktopSessionHost).GetMethod("CloseProjectionAsync",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             await (Task)close.Invoke(host, null)!;
-            await WaitIdleRowsAsync(main);
+            // Closing the publisher does not drain its last coalesced UI update. An idle
+            // shell can still be showing the preceding version until that update starts.
+            var applied = typeof(MainWindow).GetField("_appliedSessionProjection",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            DesktopSessionProjection final = host.Projection;
+            await BooruTestSupport.WaitAsync(() => !main.SessionRowsApplying
+                && applied.GetValue(main) is DesktopSessionProjection rows
+                && rows.Epoch == final.Epoch && rows.Version == final.Version, "the last published download rows");
             int framesBefore = main.SessionRowFramesBegun;
-            long version = host.Projection.Version;
+            long version = final.Version;
             main.Hide();
             main.Show();
             await Task.Delay(300);
