@@ -270,6 +270,8 @@ public sealed class SideAutomaticSectionsTests
                 window.PlatformImpl!.Activated?.Invoke();
                 BooruComponentDispatcher.Wait(page.ActivateAsync());
                 ContextGestures.Settle(window);
+                Assert.False(page.IsThreadListStrip);
+                BooruComponentDispatcher.Wait(page.LoadThreadAsync(new ResourceId("4chan", "s", "4001")));
                 ContextGestures.Settle(window);
 
                 SearchBox search = page.FindControl<SearchBox>("ArchiveSearchText")!;
