@@ -961,6 +961,10 @@ public partial class ArchivePage
         if (shown)
         {
             _sidebarThrottle.Reset();
+            // The first selection can precede the sidebar mount. Its immediate preview
+            // also starts the follow interval, just like a selection in an open sidebar.
+            if (!ArchiveMediaTab.IsSelected && ArchivePosts.SelectedItem is ArchivePostRow { ShowsMedia: true })
+                _sidebarThrottle.Request(ReaderMonotonicMilliseconds());
             _sidebarPostKey = null;
             RefreshMediaSidebar();
         }
