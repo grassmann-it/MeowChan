@@ -409,7 +409,7 @@ public sealed class MediaTileEnterTests
             Set("_panelWanted", row);
             _page.ApplySavedPanelWidth(_page.PageLayout.PanelWidth);
             ReaderMediaSidebar panel = PanelView = Assert.IsType<ReaderMediaSidebar>(_page.Panel);
-            typeof(MediaPage).GetMethod("DescribePanel", InstanceNonPublic)!.Invoke(_page, [panel, row, false]);
+            typeof(MediaPage).GetMethod("DescribePanel", InstanceNonPublic)!.Invoke(_page, [panel, row, false, false]);
             if (withPicture)
             {
                 // The panel borrows the fixture's picture until the page releases it.
