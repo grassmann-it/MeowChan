@@ -227,15 +227,16 @@ public sealed class NarrowContentLayoutTests
                 TaggingHeaderPair boxes = Assert.IsType<TaggingHeaderPair>(controls.Single(control => control.Name == "TaggingResultFilters"));
                 Assert.Equal(new Control[] { page.GroupBox, page.FilterBox }, boxes.Children);
                 Assert.Equal(WorkspaceMetrics.Space8, boxes.Gap);
-                Assert.Equal(160d, page.GroupBox.MaxWidth);
-                Assert.Equal(144d, page.FilterBox.MaxWidth);
+                const double iconSpace = WorkspaceMetrics.IconNormal + WorkspaceMetrics.IconTextGap;
+                Assert.Equal(160d + iconSpace, page.GroupBox.MaxWidth);
+                Assert.Equal(144d + iconSpace, page.FilterBox.MaxWidth);
                 Layout(boxes, 240);
                 Assert.Equal(120d, page.GroupBox.Bounds.Width, 1);
                 Assert.Equal(112d, page.FilterBox.Bounds.Width, 1);
                 Assert.Equal(8d, page.FilterBox.Bounds.Left - page.GroupBox.Bounds.Right, 1);
                 Layout(boxes, 400);
-                Assert.Equal(160d, page.GroupBox.Bounds.Width, 1);
-                Assert.Equal(144d, page.FilterBox.Bounds.Width, 1);
+                Assert.Equal(160d + iconSpace, page.GroupBox.Bounds.Width, 1);
+                Assert.Equal(144d + iconSpace, page.FilterBox.Bounds.Width, 1);
                 Assert.Equal(8d, page.FilterBox.Bounds.Left - page.GroupBox.Bounds.Right, 1);
                 Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(page.GroupBox) as string));
                 Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(page.FilterBox) as string));
@@ -424,6 +425,7 @@ public sealed class NarrowContentLayoutTests
             string longGroup = new('W', host.Config.TagQueueGroupNameLimit);
             BooruComponentDispatcher.Wait(host.CreateTagQueueGroupAsync(longGroup, [item.Key]));
             page = new TaggingPage(host);
+            page.ConfigurePanelInfo(ReaderMediaPreferences.From(host.Config) with { TaggingPagePanelClosedWide = true });
             page.RestorePanelEnabled(false);
             window.Content = page;
             window.Show();
@@ -440,11 +442,13 @@ public sealed class NarrowContentLayoutTests
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
 
+                Assert.False(page.IsPanelShown);
                 Rect group = BoundsIn(page.GroupBox, page.Header);
                 Rect filter = BoundsIn(page.FilterBox, page.Header);
                 var planned = Assert.Single(page.Header.Plan!.Placements, slot => slot.Group == TaggingHeaderGroup.Filters);
-                Assert.InRange(group.Width, 119, 161);
-                Assert.InRange(filter.Width, 111, 145);
+                const double iconSpace = WorkspaceMetrics.IconNormal + WorkspaceMetrics.IconTextGap;
+                Assert.InRange(group.Width, 119, 161 + iconSpace);
+                Assert.InRange(filter.Width, 111, 145 + iconSpace);
                 if (expectMinimum)
                 {
                     Assert.InRange(group.Width, 119, 121);
