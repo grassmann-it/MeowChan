@@ -821,7 +821,16 @@ internal sealed class MediaAlbumsDialog : Window
         {
             _albums.ScrollIntoView(album);
             _albums.UpdateLayout();
-            if (_albums.ContainerFromItem(album)?.Focus(NavigationMethod.Tab) == true || _albums.Focus(NavigationMethod.Tab)) return;
+            FocusAlbumRow(album);
+            // FitAlbumLists can resize the dialog after the row has already taken focus.
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (!_closed && IsActive && ReferenceEquals(SelectedAlbum, album)
+                    && _albums.IsEffectivelyEnabled && _albums.IsEffectivelyVisible
+                    && FocusManager?.GetFocusedElement() == null)
+                    FocusAlbumRow(album);
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
+            return;
         }
         if (_reload.IsVisible && _reload.IsEnabled) _reload.Focus();
         else if (_create.IsEnabled)
@@ -836,6 +845,12 @@ internal sealed class MediaAlbumsDialog : Window
                 }, Avalonia.Threading.DispatcherPriority.Loaded);
         }
         else if (_close.IsEnabled) _close.Focus();
+    }
+
+    private void FocusAlbumRow(SavedMediaAlbum album)
+    {
+        if (_albums.ContainerFromItem(album)?.Focus(NavigationMethod.Tab) != true)
+            _albums.Focus(NavigationMethod.Tab);
     }
 
     private void SetError(string text)
