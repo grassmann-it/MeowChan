@@ -376,8 +376,10 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task AllCatalogPreviewsGetTheEighthSlotWhileArchiveReadingCanBeCanceled()
+    public void AllCatalogPreviewsGetTheEighthSlotWhileArchiveReadingCanBeCanceled() => BooruComponentDispatcher.Run(async () =>
     {
+        using var platform = BooruReviewTestPlatform.Enter();
+        using var shortcuts = new ShortcutTestState();
         using var profile = new TempDirectory();
         BoardArchiveHostTests.Configure(profile.Path);
         var requests = new ConcurrentQueue<string>();
@@ -387,7 +389,7 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
             requests.Enqueue(board);
             if (board == "g") await releaseFirst.Task.WaitAsync(token);
         });
-        await using var host = OwnedUiDispatcher.CreateHost(() => new DesktopSessionHost(profile.Path, [provider]));
+        await using var host = new DesktopSessionHost(profile.Path, [provider]);
         await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(45));
         Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
 
@@ -400,47 +402,64 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
         try
         {
             Assert.Equal(7, host.AcceptedCommandCount);
-            // archive.db runs in WAL mode, where BEGIN EXCLUSIVE no longer blocks passive readers;
-            // drain the in-process database gate so the archive reader stays pending until Cancel.
-            using (ProfileDatabaseGate.ForDatabase(Path.Combine(profile.Path, "archive.db")).Drain())
-            {
-                Run(() =>
+            const string secondBoard = "https://boards.4chan.org/p/";
+            var archiveOpened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var previews = new List<Task<BoardAdmissionPreview>>();
+            var starts = new List<(string Kind, string Url)>();
+            CancellationToken searchToken = default;
+            using var dialog = new BoardAdmissionWindow([Board, secondBoard], _ => BoardAdmissionPolicy.All,
+                (url, token) =>
                 {
-                    const string secondBoard = "https://boards.4chan.org/p/";
-                    var starts = new List<(string Kind, string Url)>();
-                    CancellationToken searchToken = default;
-                    using var dialog = new BoardAdmissionWindow([Board, secondBoard], _ => BoardAdmissionPolicy.All,
-                        (url, token) =>
-                        {
-                            starts.Add(("preview", url));
-                            return host.PreviewBoardAdmissionAsync(url, token);
-                        }, true, suggest: (url, token) =>
-                        {
-                            starts.Add(("archive", url));
-                            searchToken = token;
-                            return search = host.ReadBoardTitleSuggestionsAsync(url, token);
-                        });
-                    dialog.Show();
+                    starts.Add(("preview", url));
+                    var preview = host.PreviewBoardAdmissionAsync(url, token);
+                    previews.Add(preview);
+                    return preview;
+                }, true, suggest: (url, token) =>
+                {
+                    starts.Add(("archive", url));
+                    searchToken = token;
+                    // Hold only this read. Draining the whole profile can also block
+                    // startup work, and WaitingReaders can refer to an unrelated query.
+                    var observer = ArchiveSql.ConnectionOpenedForTests;
+                    var previous = observer.Value;
                     try
                     {
-                        Layout(dialog);
-                        Assert.Equal(("preview", Board), starts[0]);
-                        Button apply = Find<Button>(dialog, "BoardAdmissionApply");
-                        Assert.Equal(8, host.AcceptedCommandCount);
-                        Assert.False(search!.IsCompleted);
-                        Assert.False(apply.IsEnabled);
-                        releaseFirst.SetResult();
-                        BooruComponentDispatcher.WaitUntil(() => apply.IsEnabled, "both required previews to load");
-                        Assert.Equal(new[] { Board, secondBoard }, starts.Where(entry => entry.Kind == "preview").Select(entry => entry.Url));
-                        Assert.Equal(Board, Assert.Single(starts, entry => entry.Kind == "archive").Url);
-                        Assert.Equal(7, host.AcceptedCommandCount);
-                        Assert.False(search!.IsCompleted);
-                        Click(Find<Button>(dialog, "BoardAdmissionCancel"));
-                        Assert.True(searchToken.IsCancellationRequested);
+                        observer.Value = _ =>
+                        {
+                            archiveOpened.TrySetResult();
+                            // Leave cancellation to the real archive reader.
+                            token.WaitHandle.WaitOne(TimeSpan.FromSeconds(5));
+                        };
+                        return search = host.ReadBoardTitleSuggestionsAsync(url, token);
                     }
-                    finally { if (dialog.IsVisible) dialog.Close(); }
+                    finally { observer.Value = previous; }
                 });
+            dialog.Show();
+            try
+            {
+                Layout(dialog);
+                Assert.Equal(("preview", Board), starts[0]);
+                Button apply = Find<Button>(dialog, "BoardAdmissionApply");
+                // Admission alone does not mean either read has actually started.
+                await BooruComponentDispatcher.WaitUntilAsync(
+                    () => requests.TryPeek(out string? first) && first == "g" && archiveOpened.Task.IsCompleted,
+                    "the first catalog request and the blocked archive reader");
+                Assert.Equal(8, host.AcceptedCommandCount);
+                Assert.False(search!.IsCompleted);
+                Assert.False(apply.IsEnabled);
+                releaseFirst.SetResult();
+                await BooruComponentDispatcher.WaitUntilAsync(() => apply.IsEnabled || previews.Any(task => task.IsFaulted),
+                    "both required previews to load");
+                await Task.WhenAll(previews);
+                Assert.True(apply.IsEnabled);
+                Assert.Equal(new[] { Board, secondBoard }, starts.Where(entry => entry.Kind == "preview").Select(entry => entry.Url));
+                Assert.Equal(Board, Assert.Single(starts, entry => entry.Kind == "archive").Url);
+                Assert.Equal(7, host.AcceptedCommandCount);
+                Assert.False(search!.IsCompleted);
+                Click(Find<Button>(dialog, "BoardAdmissionCancel"));
+                Assert.True(searchToken.IsCancellationRequested);
             }
+            finally { if (dialog.IsVisible) dialog.Close(); }
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => search!);
             Assert.Equal(ExpectedCatalogRequests, requests.ToArray());
         }
@@ -449,7 +468,7 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
             commandGate.Release();
             await Task.WhenAll(parked).WaitAsync(TimeSpan.FromSeconds(45));
         }
-    }
+    });
 
     private sealed class CatalogFixtureProvider(Func<string, CancellationToken, Task> read) : FourChanImageBoard
     {
