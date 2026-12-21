@@ -1169,7 +1169,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         if (_loading is { } loading)
         {
             _loading = null;
-            _ = loading.CancelAndReleaseAsync();
+            OpenActions.Start(loading.CancelAndReleaseAsync, "media.thumbnail.cancel");
         }
         _tile.SetLoading(false);
         _tile.Thumbnail = null;
