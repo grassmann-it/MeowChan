@@ -4,6 +4,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 
 namespace MeowChan.DesktopTests;
 
@@ -129,6 +130,10 @@ public sealed class MediaMultiSelectionCommandTests
     {
         fixture.Grid.Selection.Select(0);
         fixture.Grid.Selection.Select(2);
+        // Attach the grid to the page so its tunnel handler supplies the Media key context for F.
+        fixture.Page.ApplyTemplate();
+        fixture.Page.Presenter!.UpdateChild();
+        Assert.Contains(fixture.Page, fixture.Grid.GetVisualAncestors());
         KeyModifiers resolvedModifiers = WithPlatformPrimary(modifiers);
         fixture.Press(fixture.Container(0), key, resolvedModifiers);
         Assert.True(fixture.LastHandled, $"The Media grid did not handle {resolvedModifiers} + {key} with two selected tiles.");
