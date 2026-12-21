@@ -17,6 +17,8 @@ internal sealed partial class GalleryViewer
 {
     private FocusTagTransfer? _focusTagTransfer;
     private GalleryEntry? _focusTagSource;
+    private GalleryEntry? _copyingFocusTagsFor;
+    private bool _refreshAfterFocusCopy;
     private readonly Grid _previousTagsRow = new()
     {
         Name = "GalleryFocusPreviousTags", ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8, IsVisible = false
@@ -84,27 +86,38 @@ internal sealed partial class GalleryViewer
             && offer.Any(tag => coverage.StateOf(tag.Id) != TagToggleState.All);
     }
 
-    private void RequestCopyPreviousFocusTags()
+    private void RequestCopyPreviousFocusTags() =>
+        OpenActions.Start(CopyPreviousFocusTagsAsync, "gallery.tagging.copy-previous");
+
+    private async Task CopyPreviousFocusTagsAsync()
     {
-        if (_tagController is not { } controller || _taggingSurface is null || !CanCopyFocusTags(controller)) return;
+        if (_tagController is not { } controller || _taggingSurface is not { } surface
+            || _focusTagSource is not { } source || !TaggingActionsAvailable || _copyingFocusTagsFor != null) return;
+        // A notification from the preceding manual edit can still be refreshing this target.
+        CancellationToken writeToken = controller.WriteToken;
+        if (_detailsPending && !await WaitForTagTargetAsync()) return;
+        if (writeToken.IsCancellationRequested || !ReferenceEquals(surface, _taggingSurface)
+            || !ReferenceEquals(source, _focusTagSource) || !CanCopyFocusTags(controller)) return;
         IReadOnlyList<PrivateTagDefinition> offer = PreviousFocusTags();
         if (offer.Count == 0) return;
         TagCoverage coverage = controller.Session.Coverage();
         if (coverage.Total != 1 || !offer.Any(tag => coverage.StateOf(tag.Id) != TagToggleState.All)) return;
-        OpenActions.Start(CopyPreviousFocusTagsAsync, "gallery.tagging.copy-previous");
-    }
-
-    private async Task CopyPreviousFocusTagsAsync()
-    {
-        if (_tagController is not { } controller || _taggingSurface is not { } surface || !CanCopyFocusTags(controller)) return;
-        IReadOnlyList<PrivateTagDefinition> offer = PreviousFocusTags();
-        if (offer.Count == 0) return;
 
         GalleryEntryKey entry = controller.Entry.EntryKey;
         bool returnFocus = _copyPreviousTags.IsKeyboardFocusWithin;
-        CancellationToken writeToken = controller.WriteToken;
-        controller.Session.Target.Reload();
-        await controller.Session.ApplyFocusTagsAsync(offer, writeToken);
+        _copyingFocusTagsFor = controller.Entry;
+        try
+        {
+            controller.Session.Target.Reload();
+            await controller.Session.ApplyFocusTagsAsync(offer, writeToken);
+        }
+        finally
+        {
+            bool refresh = _refreshAfterFocusCopy && ReferenceEquals(_copyingFocusTagsFor, _entry);
+            _copyingFocusTagsFor = null;
+            _refreshAfterFocusCopy = false;
+            if (refresh) RefreshMediaDetails();
+        }
         if (writeToken.IsCancellationRequested || !ReferenceEquals(surface, _taggingSurface)
             || !ReferenceEquals(controller, _tagController) || _entry?.EntryKey != entry
             || AllowsMedia?.Invoke(controller.Entry) == false) return;

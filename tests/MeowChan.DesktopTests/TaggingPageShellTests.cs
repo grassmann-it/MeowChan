@@ -986,8 +986,10 @@ public sealed class TaggingPageShellTests
             Assert.All(after.Items, item => Assert.Equal(TagQueueState.Open, item.State));
         }, includeSecondImage: true);
 
-    [Fact]
-    public void TheFocusWalkCopiesPreviousImageTagsAfterPagingAndUndoesThemTogether() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheFocusWalkCopiesPreviousImageTagsAfterPagingAndUndoesThemTogether(bool refreshBeforeCopy) =>
         WithTaggingPage(false, async (window, session, _) =>
         {
             TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
@@ -1007,6 +1009,7 @@ public sealed class TaggingPageShellTests
             QuickTagSurface panel = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
             Button copy = viewer.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GalleryFocusCopyPreviousTags");
             Assert.False(copy.IsEffectivelyVisible);
+            await WaitAsync(window, () => panel.Session.Ready && panel.CanEditTarget!.Invoke(), "the editable source image");
             await panel.Session.AddAsync("carry-one carry-two");
 
             viewer.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GalleryNext")
@@ -1018,7 +1021,14 @@ public sealed class TaggingPageShellTests
             Assert.Contains("carry-one", offer.Text);
             Assert.Contains("carry-two", offer.Text);
             await panel.Session.AddAsync("manual");
+            Assert.Equal(new[] { "manual" }, Names(destination));
 
+            if (refreshBeforeCopy)
+            {
+                // A session notification can start this refresh just before the click.
+                Assert.True(viewer.RefreshMediaDetails());
+                Assert.False(panel.CanEditTarget!.Invoke());
+            }
             copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitAsync(window, () => Names(destination).Length == 3 && !panel.Session.Busy && !copy.IsEnabled, "the copied tags");
             Assert.Equal(new[] { "carry-one", "carry-two", "manual" }, Names(destination));

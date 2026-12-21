@@ -99,6 +99,13 @@ internal sealed partial class GalleryViewer
     {
         if (ReadMediaDetails == null || _entry == null || _terminalRetirement || _metadataSuspended) return false;
         _neighbourDetails.Clear();
+        // A notification for the first copied tag must not replace the target between
+        // writes of one undo step. Navigation still starts its own read immediately.
+        if (ReferenceEquals(_entry, _copyingFocusTagsFor))
+        {
+            _refreshAfterFocusCopy = true;
+            return true;
+        }
         StartMediaDetails(_entry, replaced: false);
         return true;
     }
