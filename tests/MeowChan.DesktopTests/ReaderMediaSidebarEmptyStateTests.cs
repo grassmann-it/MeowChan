@@ -45,9 +45,9 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
                 window.Show();
 
                 WorkspaceEmptyState centre = page.FindControl<WorkspaceEmptyState>("ArchiveSelectHintState")!;
-                foreach (int width in new[] { 480, 279, 280 })
+                foreach ((int requested, int width) in new[] { (480, 320), (479, 479), (279, 279), (280, 280) })
                 {
-                    page.ApplyReaderMediaPreferences(preferences with { SidebarWidth = width });
+                    page.ApplyReaderMediaPreferences(preferences with { SidebarWidth = requested });
                     ContextGestures.Settle(window);
 
                     Assert.True(page.IsMediaSidebarShown);
