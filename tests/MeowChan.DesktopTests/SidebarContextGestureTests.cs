@@ -321,6 +321,9 @@ public sealed class SidebarContextGestureTests
         await host.SetMediaSubjectTagAsync(id, media[0].Subject, true);
 
         (ReaderMediaSidebar sidebar, _, Func<ContextMenu?> mediaMenu) = await OpenPreviewAsync(window, reader, mediaDockAtBottom: true);
+        // The automatic list caps the Reader dock at one fifth of the page. Use the
+        // explicit split so this scenario can click the direct tag action outside More.
+        if (reader) window.ArchivePage.ArchiveSplitPreference = Config.ArchiveSplitWidthDefault;
         QuickTagSurface editor = await OpenDockTagEditorAsync(sidebar, expectedTags: 1);
         Button chip = Assert.Single(editor.AssignedButtons).Chip;
         Assert.True(chip.IsTabStop);
@@ -1386,7 +1389,16 @@ public sealed class SidebarContextGestureTests
     private static async Task<QuickTagSurface> OpenDockTagEditorAsync(ReaderMediaSidebar sidebar, int expectedTags)
     {
         Button rate = Assert.IsType<Button>(sidebar.StageBar?.RateAndTag);
-        await BooruTestSupport.WaitAsync(() => rate.IsEffectivelyVisible && rate.IsEffectivelyEnabled, "the stage's rating action");
+        TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(sidebar));
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            ContextGestures.Settle(root);
+            ContextGestures.CommitRender(root);
+            if (!rate.IsEffectivelyVisible || !rate.IsEffectivelyEnabled || rate.Bounds.Width <= 0 || rate.Bounds.Height <= 0
+                || rate.TranslatePoint(new Rect(rate.Bounds.Size).Center, root) is not { } center) return false;
+            root.MouseMove(center);
+            return root.InputHitTest(center) is Visual hit && hit.GetSelfAndVisualAncestors().Contains(rate);
+        }, "the rendered stage rating action to receive the click");
         ContextGestures.Click(rate);
         QuickTagSurface editor = await WaitForTagTargetAsync(sidebar);
         await WaitForAssignedChipsAsync(editor, expectedTags);
