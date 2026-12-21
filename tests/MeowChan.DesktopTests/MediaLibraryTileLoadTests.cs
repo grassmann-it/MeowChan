@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -116,6 +118,9 @@ public sealed class MediaLibraryTileLoadTests
         }
     });
 
+    private static TextBlock PreviewStatus(MediaLibraryTileView view) =>
+        view.GetVisualDescendants().OfType<TextBlock>().Single(text => AutomationProperties.GetAutomationId(text) == "MediaTilePreviewStatus");
+
     [Fact]
     public void PendingThumbnailLoadsStaysPositiveUntilUiDeliveryCompletesAndCountsSuccessSeparately() => BooruComponentDispatcher.Run(() =>
     {
@@ -178,6 +183,7 @@ public sealed class MediaLibraryTileLoadTests
             Assert.Equal(pendingBefore, MediaLibraryTileView.PendingThumbnailLoads);
             Assert.False(view.LoadingSkeleton.IsLoading);
             Assert.Equal(0, Volatile.Read(ref releases));
+            Assert.False(PreviewStatus(view).IsVisible);
             Assert.Equal(cancelledPostsBefore, MediaLibraryTileView.CancelledThumbnailLoadDispatcherPosts);
         }
         finally
@@ -241,6 +247,8 @@ public sealed class MediaLibraryTileLoadTests
             Assert.Equal(1, Volatile.Read(ref releases));
             Assert.False(view.HasThumbnail);
             Assert.False(view.LoadingSkeleton.IsLoading);
+            Assert.True(PreviewStatus(view).IsEffectivelyVisible);
+            Assert.Equal(Texts.T("archive.previewUnavailable"), PreviewStatus(view).Text);
             Assert.Equal(0, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.MediaGrid).Leases);
         }
         finally

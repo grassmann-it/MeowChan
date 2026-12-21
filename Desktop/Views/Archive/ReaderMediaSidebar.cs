@@ -564,7 +564,9 @@ internal sealed partial class ReaderMediaSidebar : Border
         _videoRow.Margin = new Thickness(Padding.Left, Padding.Top, Padding.Right, _stripRow.IsVisible ? 0 : Padding.Bottom);
     }
 
-    internal MediaColorLabelEditor? ColorLabelEditor { get; }
+    private readonly MediaColorLabelEditor? _inlineColorLabelEditor;
+    internal MediaColorLabelEditor? ColorLabelEditor =>
+        _usesSectionPostDock ? StageBar?.DirectColorEditor : _inlineColorLabelEditor;
 
     internal ReaderMediaSidebar(bool keyboardActions = false, bool colorLabelActions = false, bool fitVideoFrame = false, bool frameOnly = false,
         bool stageFacts = false, bool bottomColorLabel = false, Button? rateAndTag = null, bool keepInlineEditor = false, bool stageSurfaceOnly = false)
@@ -648,8 +650,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         _extraFacts.Children.Add(_provenanceNote);
         if (colorLabelActions || bottomColorLabel)
         {
-            ColorLabelEditor = new MediaColorLabelEditor();
-            TrackDecisionPress(ColorLabelEditor);
+            _inlineColorLabelEditor = new MediaColorLabelEditor();
+            TrackDecisionPress(_inlineColorLabelEditor);
         }
         _decision.CanChange = () => !_readingMetadata && CanUseMediaActions;
         _headerFavorite.CanChange = () => !_readingMetadata;
@@ -1069,7 +1071,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         _bottomVideoEntry = null;
         CancelMetadataLoad();
         if (_bottomColorLabelOnly) ConfigureColorLabel(null, false, null, null);
-        ColorLabelEditor?.InvalidateTarget(preserveAppearance: _readingMetadata);
+        _inlineColorLabelEditor?.InvalidateTarget(preserveAppearance: _readingMetadata);
         var stageEditor = StageBar?.DirectColorEditor;
         var sectionEditor = _sectionBar?.DirectColorEditor;
         stageEditor?.InvalidateTarget(preserveAppearance: _readingMetadata);
@@ -1409,7 +1411,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         RefreshStageHeaderExposure();
         if (_readingMetadata || _presentingMetadata) return;
-        ColorLabelEditor?.Refresh();
+        _inlineColorLabelEditor?.Refresh();
         var stageEditor = StageBar?.DirectColorEditor;
         var sectionEditor = _sectionBar?.DirectColorEditor;
         stageEditor?.Refresh();

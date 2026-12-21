@@ -55,29 +55,32 @@ internal sealed partial class ReaderMediaSidebar
         if (!_readingMetadata) BeginMetadataLoad();
         MetadataTask = OpenActions.StartObserved(() => _metadataRead.RunAsync(read, available, result =>
         {
-            if (!current()) return;
-            _readingMetadata = false;
-            _presentingMetadata = true;
-            try { present(result); }
-            finally { _presentingMetadata = false; }
-
-            _tagsReadNotice.Text = _tags == null ? _tagsBlocked : null;
-            _tagsReadNotice.IsVisible = !UsesTagFlyout && !string.IsNullOrEmpty(_tagsReadNotice.Text);
-            ToolTip.SetTip(_tagsReadNotice, _tagsReadNotice.Text);
-            // The docked Auto row measures the new facts before assigning the remaining height to the picture.
-            if (DockFoot) _metadataSlot.ClearValue(HeightProperty);
-            SetThreadPosition(_threadPosition);
-            RefreshFacts();
-            RefreshTags();
-            RefreshDecisions();
+            if (current()) PresentMetadata(result, present);
         }, MetadataDelaySource?.Invoke() ?? Config.MediaUnavailableDelayMsDefault, lifetime, DispatcherPriority.Background),
             "media.sidebar.metadata");
     }
 
-    internal void ApplyImmediateMetadata<T>(T? result, Func<bool> current, Action<T?> present) where T : class
+    internal void ApplyProjectedMetadata<T>(T? result, Func<bool> current, Action<T?> present, bool defer, CancellationToken lifetime)
+        where T : class
     {
+        if (defer)
+        {
+            // Let input run between rebinding the grid and rebuilding the selected medium's
+            // facts. The projection is final, even if unavailable. No second read or notice delay.
+            MetadataTask = OpenActions.StartObserved(() => _metadataRead.PublishAsync<T>(
+                _ => Task.FromResult(result), _ => true, value =>
+                {
+                    if (current()) PresentMetadata(value, present);
+                }, 0, lifetime, DispatcherPriority.Background), "media.sidebar.metadata");
+            return;
+        }
         _metadataRead.Cancel();
-        if (!current()) return;
+        if (current()) PresentMetadata(result, present);
+        MetadataTask = Task.CompletedTask;
+    }
+
+    private void PresentMetadata<T>(T? result, Action<T?> present) where T : class
+    {
         _readingMetadata = false;
         _presentingMetadata = true;
         try { present(result); }
@@ -86,12 +89,12 @@ internal sealed partial class ReaderMediaSidebar
         _tagsReadNotice.Text = _tags == null ? _tagsBlocked : null;
         _tagsReadNotice.IsVisible = !UsesTagFlyout && !string.IsNullOrEmpty(_tagsReadNotice.Text);
         ToolTip.SetTip(_tagsReadNotice, _tagsReadNotice.Text);
+        // The docked Auto row measures the new facts before assigning the remaining height to the picture.
         if (DockFoot) _metadataSlot.ClearValue(HeightProperty);
         SetThreadPosition(_threadPosition);
         RefreshFacts();
         RefreshTags();
         RefreshDecisions();
-        MetadataTask = Task.CompletedTask;
     }
 
     private void ClearMetadataLoad()

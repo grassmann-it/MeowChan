@@ -253,7 +253,10 @@ internal sealed class MediaCompactHeader : Grid
 
     private void UpdateStageTitle()
     {
+        // The fixed-height stage reserves this row even without a file. Avoid
+        // shaping a blank line while the picture is hidden or still loading.
         _title.Text = _stageContentExposed ? _fullTitle : null;
+        _title.IsVisible = !string.IsNullOrEmpty(_title.Text);
         ToolTip.SetTip(_title, _title.Text);
         AutomationProperties.SetName(_title, _title.Text);
     }

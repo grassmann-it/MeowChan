@@ -322,9 +322,13 @@ public sealed partial class MediaPage
     private ReaderMediaSidebar CreatePanelView()
     {
         using var phase = PerformanceDiagnostics.Measure("media.panel.create");
-        return new ReaderMediaSidebar(colorLabelActions: true, fitVideoFrame: true)
+        return new ReaderMediaSidebar(fitVideoFrame: true)
         {
             Name = "MediaPanel", IsVisible = false, Focusable = true, IsTabStop = false,
+            // The initially hidden shell can render empty text before its first measure.
+            // Give the live region and deferred controls the workspace family from attachment.
+            [!Avalonia.Controls.Documents.TextElement.FontFamilyProperty] =
+                new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(ReaderFonts.UiFamilyResource),
             UseGalleryCursor = true, TitleKey = "media.layout.panel", EmptyKey = "emptyState.media.description",
             CloseKey = "media.panel.close", ToggleCommandId = "media.panel.toggle",
             ShowPanelHeading = true, EmptyTitleKey = "emptyState.media.noPicture", DecisionKeyContext = "media", BuildTagMenu = BuildPanelTagMenu,
@@ -859,7 +863,7 @@ public sealed partial class MediaPage
             // The same occurrence in a new list keeps its decoded picture and open sections without a loading flicker.
             SetPanelRow(pick);
             _panelWanted = pick;
-            DescribePanel(_panel, pick!, synchronousInPlace: true);
+            DescribePanel(_panel, pick!, inPlace: true, deferFacts: keepReply && ArchiveIndex != null);
             PanelTask = _panel.MetadataTask;
             return;
         }
@@ -1045,7 +1049,7 @@ public sealed partial class MediaPage
         RefreshPanelPost();
     }
 
-    private void DescribePanel(ReaderMediaSidebar panel, MediaLibraryTileRow row, bool synchronousInPlace = false)
+    private void DescribePanel(ReaderMediaSidebar panel, MediaLibraryTileRow row, bool inPlace = false, bool deferFacts = false)
     {
         MediaLibraryEntry entry = PanelEntry(row);
         bool alternate = PanelShowsAlternateVersion(row);
@@ -1064,8 +1068,7 @@ public sealed partial class MediaPage
         bool LabelCurrent() => Current() && PanelOccurrenceIsCurrent(row) && SingleTagScopeIsCurrent(query, boundary)
             && !_selectionBusy && !panel.IsShowingStalePicture && panel.CanUseMediaActions && labelKnown && ExecuteMediaMenuActionAsync != null;
         // The projected row already carries the saved label. Publish it with the row, before deferred metadata.
-        panel.StageBar?.UseDirectColorEditor();
-        (panel.StageBar?.DirectColorEditor ?? panel.ColorLabelEditor)?.Configure(entry.Presence == MediaLibraryPresence.Present ? LabelCurrent : null, labelKnown,
+        panel.ColorLabelEditor?.Configure(entry.Presence == MediaLibraryPresence.Present ? LabelCurrent : null, labelKnown,
             rowState?.Label, color => ExecuteMediaActionAsync(color == null ? "media.label.clear" : MediaLabelText.CommandId(color), entry, LabelCurrent),
             () => panel.VerifyImageActionAsync());
         bool MetadataAvailable(PanelMetadata result) => alternate
@@ -1128,9 +1131,9 @@ public sealed partial class MediaPage
         }
 
         PanelMetadata immediate = new(rowState);
-        if (synchronousInPlace && !panel.IsReadingMetadata)
+        if (inPlace && !panel.IsReadingMetadata)
         {
-            panel.ApplyImmediateMetadata(MetadataAvailable(immediate) ? immediate : null, Current, PresentMetadata);
+            panel.ApplyProjectedMetadata(MetadataAvailable(immediate) ? immediate : null, Current, PresentMetadata, deferFacts, _lifetime);
             return;
         }
 

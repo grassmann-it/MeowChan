@@ -94,6 +94,9 @@ public sealed partial class MediaPage
             if ((replies.Opening ?? post.AutomaticCapture) is { } opening) ReadPanelPost?.Invoke(opening, _grid);
         };
         MediaStageBar bar = post.StageBar;
+        // Install the one label editor before attaching Rate, while the bar is still
+        // detached. This also avoids building a temporary color button on first use.
+        bar.UseDirectColorEditor();
         bar.Step = StepMediaStage;
         bar.BindPositionJump(bar, JumpMediaStage);
         _stageOccurrences = MediaStageBar.Action("MediaStageOccurrences", "copy", null, () => ShowPostOccurrences(bar.ActionAnchor(MediaStageSlot.Occurrences, _stageOccurrences!)));

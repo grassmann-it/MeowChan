@@ -691,6 +691,11 @@ internal sealed class MediaStageBar : Panel
         return menu;
     }
 
+    internal void MeasureActions()
+    {
+        foreach (Control child in Children) child.Measure(new Size(double.PositiveInfinity, Control));
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         if (_details != null) CompactNavigation = availableSize.Width < (CompactDock ? 480 : 400);
@@ -710,7 +715,7 @@ internal sealed class MediaStageBar : Panel
                 : availableSize.Width < 400 ? 40 : TagActionWidth;
             if (_colorButton != null) _colorButton.Width = DockStageMetrics.CompactControl;
         }
-        foreach (Control child in Children) child.Measure(new Size(double.PositiveInfinity, Control));
+        MeasureActions();
         if (_positionExposed) _lastPositionWidth = Math.Ceiling(Position.DesiredSize.Width);
         double width = NavigationOnly ? 2 * Inset + NavigationWidth + PositionWidth()
             : double.IsFinite(availableSize.Width) ? availableSize.Width : DesiredStageWidth;

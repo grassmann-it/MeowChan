@@ -232,9 +232,13 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
             Assert.False((await runningRefresh.WaitAsync(Deadline)).Complete);
             await page.BuildTask.WaitAsync(Deadline);
             await page.PresentTask.WaitAsync(Deadline);
+            await page.PanelTask.WaitAsync(Deadline);
             ContextGestures.Settle(window);
+            await BooruTestSupport.WaitAsync(() => page.Grid.ContainerFromIndex(2) is { IsEffectivelyVisible: true, Bounds.Width: > 0 },
+                "the added warm-index tile after refresh");
 
             Assert.Equal(3, page.ShownEntries.Count);
+            Assert.Same(page.Grid.SelectedItem, page.PanelRow);
             Assert.False(progressBar.IsVisible);
             Assert.Null(progressCaption.Text);
             Assert.Equal(firstRow.Entry.Name, Assert.IsType<MediaLibraryTileRow>(page.Grid.SelectedItem).Entry.Name);

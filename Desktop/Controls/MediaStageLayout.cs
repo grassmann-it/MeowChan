@@ -384,11 +384,21 @@ internal sealed class MediaStageLayout : Panel
         Localize();
     }
 
-    // On first selection we can pay for styling before describing the medium makes the bar visible.
+    // On first selection, split attaching the bar and creating the action templates
+    // across input turns before describing the medium makes the bar visible.
+    private bool _prepareActionTemplates;
     internal bool PrepareActions()
     {
-        if (!_deferHiddenChrome || _bar.Parent != null) return false;
-        Children.Add(_bar);
+        if (!_deferHiddenChrome) return false;
+        if (_bar.Parent == null)
+        {
+            Children.Add(_bar);
+            _prepareActionTemplates = true;
+            return true;
+        }
+        if (!_prepareActionTemplates) return false;
+        _prepareActionTemplates = false;
+        _bar.MeasureActions();
         return true;
     }
 

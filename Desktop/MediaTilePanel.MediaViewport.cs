@@ -50,6 +50,14 @@ public sealed partial class MediaTilePanel
         if (MountedOwner is not { } owner) return;
         _mounted.RebindKeepView(owner, _scrollAnchors, Items, _keepViewPreviousCount);
         (_mountedFirst, _mountedLast) = _mounted.IndexBounds;
+        // A short cached preview can grow to fill the viewport on refresh. Keep its
+        // existing tiles in this pass and realize the additions in budgeted slices.
+        if (StageInitialMediaViewport && _initialViewportReady && _mountedFirst == 0
+            && _mountedLast == _keepViewPreviousCount - 1 && Items.Count > _keepViewPreviousCount)
+        {
+            _initialViewportReady = false;
+            ScheduleInitialViewport();
+        }
         _focusedOutsideViewport = null;
         InvalidateMeasure();
     }

@@ -126,6 +126,7 @@ internal sealed partial class ReaderMediaSidebar
         _layout.Children.RemoveAt(index);
         var stage = create(_bottomColumns, _rateAndTagButton, _headerFavorite, Open);
         _stageBar = stage.StageBar;
+        if (_stageBar.DirectColorEditor is { } editor) TrackDecisionPress(editor);
         AutomationProperties.SetAutomationId(stage, "MediaSectionStage");
         Grid.SetRow(stage, 1);
         // An empty Media panel needs only its header, live region and selection action.

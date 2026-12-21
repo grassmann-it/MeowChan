@@ -130,10 +130,19 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private readonly MediaTileView _tile;
     private readonly TextBlock _placeholder = new TextBlock
     {
-        TextWrapping = TextWrapping.Wrap,
+        IsVisible = false, TextWrapping = TextWrapping.Wrap,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center,
         [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText")
     }.CaptionText();
+
+    // A successful thumbnail has no overlay text. An empty TextBlock can still
+    // resolve a fallback font and shape a blank line for every visible tile.
+    private void SetPreviewStatus(string text)
+    {
+        _placeholder.Text = text;
+        _placeholder.IsVisible = text.Length > 0;
+    }
+
     private readonly TextBlock _thread = new TextBlock { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis }.CaptionText();
     // The thread acts like a meta tag: its label filters the page to that thread.
     private readonly Button _threadLink = new() { Name = "MediaTileThread", Padding = new Thickness(0), Classes = { "link" },
@@ -597,7 +606,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
             ToolTip.SetTip(_duplicatesLink, string.Empty);
             AutomationProperties.SetName(_duplicatesLink, string.Empty);
         }
-        _placeholder.Text = row?.Entry.Presence == MediaLibraryPresence.Missing ? Texts.T("media.tile.missing") : string.Empty;
+        SetPreviewStatus(row?.Entry.Presence == MediaLibraryPresence.Missing ? Texts.T("media.tile.missing") : string.Empty);
         PresentCorners(row);
         UpdateBadges(row);
         UpdateName(row, thread, duplicates);
@@ -859,14 +868,14 @@ internal sealed partial class MediaLibraryTileView : UserControl
             if (!TryShowThumbnail(cached))
             {
                 Discard(cached);
-                _placeholder.Text = Texts.T("archive.previewUnavailable");
+                SetPreviewStatus(Texts.T("archive.previewUnavailable"));
                 return;
             }
             ScrollWorkProbe.Count(ScrollWorkProbe.Phase.ThumbnailCacheHit);
             using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailPresent);
             _bitmap = cached;
             _tile.Thumbnail = cached;
-            _placeholder.Text = string.Empty;
+            SetPreviewStatus(string.Empty);
             ThumbnailWasCached = true;
             PerformanceDiagnostics.Record("media.tile.thumbnail", "cache");
             return;
@@ -960,7 +969,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
             if (error != null)
             {
                 if (request == _request)
-                    _placeholder.Text = Texts.T(error is GalleryPreviewTooLargeException ? "archive.tooLarge" : "archive.previewUnavailable");
+                    SetPreviewStatus(Texts.T(error is GalleryPreviewTooLargeException ? "archive.tooLarge" : "archive.previewUnavailable"));
                 return;
             }
             if (!IsLoadStillCurrent(request, row)) return;
@@ -985,13 +994,13 @@ internal sealed partial class MediaLibraryTileView : UserControl
             ThumbnailWasCached = false;
             _tile.ShowThumbnail(_bitmap, arrivedAsync: true);
             if (_bitmap != null) PerformanceDiagnostics.Record("media.tile.thumbnail", "decoded");
-            _placeholder.Text = _bitmap == null ? Texts.T("archive.previewUnavailable") : string.Empty;
+            SetPreviewStatus(_bitmap == null ? Texts.T("archive.previewUnavailable") : string.Empty);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
             if (request == _request)
-                _placeholder.Text = Texts.T(ex is GalleryPreviewTooLargeException ? "archive.tooLarge" : "archive.previewUnavailable");
+                SetPreviewStatus(Texts.T(ex is GalleryPreviewTooLargeException ? "archive.tooLarge" : "archive.previewUnavailable"));
         }
         finally
         {
@@ -1015,7 +1024,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         ThumbnailLoadRequest loading = new();
         _loading = loading;
         _tile.SetLoading(true);
-        _placeholder.Text = string.Empty;
+        SetPreviewStatus(string.Empty);
         Interlocked.Increment(ref _pendingLoads);
         return loading;
     }
@@ -1173,6 +1182,6 @@ internal sealed partial class MediaLibraryTileView : UserControl
         _bitmap = null;
         ThumbnailWasCached = false;
         MediaLibraryTileRow? row = DataContext as MediaLibraryTileRow;
-        _placeholder.Text = row?.Entry.Presence == MediaLibraryPresence.Missing ? Texts.T("media.tile.missing") : string.Empty;
+        SetPreviewStatus(row?.Entry.Presence == MediaLibraryPresence.Missing ? Texts.T("media.tile.missing") : string.Empty);
     }
 }

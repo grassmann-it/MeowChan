@@ -95,6 +95,7 @@ public sealed class MediaPanelColorLabelTests
             page.ApplyLayout(page.PageLayout with { Panel = true, PanelWidth = 440, ManualPanelWidth = true }, save: false);
             await WaitForEditorAsync(first);
             MediaColorLabelEditor editor = Assert.IsType<MediaColorLabelEditor>(page.Panel?.StageBar?.DirectColorEditor);
+            Assert.Same(editor, page.Panel!.ColorLabelEditor);
             Assert.True(editor.Focus());
             window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
             window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
