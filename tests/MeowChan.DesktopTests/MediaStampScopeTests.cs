@@ -731,6 +731,30 @@ public sealed class MediaStampScopeTests
     });
 
     [Fact]
+    public void QueueAllOffersCancelEvenBeforeTheFirstSelection() => WithProfile(async (window, _, _) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        Assert.Empty(page.SelectedTiles);
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(), control => control.Name == "MediaSelectionRow");
+        page.TagQueueConfirmAbove = 0;
+        int writes = 0;
+        page.AddToTagQueue = _ => { writes++; return Task.FromResult(string.Empty); };
+
+        await page.AddAllShownToQueueAsync();
+
+        Button cancel = Assert.Single(page.GetVisualDescendants().OfType<Button>(), b => b.Name == "MediaQueueConfirmNo");
+        await BooruTestSupport.WaitAsync(() => cancel.IsFocused, "Cancel before the first selection");
+        Assert.True(cancel.IsEffectivelyVisible && cancel.IsEffectivelyEnabled);
+        Click(cancel);
+        Assert.False(page.QueueAsking);
+        Assert.Empty(page.SelectedTiles);
+        Assert.Equal(0, writes);
+    });
+
+    [Fact]
     public void MatchQueueAndExportCannotCaptureThePreviousProjection() => WithProfile(async (window, _, _) =>
     {
         Click(ById<Button>(window, "MediaNavigationButton"));

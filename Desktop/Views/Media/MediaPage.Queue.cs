@@ -249,6 +249,8 @@ public sealed partial class MediaPage
         IReadOnlyList<MediaLibraryEntry> entries = tiles.Select(tile => tile.Entry).ToArray();
         if (entries.Count > TagQueueConfirmAbove)
         {
+            // More can ask before the first selection (or its deferred toolbar) is ready.
+            EnsureSelectionBar();
             _queuePending = entries;
             _queueAskFromSelection = fromSelection;
             _queueAskQuery = _queryVersion;
