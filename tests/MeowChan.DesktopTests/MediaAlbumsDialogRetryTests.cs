@@ -314,12 +314,16 @@ public sealed class MediaAlbumsDialogRetryTests : IDisposable
                 WorkspaceEmptyState empty = Find<WorkspaceEmptyState>(dialog, "MediaAlbumsEmpty");
                 TextBlock status = Find<TextBlock>(dialog, "MediaAlbumsStatus");
 
-                await BooruTestSupport.WaitAsync(() => reload.IsVisible && reload.IsEnabled, "failed initial read");
+                await BooruTestSupport.WaitAsync(() => reload.IsEffectivelyVisible && reload.IsEnabled && reload.IsFocused,
+                    "focus on Reload after the failed initial read");
                 Assert.False(empty.IsVisible);
                 Assert.False(create.IsEnabled);
 
                 reload.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await BooruTestSupport.WaitAsync(() => empty.IsVisible && create.IsEnabled && !reload.IsVisible, "recovered empty collection");
+                // The action moves from the list toolbar into the empty state on retry.
+                await BooruTestSupport.WaitAsync(() => empty.IsEffectivelyVisible && create.IsEnabled && !reload.IsVisible
+                    && create.IsFocused && create.Bounds.Width > 0, "focus on the empty collection's Create button");
+                Assert.Same(create, empty.Action);
 
                 Assert.Equal(2, attempts);
                 Assert.NotNull(dialog.LoadedAlbums);

@@ -824,7 +824,17 @@ internal sealed class MediaAlbumsDialog : Window
             if (_albums.ContainerFromItem(album)?.Focus(NavigationMethod.Tab) == true || _albums.Focus(NavigationMethod.Tab)) return;
         }
         if (_reload.IsVisible && _reload.IsEnabled) _reload.Focus();
-        else if (_create.IsEnabled) _create.Focus();
+        else if (_create.IsEnabled)
+        {
+            // Moving Create from the list toolbar can precede the empty state's first layout.
+            if (!_create.Focus() && _albumsEmpty.IsVisible)
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (!_closed && IsActive && _albumsEmpty.IsVisible && _create.IsEffectivelyEnabled
+                        && _create.IsEffectivelyVisible && FocusManager?.GetFocusedElement() == null)
+                        _create.Focus();
+                }, Avalonia.Threading.DispatcherPriority.Loaded);
+        }
         else if (_close.IsEnabled) _close.Focus();
     }
 
