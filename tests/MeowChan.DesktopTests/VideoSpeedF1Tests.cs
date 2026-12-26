@@ -120,4 +120,12 @@ public sealed class VideoSpeedF1Tests
         Assert.Contains("\"GalleryVideoSpeed\"", Source("Desktop/StageVideoKeys.cs"));
         Assert.Contains("Name = \"GalleryVideoSpeed\"", Source("Desktop/GalleryVideoPlayer.cs"));
     }
+
+    [Fact]
+    public void V3Astra_TheReaderMediaMenuLeavesTheSpeedButtonItsOwnMenu()
+    {
+        string commands = Source("Desktop/Views/Archive/ArchivePage.MediaCommands.cs");
+        string handler = Between(commands, "private void OnArchiveMediaContextRequested", "ArchiveAttachmentView? attachmentView");
+        Assert.Contains("if (StageVideoKeys.IsSpeedControl(source)) return;", handler);
+    }
 }
