@@ -56,11 +56,11 @@ public sealed partial class MediaPage
     // What the last DescribePanel presented: an unchanged re-sync need not describe the same row again.
     private PanelDescription? _panelDescribed;
     private sealed record PanelDescription(ReaderMediaSidebar Panel, MediaLibraryTileRow Row, MediaLibraryEntry Entry,
-        MediaLibraryEntryState? State, GalleryEntry? SavedVersion, string? ThreadTitle, bool Exposed, bool Obscured);
+        MediaLibraryEntryState? State, GalleryEntry? SavedVersion, string? ThreadTitle, bool Exposed, bool Obscured, long QueryVersion, long StampBoundaryVersion);
 
     private PanelDescription DescribedState(ReaderMediaSidebar panel, MediaLibraryTileRow row) =>
         new(panel, row, PanelEntry(row), PanelShowsAlternateVersion(row) ? null : row.State, _panelSavedVersion, _panelThreadTitle,
-            panel.IsLocalPictureExposed, _panelObscured);
+            panel.IsLocalPictureExposed, _panelObscured, _queryVersion, _stampBoundaryVersion);
     private string _panelDimensions = string.Empty;
     private readonly ReaderMediaFollowThrottle _panelThrottle = new();
     private readonly Stopwatch _panelClock = Stopwatch.StartNew();
