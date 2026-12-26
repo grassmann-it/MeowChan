@@ -388,6 +388,7 @@ public sealed class SidebarContextGestureTests
         poster.HorizontalAlignment = HorizontalAlignment.Center;
         poster.MaxWidth = 64;
         ContextGestures.Settle(window);
+        ContextGestures.CommitRender(window); // InputHitTest reads the compositor frame, not the layout
         Button activator = slot.Activator;
         Assert.True(activator.IsEffectivelyVisible);
         Panel frame = sidebar.FrameArea;
