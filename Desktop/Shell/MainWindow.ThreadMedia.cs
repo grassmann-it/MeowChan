@@ -9,6 +9,14 @@ namespace MeowChan;
 // it leaves the large reader (the page behind it is not reachable from there) and opens the Media page with the thread: chip as the only filter.
 public partial class MainWindow
 {
+    // F2/R3: a gallery suspended for the reader (opened with "Show in thread") is left with it, without going back to its position.
+    private void LeaveReaderForMedia()
+    {
+        if (!_largeReaderOpen) return;
+        if (_gallerySuspended) CloseGallery(restoreOrigin: false);
+        if (_gallery == null) CloseLargeReader(restoreOrigin: false);
+    }
+
     /// <summary>
     /// Shows the media of one thread on the Media page. <paramref name="title"/> names the chip; without one the chip says "#number".
     /// A thread without a number (a board) has no media to show here and is ignored.
@@ -18,7 +26,7 @@ public partial class MainWindow
         ArgumentNullException.ThrowIfNull(thread);
         if (_isClosing || !_restoreCompleted || WorkspaceCommandBusy || thread.Thread == null) return;
         // From the large reader (its "Thread" menu) the Media page behind it is not reachable: leave the reader first, without going back to its origin.
-        if (_largeReaderOpen && _gallery == null) CloseLargeReader(restoreOrigin: false);
+        LeaveReaderForMedia();
         if (_largeReaderOpen || !NavigateWorkspace(WorkspacePage.Media) || _mediaPage is not { } page) return;
         page.ShowOnlyThread(thread, title ?? string.Empty);
     }
@@ -32,7 +40,7 @@ public partial class MainWindow
     {
         ArgumentNullException.ThrowIfNull(threads);
         if (_isClosing || !_restoreCompleted || WorkspaceCommandBusy) return;
-        if (_largeReaderOpen && _gallery == null) CloseLargeReader(restoreOrigin: false);
+        LeaveReaderForMedia();
         if (_largeReaderOpen || !NavigateWorkspace(WorkspacePage.Media) || _mediaPage is not { } page) return;
         page.ShowOnlyThreads(new MediaThreadSet(threads.Where(thread => thread.Thread != null), origin));
     }

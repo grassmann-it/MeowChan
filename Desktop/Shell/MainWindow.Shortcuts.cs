@@ -110,7 +110,7 @@ public partial class MainWindow
         // Following live and showing the new posts belong to the open thread, in the embedded and in the large reader.
         if (archive.FindControl<Control>("ArchiveReaderPane") is { } readerPane)
         {
-            bool ReaderShown() => _gallery == null && !HasBlockingPageDecision()
+            bool ReaderShown() => GalleryAllowsReader && !HasBlockingPageDecision()
                 && (_largeReaderOpen || _selectedPage == WorkspacePage.Archive);
             _shortcutRouter.RegisterOwned(new CommandRegistration("archive.thread-list.toggle", readerPane,
                 () => ReaderShown() && _largeReaderOpen, () => !archive.IsReaderDialogOpen && archive.CanToggleThreadList,
