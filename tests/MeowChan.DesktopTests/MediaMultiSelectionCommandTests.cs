@@ -320,14 +320,14 @@ public sealed class MediaMultiSelectionCommandTests
             fixture.Page.RunMediaCommandByShortcutAsync("media.label.red").GetAwaiter().GetResult();
 
             Assert.Equal(saved, attempted);
-            Assert.Equal("Label applied to 3 of 5 items; 2 could not be saved.", fixture.SelectionNote);
+            Assert.Equal("Label applied: 3 of 5. Not saved: 2.", fixture.SelectionNote);
             Assert.NotEqual(MediaPage.FormatBatchLabelStatus("media.label.red", 5), fixture.SelectionNote);
 
             // Every write fails: no success text at all.
             attempted.Clear();
             fixture.Page.ExecuteMediaMenuActionWithResultAsync = (_, _, _) => Task.FromResult(false);
             fixture.Page.RunMediaCommandByShortcutAsync("media.label.red").GetAwaiter().GetResult();
-            Assert.Equal("Label applied to 0 of 5 items; 5 could not be saved.", fixture.SelectionNote);
+            Assert.Equal("Label applied: 0 of 5. Not saved: 5.", fixture.SelectionNote);
         }
         finally
         {

@@ -8384,7 +8384,7 @@
     "budgets.contactSheetMaxTilesHint": "单次导出缩略图汇总页 PNG 允许的最大已选图块数。更高的值会增加渲染时的内存占用。默认：{0}。范围：{1}–{2}。",
     "media.label.batch.applied": "已将“{0}”应用于 {1} 个项目。",
     "media.label.batch.cleared": "{0} 个项目：已移除标签",
-    "media.label.batch.partial": "已为 {1} 项中的 {0} 项应用标签；{2} 项未能保存。",
+    "media.label.batch.partial": "标签已应用：{0} / {1}。未能保存：{2}。",
     "tags.manage.deleteMany": "删除 {0} 个标签…",
     "tags.manage.confirmMany": "删除所选的 {0} 个标签？它们将从 {1} 个串和 {2} 个媒体中移除。此操作无法撤销。",
     "tags.manage.confirmAliasesMany": "这些标签的别名也会被删除。",

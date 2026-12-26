@@ -8600,7 +8600,7 @@
     "media.label.batch.cleared": "{0} элементов: метка удалена",
     "media.label.batch.cleared.one": "{0} элемент: метка удалена",
     "media.label.batch.cleared.few": "{0} элемента: метка удалена",
-    "media.label.batch.partial": "Метка применена к {0} из {1} элементов; {2} не удалось сохранить.",
+    "media.label.batch.partial": "Метка применена: {0} из {1}. Не сохранено: {2}.",
     "tags.manage.deleteMany": "Удалить теги ({0})…",
     "tags.manage.confirmMany": "Удалить выбранные теги ({0})? Они будут сняты с тредов ({1}) и медиа ({2}). Это действие нельзя отменить.",
     "tags.manage.confirmAliasesMany": "Псевдонимы этих тегов также будут удалены.",
