@@ -242,6 +242,7 @@ public sealed class DownloadsDetailsDockTests
         {
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             fixture.Layout();
+            ContextGestures.CommitRender(window); // InputHitTest reads the compositor frame, which the layout above has not reached yet
             double dragX = favorite.IsEffectivelyVisible && favorite.TranslatePoint(default, header) is { } favoriteAt
                 ? favoriteAt.X + favorite.Bounds.Width + favorite.Margin.Right / 2 : 2;
             Point start = Assert.IsType<Point>(header.TranslatePoint(new Point(dragX, 2), window));
@@ -413,6 +414,7 @@ public sealed class DownloadsDetailsDockTests
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         fixture.Layout();
         Assert.True(window.SessionHost.Config.DownloadsLayoutLocked);
+        ContextGestures.CommitRender(window); // InputHitTest below reads the compositor frame
 
         Grid header = fixture.Find<Grid>("InspectorHeader");
         Point start = Assert.IsType<Point>(header.TranslatePoint(new Point(2, 2), window));
@@ -737,7 +739,7 @@ public sealed class DownloadsDetailsDockTests
 
     private static void Open(DownloadWindowFixture fixture, int width, int height)
     {
-        fixture.Window.PlatformImpl!.Resize(new Size(width, height), WindowResizeReason.User);
+        fixture.Window.PlatformImpl!.Resize(new Size(width, height), WindowResizeReason.Application);
         fixture.ShowThreads(Enumerable.Range(1, 24).Select(id => Thread(id, directory: "downloads")).ToArray(), 6);
         fixture.Select(6);
         fixture.CallWindow("OpenWorkspaceDetails");
