@@ -32,4 +32,20 @@ public sealed class VideoSpeedF1Tests
         string activation = Between(reader, "if (ReaderVideoTarget(snapshot, choice)", "await slot.ExecuteAsync(videoAction)");
         Assert.Contains("handedOff = true; return;", activation);
     }
+
+    [Fact]
+    public void V2_TheSpeedTooltipNamesTheLayoutIndependentKeysFirstAndNoBracketOnAMac()
+    {
+        var bindings = MeowChan.Desktop.Commands.EffectiveShortcutBindings.Build();
+        foreach ((string id, string letter, string bracket) in new[] { ("video.speed-down", "X", "["), ("video.speed-up", "C", "]") })
+        {
+            var other = MeowChan.Desktop.Commands.CommandCatalog.TooltipGestures(id, macOS: false, null, bindings);
+            Assert.Equal(letter, other[0]);
+            Assert.Contains(bracket, other);
+            // Option+5 / Option+6 are [ ] on a German Mac and the gallery's tag suggestions 5 and 6 there: the bracket is not advertised.
+            var mac = MeowChan.Desktop.Commands.CommandCatalog.TooltipGestures(id, macOS: true, null, bindings);
+            Assert.Equal(new[] { letter }, mac);
+        }
+        Assert.Equal(51, MeowChan.Desktop.Commands.EffectiveShortcutBindings.DefaultsRevision);
+    }
 }
