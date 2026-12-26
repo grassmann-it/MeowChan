@@ -53,7 +53,12 @@ public partial class MainWindow
         string[] names = _quickTagStamp.ToNames().ToArray();
         _config.TagStamp = names;
         try { await _session.SaveViewPreferencesAsync(config => config.TagStamp = (string[])names.Clone()); }
-        catch (Exception error) { Serilog.Log.Warning(error, "Could not save the tag stamp."); }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Serilog.Log.Warning(error, "Could not save the tag stamp.");
+            if (!_isClosing) ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(error)),
+                Avalonia.Controls.Notifications.NotificationType.Error, context: "gallery", operation: "preferences.tag-stamp");
+        }
     }
     internal MediaTagDialog? GalleryMediaTagWindow { get; private set; }
 

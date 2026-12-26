@@ -82,6 +82,7 @@ internal static class GalleryActionsCatalog
         ("gallery.panel.segments", "Panel content", "Panelinhalt"),
         ("gallery.panel.segmentHelp", "The left and right arrow keys switch between post and tags. When shown, the media position is next to the tabs.", "Die Pfeiltasten links und rechts wechseln zwischen Post und Tags. Wenn die Medienposition angezeigt wird, steht sie neben den Tabs."),
         ("gallery.panel.close", "Close panel", "Panel schließen"),
-        ("gallery.panel.resize", "Panel width: drag to change ({0}–{1})", "Panelbreite: zum Ändern ziehen ({0}–{1})")
+        ("gallery.panel.resize", "Panel width: drag to change ({0}–{1})", "Panelbreite: zum Ändern ziehen ({0}–{1})"),
+        ("gallery.favorite.busy", "The favorite was not changed: the app is still busy with other changes. Try again in a moment.", "Der Favorit wurde nicht geändert: Die App ist noch mit anderen Änderungen beschäftigt. Versuche es gleich noch einmal.")
     };
 }

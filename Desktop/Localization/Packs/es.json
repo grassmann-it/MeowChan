@@ -6657,6 +6657,7 @@
     "gallery.panel.segmentHelp": "Las flechas izquierda y derecha cambian entre la publicación y las etiquetas. Cuando se muestra la posición del archivo, aparece junto a las pestañas.",
     "gallery.panel.close": "Cerrar el panel",
     "gallery.panel.resize": "Ancho del panel: arrástrelo para cambiarlo ({0}–{1})",
+    "gallery.favorite.busy": "El favorito no se ha cambiado: la aplicación sigue ocupada con otros cambios. Inténtalo de nuevo en un momento.",
     "media.selection.queue": "Añadir a la cola de etiquetado",
     "media.selection.queue.hint": "Añade los archivos multimedia seleccionados a la cola de etiquetado. Añadirlos no etiqueta nada.",
     "media.queue.all": "Añadir todos los resultados a la cola de etiquetado…",

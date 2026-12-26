@@ -2336,7 +2336,7 @@ public sealed partial class MediaPage : UserControl
         {
             [MediaMenuAction.Open] = () => OpenMediaMenuAsync(entry, galleryWindow, galleryStart, Current),
             [MediaMenuAction.Favorite] = several
-                ? () => Current() ? FavoriteKeyTask = WriteFavoriteKeyAsync(FavoriteKeyAction.Toggle, favoriteRows) : Task.CompletedTask
+                ? () => Current() ? FavoriteKeyTask = OpenActions.StartObserved(() => WriteFavoriteKeyAsync(FavoriteKeyAction.Toggle, favoriteRows), "media.favorite-key") : Task.CompletedTask
                 : () => ExecuteMediaActionAsync("favorites.toggle", entry, Current),
             [MediaMenuAction.RateAndTag] = menuSidebar != null ? menuSidebar.EditTagsAsync
                 : () => OpenRateAndTagAsync(entry, row, origin, Current, initialFocus: QuickTagInitialFocus.TagInput),

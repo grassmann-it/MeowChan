@@ -181,6 +181,7 @@ internal static class GalleryFavoriteChecks
             RequireBadge(true);
             Program.CaptureWindow(window, "smoke-favorite-marked-hidden-de.png");
             await CheckShellFailureOwnershipAsync(window, entry);
+            await CheckBusyAdmissionIsReportedAsync(window, entry);
             await viewer.StopAsync();
             Require(!Badge().IsVisible, "Retired gallery retained the favorite indicator.");
             Console.WriteLine("SMOKE gallery favorites: hidden controls + truthful saved/pending badge, M/U repeat/opposite, F fullscreen, custom F add and F-confirm (Enter/F keep, U remove once), synthetic failure/retry, exact-key navigation and EN/DE passed; disposable session store only.");
@@ -274,6 +275,66 @@ internal static class GalleryFavoriteChecks
             if (repeated != null) try { await repeated; } catch { }
             if (Directory.Exists(backup)) Directory.Delete(backup);
             if (File.Exists(heldBackup)) File.Move(heldBackup, backup);
+        }
+    }
+    // D4 (r354): all bounded session slots taken. The refused admission used to escape before the error handling (a key task nobody observed, so
+    // nothing was said); now the call completes, nothing is written, and exactly one operation-owned diagnostic is recorded.
+    private static async Task CheckBusyAdmissionIsReportedAsync(MainWindow window, GalleryEntry entry)
+    {
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        var host = window.SessionHost;
+        var accepted = (HashSet<(string Action, string Target)>)typeof(DesktopSessionHost).GetField("_acceptedCommands", fields)!.GetValue(host)!;
+        object admission = typeof(DesktopSessionHost).GetField("_admission", fields)!.GetValue(host)!;
+        var feedback = (SessionFeedbackStore)typeof(MainWindow).GetField("_feedback", fields)!.GetValue(window)!;
+        MethodInfo set = typeof(MainWindow).GetMethod("SetGalleryFavoriteAsync", fields)!;
+        int before = feedback.Entries.Where(e => e.Operation == "gallery.favorite").Sum(e => e.Count);
+        bool saved = host.IsFavorite(entry);
+        List<(string, string)> fillers = new();
+        try
+        {
+            lock (admission)
+                for (int i = 0; accepted.Count < DesktopSessionHost.InteractiveCommandLimit; i++)
+                { var filler = ("smoke.busy", "slot" + i); accepted.Add(filler); fillers.Add(filler); }
+            await (Task)set.Invoke(window, new object[] { entry, !saved })!;
+            int after = feedback.Entries.Where(e => e.Operation == "gallery.favorite").Sum(e => e.Count);
+            Require(after == before + 1, "A refused favorite admission was not reported exactly once.");
+            Require(host.IsFavorite(entry) == saved, "A refused favorite admission changed the saved favorite.");
+            // The notification is posted to the UI thread; it carries the localized words for the user.
+            await Program.WaitUntilAsync(() => feedback.Entries.Any(e => e.Operation == "gallery.favorite.busy" && e.Message == Texts.T("gallery.favorite.busy")));
+        }
+        finally { lock (admission) foreach (var filler in fillers) accepted.Remove(filler); }
+        await CheckTaggingViewSaveFailureIsReportedAsync(window);
+        Console.WriteLine("SMOKE favorite busy admission: all session slots taken, no write, exactly one diagnostic, no unobserved fault.");
+    }
+    // D5 (r354): a failed background save of a tagging-page choice was only logged. One real failed final write is injected; it must be said once in
+    // words, the unsaved choice stays a draft, and the next save writes it.
+    private static async Task CheckTaggingViewSaveFailureIsReportedAsync(MainWindow window)
+    {
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        var host = window.SessionHost;
+        var feedback = (SessionFeedbackStore)typeof(MainWindow).GetField("_feedback", fields)!.GetValue(window)!;
+        MethodInfo save = typeof(MainWindow).GetMethod("SaveTaggingViewPreference", fields)!;
+        bool wanted = !host.Config.TaggingPreviewColumn;
+        bool failed = false;
+        host.BeforeFinalWriteIoForTests = unit =>
+        {
+            if (unit == "view" && !failed) { failed = true; throw new IOException("Synthetic tagging preference failure"); }
+        };
+        try
+        {
+            save.Invoke(window, new object[] { (Action<Config>)(config => config.TaggingPreviewColumn = wanted), "preferences.tagging-preview" });
+            await Program.WaitUntilAsync(() => feedback.Entries.Any(e => e.Operation == "preferences.tagging-preview"));
+            Require(feedback.Entries.Where(e => e.Operation == "preferences.tagging-preview").Sum(e => e.Count) == 1,
+                "A failed tagging preference save was not reported exactly once.");
+            // The retry: the same choice, saved again, now goes through.
+            save.Invoke(window, new object[] { (Action<Config>)(config => config.TaggingPreviewColumn = wanted), "preferences.tagging-preview" });
+            await host.FlushPreferencesAsync();
+            Require(host.Config.TaggingPreviewColumn == wanted, "The tagging preference was not kept after the failed save was retried.");
+        }
+        finally
+        {
+            host.BeforeFinalWriteIoForTests = null;
+            await host.SaveViewPreferencesAsync(config => config.TaggingPreviewColumn = !wanted);
         }
     }
     private static void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException(message); }

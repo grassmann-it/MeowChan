@@ -6663,6 +6663,7 @@
     "gallery.panel.segmentHelp": "Le frecce sinistra e destra passano dal post ai tag e viceversa. Quando è visibile, la posizione del contenuto multimediale è accanto alle schede.",
     "gallery.panel.close": "Chiudi il pannello",
     "gallery.panel.resize": "Larghezza del pannello: trascina per modificarla ({0}–{1})",
+    "gallery.favorite.busy": "Il preferito non è stato modificato: l’app è ancora occupata con altre modifiche. Riprova tra un momento.",
     "media.selection.queue": "Aggiungi alla coda di tagging",
     "media.selection.queue.hint": "Aggiunge i file multimediali selezionati alla coda di tagging. L’aggiunta non assegna alcun tag.",
     "media.queue.all": "Aggiungi tutti i risultati alla coda di tagging…",

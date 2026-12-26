@@ -6580,6 +6580,7 @@
     "gallery.panel.segmentHelp": "左右の矢印キーで投稿とタグを切り替えます。メディアの位置が表示される場合は、タブの横に表示されます。",
     "gallery.panel.close": "パネルを閉じる",
     "gallery.panel.resize": "パネルの幅: ドラッグで変更（{0}–{1}）",
+    "gallery.favorite.busy": "お気に入りは変更されませんでした。アプリは他の変更をまだ処理中です。しばらくしてからもう一度お試しください。",
     "media.selection.queue": "タグ付けキューに追加",
     "media.selection.queue.hint": "選択したメディアファイルをタグ付けキューに追加します。追加しただけではタグは付きません。",
     "media.queue.all": "すべての検索結果をタグ付けキューに追加…",

@@ -6663,6 +6663,7 @@
     "gallery.panel.segmentHelp": "As setas para a esquerda e para a direita alternam entre a publicação e as tags. Quando exibida, a posição da mídia fica ao lado das abas.",
     "gallery.panel.close": "Fechar o painel",
     "gallery.panel.resize": "Largura do painel: arraste para alterar ({0}–{1})",
+    "gallery.favorite.busy": "O favorito não foi alterado: o aplicativo ainda está ocupado com outras alterações. Tente novamente em instantes.",
     "media.selection.queue": "Adicionar à fila de tags",
     "media.selection.queue.hint": "Adiciona os arquivos de mídia selecionados à fila de tags. Adicionar não aplica nenhuma tag.",
     "media.queue.all": "Adicionar todos os resultados à fila de tags…",

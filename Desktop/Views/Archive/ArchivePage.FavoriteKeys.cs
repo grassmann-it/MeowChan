@@ -45,9 +45,9 @@ public partial class ArchivePage
         _favoriteKeyLatch.Observe(this);
         // A held key repeats KeyDown: only its first press acts. The latch is taken even while the last write runs, so the key does not act when it ends.
         if (_favoriteKeyLatch.IsRepeat(e.Key) || !FavoriteKeyTask.IsCompleted) return true;
-        FavoriteKeyTask = ReferenceEquals(owner, ArchivePosts) && ArchivePosts.SelectedItem is ArchivePostRow post
+        FavoriteKeyTask = OpenActions.StartObserved(() => ReferenceEquals(owner, ArchivePosts) && ArchivePosts.SelectedItem is ArchivePostRow post
             ? WritePostFavoriteKeyAsync(action, owner, source, post)
-            : WriteFavoriteKeyAsync(action, targets, source);
+            : WriteFavoriteKeyAsync(action, targets, source), "archive.favorite-key");
         return true;
     }
 
