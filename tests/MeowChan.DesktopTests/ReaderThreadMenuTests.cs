@@ -178,7 +178,9 @@ public sealed class ReaderThreadMenuTests : IDisposable
         Assert.Contains("if (_shortcutRouter == null || _archivePage is not { } archive || _archiveTagAndFilterCommandsRegistered) return;", shortcuts);
         Assert.Contains("_archiveTagAndFilterCommandsRegistered = true;", shortcuts);
         Assert.Contains("if (archive.FindControl<Control>(\"ArchiveReaderPane\") is { } readerPane)", shortcuts);
-        Assert.Contains("bool ReaderShown() => _gallery == null && !HasBlockingPageDecision()", shortcuts);
+        // r353 (F2): a gallery suspended behind the reader leaves the reader shown; an open, unsuspended gallery still hides it.
+        Assert.Contains("bool ReaderShown() => GalleryAllowsReader && !HasBlockingPageDecision()", shortcuts);
+        Assert.Contains("private bool GalleryAllowsReader => _gallery == null || _gallerySuspended;", Source("Desktop/Shell/MainWindow.Gallery.cs"));
         Assert.Contains("&& (_largeReaderOpen || _selectedPage == WorkspacePage.Archive);", shortcuts);
         Assert.Contains("new CommandRegistration(\"watch.follow-live\", readerPane, ReaderShown,", shortcuts);
         Assert.Contains("() => archive.CanToggleFollowLiveByShortcut, archive.ToggleFollowLiveByShortcut", shortcuts);
