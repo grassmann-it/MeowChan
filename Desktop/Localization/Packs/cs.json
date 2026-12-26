@@ -6408,6 +6408,7 @@
     "viewer.video.audioTrack": "Zvuková stopa",
     "viewer.video.audioTrack.item": "Stopa {0}",
     "viewer.video.volumeHelp": "Najetím zobrazíte hlasitost; kolečko myši ±{0}",
+    "viewer.video.speedRejected": "Toto video {0} nepřijímá; rychlost zůstává {1}.",
     "command.tags.quick.next": "Další médium (panel štítků)",
     "command.tags.quick.previous": "Předchozí médium (panel štítků)",
     "command.tags.quick.commit-next": "Použít štítky a přejít na další médium",

@@ -58,6 +58,7 @@ internal static class R08dViewerCatalog
         ("gallery.frame.pickFolder", "Choose a folder for saved video frames", "Ordner für gespeicherte Video-Einzelbilder wählen"),
         ("viewer.video.noAudioTrack", "This video has no audio track.", "Dieses Video hat keine Tonspur."),
         ("viewer.video.audioUnavailable", "Audio output is currently unavailable.", "Audioausgabe ist derzeit nicht verfügbar."),
+        ("viewer.video.speedRejected", "This video does not accept {0}; speed stays at {1}.", "Dieses Video akzeptiert {0} nicht; das Tempo bleibt bei {1}."),
         ("viewer.favorite.add", "Add to favorites", "Zu Favoriten hinzufügen"),
         ("viewer.favorite.remove", "Remove from favorites", "Aus Favoriten entfernen"),
         ("viewer.favorite.saved", "Favorite", "Favorisiert"),

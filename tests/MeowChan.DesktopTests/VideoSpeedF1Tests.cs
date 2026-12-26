@@ -48,4 +48,28 @@ public sealed class VideoSpeedF1Tests
         }
         Assert.Equal(51, MeowChan.Desktop.Commands.EffectiveShortcutBindings.DefaultsRevision);
     }
+
+    [Fact]
+    public void V6_TheRefusedSpeedFallsBackAndTheNewestRequestOwnsThePlayer()
+    {
+        string player = Source("Desktop/GalleryVideoPlayer.cs");
+        string apply = Between(player, "private void ApplyRate()", "internal static string RateLabel");
+        Assert.Contains("playback.Player.SetRate(rate) >= 0", apply);           // LibVLC's -1 is no longer discarded
+        Assert.Contains("Volatile.Read(ref _rateRequest) != request", apply);   // a request overtaken before the native semaphore skips itself
+        Assert.Contains("_rate = actual;", apply);                              // the display falls back to the speed in effect
+        Assert.Contains("viewer.video.speedRejected", apply);
+        Assert.Contains("_loopJumpTimer.Stop();", Between(player, "private void SetRate(float rate)", "private int _rateRequest"));
+    }
+
+    [Theory]
+    [InlineData("cs")] [InlineData("es")] [InlineData("fr")] [InlineData("it")] [InlineData("ja")]
+    [InlineData("ko")] [InlineData("pl")] [InlineData("pt-BR")] [InlineData("ru")] [InlineData("zh-Hans")]
+    public void V6_TheRefusedSpeedHintExistsInEveryPackWithBothPlaceholders(string code)
+    {
+        string pack = Source("Desktop/Localization/Packs/" + code + ".json");
+        string line = pack.Split('\n').Single(text => text.Contains("\"viewer.video.speedRejected\"", StringComparison.Ordinal));
+        Assert.Contains("{0}", line);
+        Assert.Contains("{1}", line);
+        Assert.Contains("{1}", Source("Desktop/Localization/R08dViewerCatalog.cs"));
+    }
 }

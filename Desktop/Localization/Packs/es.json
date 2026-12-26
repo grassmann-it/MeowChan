@@ -6329,6 +6329,7 @@
     "viewer.video.audioTrack": "Pista de audio",
     "viewer.video.audioTrack.item": "Pista {0}",
     "viewer.video.volumeHelp": "Señale para ver el volumen; rueda del ratón ±{0}",
+    "viewer.video.speedRejected": "Este vídeo no admite {0}; la velocidad se queda en {1}.",
     "command.tags.quick.next": "Medio siguiente (panel de etiquetas)",
     "command.tags.quick.previous": "Medio anterior (panel de etiquetas)",
     "command.tags.quick.commit-next": "Aplicar etiquetas y pasar al medio siguiente",

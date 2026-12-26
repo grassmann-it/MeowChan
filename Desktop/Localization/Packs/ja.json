@@ -6255,6 +6255,7 @@
     "viewer.video.audioTrack": "音声トラック",
     "viewer.video.audioTrack.item": "トラック {0}",
     "viewer.video.volumeHelp": "ポイントすると音量を表示、マウスホイールで ±{0}",
+    "viewer.video.speedRejected": "この動画は {0} に対応していません。速度は {1} のままです。",
     "command.tags.quick.next": "次のメディア（タグパネル）",
     "command.tags.quick.previous": "前のメディア（タグパネル）",
     "command.tags.quick.commit-next": "タグを適用して次のメディアへ",

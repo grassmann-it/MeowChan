@@ -6332,6 +6332,7 @@
     "viewer.video.audioTrack": "Faixa de áudio",
     "viewer.video.audioTrack.item": "Faixa {0}",
     "viewer.video.volumeHelp": "Aponte para abrir o volume; roda do mouse ±{0}",
+    "viewer.video.speedRejected": "Este vídeo não aceita {0}; a velocidade continua em {1}.",
     "command.tags.quick.next": "Próxima mídia (painel de tags)",
     "command.tags.quick.previous": "Mídia anterior (painel de tags)",
     "command.tags.quick.commit-next": "Aplicar tags e ir para a próxima mídia",
