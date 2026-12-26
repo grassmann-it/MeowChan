@@ -1163,6 +1163,9 @@ public partial class ArchivePage
     internal void ToggleMediaSidebar()
     {
         if (!CanToggleMediaSidebar || _ended) return;
+        // A native resize still waiting for its quiet timer must be applied first, or the toggle decides on the old wide/narrow state.
+        (_largeReader ? _readerWideSidebar : _archiveWideSidebar)?.FinishWindowResize();
+        if (_ended) return;
         ReaderMediaPreferences media = ReaderMedia;
         if ((_mediaSidebar?.IsKeyboardFocusWithin == true || _mediaSidebarSplitter?.IsFocused == true)
             && MediaSidebarEnabled)
