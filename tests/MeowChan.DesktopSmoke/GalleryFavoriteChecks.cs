@@ -137,6 +137,25 @@ internal static class GalleryFavoriteChecks
             Require(errors.Count == 1 && errors[0].Operation == "favorite", "Failure did not produce exactly one diagnostic.");
             Press(Key.U); await latest; viewer.SetFavoriteError(null); RequireBadge(false);
 
+            // D1 (r354): the menu entry still says "add" while the first mark is saving; it must set true, not invert the pending target.
+            Require(!window.SessionHost.IsFavorite(entry), "Menu-while-pending probe needs an unmarked medium.");
+            hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Press(Key.M);
+            Require(queue.IsPending(FavoriteAssetKey.From(entry.Key.Thread, entry.Asset)), "Menu-while-pending probe: the mark is not pending.");
+            Grid menuViewport = viewer.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "GalleryViewport");
+            menuViewport.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+            await Program.WaitUntilAsync(() => menuViewport.ContextMenu?.IsOpen == true);
+            MenuItem pendingFavorite = menuViewport.ContextMenu!.Items.OfType<MenuItem>().Single(item => item.Tag as string == "favorites.toggle");
+            Require(pendingFavorite.Command?.CanExecute(null) == true, "Menu-while-pending probe: the favorite entry is not executable.");
+            pendingFavorite.Command!.Execute(null);
+            menuViewport.ContextMenu.Close();
+            hold.SetResult();
+            await latest;
+            hold = null;
+            Require(window.SessionHost.IsFavorite(entry) && savedIntents[^1],
+                "The favorite menu entry labelled 'add' inverted the pending mark and removed the favorite.");
+            Press(Key.U); await latest; RequireBadge(false);
+
             // GA-01: a mouse click on the star or the badge gives the keys back to the picture; Space then never un-favourites by pressing it again.
             await GalleryPointerFocusChecks.CheckFavoriteControlsAsync(window, viewer, () => window.SessionHost.IsFavorite(entry), () => latest);
             Refresh();
