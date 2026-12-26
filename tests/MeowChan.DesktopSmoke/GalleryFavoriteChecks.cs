@@ -300,7 +300,7 @@ internal static class GalleryFavoriteChecks
             Require(after == before + 1, "A refused favorite admission was not reported exactly once.");
             Require(host.IsFavorite(entry) == saved, "A refused favorite admission changed the saved favorite.");
             // The notification is posted to the UI thread; it carries the localized words for the user.
-            await Program.WaitUntilAsync(() => feedback.Entries.Any(e => e.Operation == "gallery.favorite.busy" && e.Message == Texts.T("gallery.favorite.busy")));
+            await Program.WaitUntilAsync(() => feedback.Entries.Any(e => e.Operation == "gallery.favorite.busy" && e.Summary == Texts.T("gallery.favorite.busy")));
         }
         finally { lock (admission) foreach (var filler in fillers) accepted.Remove(filler); }
         await CheckTaggingViewSaveFailureIsReportedAsync(window);
