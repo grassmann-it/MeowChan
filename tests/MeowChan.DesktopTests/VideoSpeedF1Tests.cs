@@ -1,3 +1,7 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using MeowChan.Desktop;
+
 namespace MeowChan.DesktopTests;
 
 // 1.2.2 package F1 (video speed): contracts of the speed keys in the reader, the stages and the player.
@@ -79,5 +83,41 @@ public sealed class VideoSpeedF1Tests
         string open = Between(Source("Desktop/GalleryVideoPlayer.Transport.cs"), "internal void OpenSpeedMenu()", "private bool CanSaveFrame");
         Assert.Contains("!_playerMenuButton.IsEffectivelyVisible && !_speed.IsEffectivelyVisible) return;", open);
         Assert.Contains("if (_speed.IsEffectivelyVisible) _speedMenu.Open(_speed);", open);
+    }
+
+    [Theory]
+    [InlineData(Key.X, KeyModifiers.None, -1)]
+    [InlineData(Key.C, KeyModifiers.None, 1)]
+    [InlineData(Key.Back, KeyModifiers.Shift, 0)]
+    public void V3_TheStageSpeedKeysReadTheBindings(Key key, KeyModifiers modifiers, int step)
+    {
+        Assert.Equal(step, StageVideoKeys.SpeedStep(new KeyEventArgs { Key = key, KeyModifiers = modifiers, Source = new Border() }));
+        Assert.Null(StageVideoKeys.SpeedStep(new KeyEventArgs { Key = key, KeyModifiers = modifiers, Source = new TextBox() }));
+        Assert.Null(StageVideoKeys.SpeedStep(new KeyEventArgs { Key = key, KeyModifiers = modifiers, Source = new Border() }, _ => true));
+    }
+
+    [Fact]
+    public void V3_TaggingStagesAndBooruRouteTheSpeedKeysToTheirRunningPlayer()
+    {
+        string tagging = Source("Desktop/Views/Tagging/TaggingPage.Commands.cs");
+        Assert.Equal(2, tagging.Split("StageVideoKeys.TryRoute(e, _panelVideo, MediaPanelKeys.TaggingClaims)").Length - 1);
+        Assert.Contains("StageVideoKeys.TryRoute(e, InspectorMediaStageVideo)", Source("Desktop/Shell/MainWindow.InspectorMediaStage.cs"));
+        Assert.Contains("StageVideoKeys.TryRoute(e, _video)", Source("Desktop/Controls/DialogMediaStage.cs"));
+        Assert.Contains("_playback?.TryRouteSpeed(e)", Source("Desktop/Views/Booru/BooruMediaSidebar.cs"));
+        Assert.Contains("_playback?.TryRouteSpeed(e)", Source("Desktop/Views/Booru/BooruGalleryPanel.cs"));
+        // The result viewer window no longer swallows the speed keys before its composed viewer sees them.
+        string window = Source("Desktop/Views/Booru/BooruResultViewerWindow.cs");
+        Assert.Contains("\"video.speed-down\", \"video.speed-up\", \"video.speed-reset\", \"video.speed-choose\"", window);
+        Assert.Contains("SpeedCommands.Any(", window);
+    }
+
+    [Fact]
+    public void V4_TheDownloadsStageMenuHostLeavesTheSpeedButtonItsOwnMenu()
+    {
+        string stage = Source("Desktop/Shell/MainWindow.InspectorMediaStage.cs");
+        Assert.Contains("bool InStage(object? source) => !FromPost(source) && !MeowChan.Desktop.StageVideoKeys.IsSpeedControl(source)", stage);
+        Assert.Contains("acceptSource: InStage", stage);
+        Assert.Contains("\"GalleryVideoSpeed\"", Source("Desktop/StageVideoKeys.cs"));
+        Assert.Contains("Name = \"GalleryVideoSpeed\"", Source("Desktop/GalleryVideoPlayer.cs"));
     }
 }

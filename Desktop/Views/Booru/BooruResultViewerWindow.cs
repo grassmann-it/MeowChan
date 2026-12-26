@@ -364,6 +364,9 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         "gallery.zoom-in", "gallery.zoom-out", "gallery.rotate", "gallery.flip-horizontal"
     ];
 
+    // The speed of a result video: the composed viewer acts on these (its own video keys), so the window lets them through.
+    private static readonly string[] SpeedCommands = ["video.speed-down", "video.speed-up", "video.speed-reset", "video.speed-choose"];
+
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || ShortcutService.IsCapturing) return;
@@ -384,7 +387,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         // Permit only image-view commands through to the composed viewer; local-media commands,
         // slideshow, rating and tagging do not apply to a result that has not been downloaded.
         if (e.Key == Key.Tab || ImageCommands
-            .Any(id => CommandBindings.Matches(e, id))) return;
+            .Any(id => CommandBindings.Matches(e, id)) || SpeedCommands.Any(id => !CommandRouter.IsNativeInput(e.Source, e.Key) && ShortcutService.Current.Matches(e, id, "gallery"))) return;
         e.Handled = true;
     }
 

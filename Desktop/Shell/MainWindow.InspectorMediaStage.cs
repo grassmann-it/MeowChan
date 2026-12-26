@@ -546,7 +546,7 @@ public partial class MainWindow
             source => !FromPost(source));
         bool FromPost(object? source) => source is Visual visual
             && _inspectorStagePost is { } post && (ReferenceEquals(post, visual) || post.IsVisualAncestorOf(visual));
-        bool InStage(object? source) => !FromPost(source)
+        bool InStage(object? source) => !FromPost(source) && !MeowChan.Desktop.StageVideoKeys.IsSpeedControl(source)
             && source is Visual visual && (ReferenceEquals(visual, content) || content.IsVisualAncestorOf(visual));
         _inspectorStageMenu = ContextMenuHost.ForMedia(content, () => BuildInspectorStageMenu(view),
             resolveOrigin: () => view, acceptSource: InStage, allowItemControls: true, openOnPress: InStage, allowNativeContext: true);
@@ -859,6 +859,7 @@ public partial class MainWindow
             || e.Source is Visual source && _inspectorStagePost?.IsVisualAncestorOf(source) == true
             || _inspectorStagedEntry is not { } entry || !InspectorStageIsCurrent(entry)) return;
         if (_inspectorStageBar?.RouteRatingKey(e) == true) { e.Handled = true; return; }
+        if (MeowChan.Desktop.StageVideoKeys.TryRoute(e, InspectorMediaStageVideo)) return;
         if (e.KeyModifiers == KeyModifiers.None && (e.Key is Key.Enter or Key.Space)
             && e.Source is Visual visual && _inspectorStageBar?.IsVisualAncestorOf(visual) == true) return;
         if (sender is Control content && InspectorMediaStage is { } stageView && CommandRouter.IsRoutingContextActive(content, e.Source)

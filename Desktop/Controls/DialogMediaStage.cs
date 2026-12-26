@@ -249,6 +249,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         if (_bar.RoutePositionKey(e)) return;
         if (e.Handled || ShortcutService.IsCapturing || e.Source is not GalleryTransportSlider && CommandRouter.IsNativeInput(e.Source, e.Key)) return;
         if (_bar.RouteRatingKey(e)) { e.Handled = true; return; }
+        if (StageVideoKeys.TryRoute(e, _video)) return;
         if (_favorite is { IsEffectivelyEnabled: true } favorite)
         {
             if (ShortcutService.Current.Matches(e, "favorites.toggle", _shortcutContext))
