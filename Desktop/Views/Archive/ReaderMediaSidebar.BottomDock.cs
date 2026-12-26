@@ -103,6 +103,9 @@ internal sealed partial class ReaderMediaSidebar
 
     internal bool PrepareStageActions() => _sectionLayout?.PrepareActions() == true;
 
+    // The stage still waits to be mounted or to have its actions prepared (one step per input turn, MediaPage.Panel).
+    internal bool StagePreparationPending => _pendingStage != null || _sectionLayout?.ActionsPending == true;
+
     internal bool MountPendingStage()
     {
         if (_pendingStage is not { } pending) return false;

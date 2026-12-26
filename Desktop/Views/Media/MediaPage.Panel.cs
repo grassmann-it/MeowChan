@@ -50,6 +50,7 @@ public sealed partial class MediaPage
     private MediaLibraryTileRow? _panelRow, _panelWanted;
     private (MediaLibraryTileRow Row, MediaLibraryTileRow? PreviousTarget)? _pendingPanelSelection;
     private DeferredLayoutUpdate? _panelSelectionUpdate;
+    private DeferredLayoutUpdate? _panelStageUpdate;
     private MediaLibraryEntryState? _panelMetadata;
     internal Func<int>? PanelMetadataDelaySource { get; set; }
     private GalleryEntry? _panelSavedVersion;
@@ -601,7 +602,7 @@ public sealed partial class MediaPage
             _panelThrottle.Reset();
             if (PendingPanelSelection != null)
             {
-                _panelSelectionUpdate!.Request();
+                RequestPanelSelectionApply();
                 return;
             }
             _panelWanted = _panelRow ?? SelectedRow;
@@ -808,11 +809,39 @@ public sealed partial class MediaPage
             _panel?.HoldMediaSideGeometry();
         if (!SamePanelMediumOccurrence(pick.Entry, _panelRow?.Entry)) ClearPanelPostReads();
         if (_pendingPanelSelection == null) return;
-        (_panelSelectionUpdate ??= new(ApplyPanelSelection)).Request();
+        RequestPanelSelectionApply();
+    }
+
+    // Applying a selection waits for the stage: each preparation step takes an input turn of its own (media.panel.prepareStage),
+    // so ApplyPanelSelection runs once per selection, after the last step.
+    private bool PanelStageIsPreparing => _panelShown && !_panelMountDeferred && !_lifetime.IsCancellationRequested
+        && _panel is { StagePreparationPending: true } && PendingPanelSelection != null;
+
+    private void RequestPanelSelectionApply()
+    {
+        if (PanelStageIsPreparing) (_panelStageUpdate ??= new(PreparePanelStage)).Request();
+        else (_panelSelectionUpdate ??= new(ApplyPanelSelection)).Request();
+    }
+
+    private void PreparePanelStage()
+    {
+        if (PanelStageIsPreparing && _panel is { } panel)
+        {
+            // Attach the frame, then the bar, then the hidden actions in slices, before describing the medium makes them visible.
+            using var phase = PerformanceDiagnostics.Measure("media.panel.prepareStage");
+            if (!panel.MountPendingStage()) panel.PrepareStageActions();
+        }
+        // The latest choice is rechecked after each input turn.
+        RequestPanelSelectionApply();
     }
 
     private void ApplyPanelSelection()
     {
+        if (PanelStageIsPreparing)
+        {
+            RequestPanelSelectionApply();
+            return;
+        }
         using var phase = PerformanceDiagnostics.Measure("media.panel.applySelection");
         MediaLibraryTileRow? pick = PendingPanelSelection;
         if (pick != null && _panelShown && !_lifetime.IsCancellationRequested)
@@ -822,13 +851,6 @@ public sealed partial class MediaPage
                 // A selection ends the thumbnail wait, but must not build the whole panel in one input turn.
                 StopPanelThumbnailWait();
                 ScheduleDeferredPanelMount();
-                return;
-            }
-            if (_panel?.MountPendingStage() == true || _panel?.PrepareStageActions() == true)
-            {
-                // Attach the frame, style the still-hidden actions, then size the decode.
-                // Recheck the latest choice after each input turn.
-                _panelSelectionUpdate!.Request();
                 return;
             }
         }

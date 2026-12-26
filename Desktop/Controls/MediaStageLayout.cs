@@ -387,6 +387,10 @@ internal sealed class MediaStageLayout : Panel
     // On first selection, split attaching the bar and creating the action templates
     // across input turns before describing the medium makes the bar visible.
     private bool _prepareActionTemplates;
+
+    // True while PrepareActions still has a step to do.
+    internal bool ActionsPending => _deferHiddenChrome && (_bar.Parent == null || _prepareActionTemplates);
+
     internal bool PrepareActions()
     {
         if (!_deferHiddenChrome) return false;

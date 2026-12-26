@@ -292,7 +292,7 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
         foreach (PerformanceEvent phase in diagnostics.Events.Where(item => item.Thread == uiThread
             && item.Outcome == "end" && item.Phase is "media.page.dataCallback.cached" or "media.grid.firstLayout"
                 or "media.panel.create" or "media.panel.configure" or "media.panel.mountDeferred" or "media.panel.attach"
-                or "media.panel.applySelection" or "media.header.selection.mount" or "media.page.dataCallback.publish"))
+                or "media.panel.prepareStage" or "media.panel.applySelection" or "media.header.selection.mount" or "media.page.dataCallback.publish"))
             output.WriteLine($"  {phase.Phase} ended at {Stopwatch.GetElapsedTime(startedAt, phase.Timestamp).TotalMilliseconds:F1} ms "
                 + $"after {Stopwatch.GetElapsedTime(0, phase.Value).TotalMilliseconds:F1} ms");
         foreach (PerformanceEvent marker in diagnostics.Events.Where(item => item.Outcome == "mark"))
