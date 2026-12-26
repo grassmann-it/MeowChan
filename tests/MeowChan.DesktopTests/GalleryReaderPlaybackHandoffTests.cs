@@ -36,7 +36,11 @@ public sealed class GalleryReaderPlaybackHandoffTests
     public void SuspendReleasesAfterTheNativeStopAndReturnClaimsBeforeResuming()
     {
         string gallery = Source("Desktop/Shell/MainWindow.Gallery.cs");
-        Assert.Contains("_ = ReleasePlaybackToReaderAfterAsync(nativeStop, _gallery, _playbackGate.GalleryClaimVersion);", gallery);
+        Assert.Contains("OpenActions.Start(() => ReleasePlaybackToReaderAfterAsync(nativeStop, suspended, claim), \"gallery.suspend.release-playback\");", gallery);
+        Assert.DoesNotContain("_ = ReleasePlaybackToReaderAfterAsync(", gallery);
+        // The claim is read before the native stop is awaited, in the same order as before.
+        Assert.True(gallery.IndexOf("TrackNativeGalleryCleanup(nativeStop);", StringComparison.Ordinal)
+            < gallery.IndexOf("OpenActions.Start(() => ReleasePlaybackToReaderAfterAsync", StringComparison.Ordinal));
         Assert.Contains("_playbackGate.ExitGallery(claim);", gallery);
         Assert.Contains("TrackGalleryCleanup(ResumeGalleryMediaAfterClaimAsync(_gallery, readerRelease));", gallery);
         Assert.DoesNotContain("TrackGalleryCleanup(_gallery.ResumeMediaAfterReaderAsync());", gallery);

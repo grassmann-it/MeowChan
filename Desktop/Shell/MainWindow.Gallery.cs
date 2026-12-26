@@ -789,7 +789,9 @@ public partial class MainWindow
         ClearGalleryMediaAccent(immediate: false);
         Task nativeStop = _gallery.SuspendMediaAsync();
         TrackNativeGalleryCleanup(nativeStop);
-        _ = ReleasePlaybackToReaderAfterAsync(nativeStop, _gallery, _playbackGate.GalleryClaimVersion);
+        GalleryViewer suspended = _gallery;
+        long claim = _playbackGate.GalleryClaimVersion;
+        OpenActions.Start(() => ReleasePlaybackToReaderAfterAsync(nativeStop, suspended, claim), "gallery.suspend.release-playback");
         _gallerySuspended = true;
         _galleryVisitedReader = true;
         GalleryHost.IsVisible = false;
