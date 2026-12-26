@@ -38,19 +38,32 @@ public sealed class VideoSpeedF1Tests
     }
 
     [Fact]
-    public void V2_TheSpeedTooltipNamesTheLayoutIndependentKeysFirstAndNoBracketOnAMac()
+    public void V2_TheSpeedKeysAreOnlyXAndCOnEveryPlatformAndTheBracketsTriggerNothing()
     {
-        var bindings = MeowChan.Desktop.Commands.EffectiveShortcutBindings.Build();
-        foreach ((string id, string letter, string bracket) in new[] { ("video.speed-down", "X", "["), ("video.speed-up", "C", "]") })
+        // Tom's decision of 26.12.2026: X and C are the only default keys of video.speed-down / -up; [ and ] are no second key, no alias, nothing hidden.
+        Assert.Equal(52, MeowChan.Desktop.Commands.EffectiveShortcutBindings.DefaultsRevision);
+        foreach (MeowChan.Desktop.Commands.ShortcutPlatform platform in Enum.GetValues<MeowChan.Desktop.Commands.ShortcutPlatform>())
         {
-            var other = MeowChan.Desktop.Commands.CommandCatalog.TooltipGestures(id, macOS: false, null, bindings);
-            Assert.Equal(letter, other[0]);
-            Assert.Contains(bracket, other);
-            // Option+5 / Option+6 are [ ] on a German Mac and the gallery's tag suggestions 5 and 6 there: the bracket is not advertised.
-            var mac = MeowChan.Desktop.Commands.CommandCatalog.TooltipGestures(id, macOS: true, null, bindings);
-            Assert.Equal(new[] { letter }, mac);
+            var bindings = MeowChan.Desktop.Commands.EffectiveShortcutBindings.Build(null, platform);
+            foreach ((string id, string letter) in new[] { ("video.speed-down", "X"), ("video.speed-up", "C") })
+            {
+                Assert.Equal(new[] { letter }, MeowChan.Desktop.Commands.EffectiveShortcutBindings.Defaults(MeowChan.Desktop.Commands.CommandCatalog.Get(id), platform).Select(g => g.Key).ToArray());
+                Assert.Equal(new[] { letter }, bindings.For(id).Select(g => g.Key).ToArray());
+                Assert.Equal(new[] { letter }, MeowChan.Desktop.Commands.CommandCatalog.TooltipGestures(id, macOS: platform == MeowChan.Desktop.Commands.ShortcutPlatform.MacOS, null, bindings));
+            }
+            // The bare brackets belong to no command by default (the Booru tab keys are Primary+Shift+[ / ]).
+            foreach (string bracket in new[] { "OemOpenBrackets", "OemCloseBrackets" })
+                Assert.DoesNotContain(MeowChan.Desktop.Commands.CommandCatalog.All, c => bindings.For(c.Id).Any(g => g.Key == bracket && g.Modifiers.Count == 0));
+            var reset = MeowChan.Desktop.Commands.CommandCatalog.TooltipGestures("video.speed-reset", macOS: platform == MeowChan.Desktop.Commands.ShortcutPlatform.MacOS, null, bindings);
+            Assert.Equal(platform == MeowChan.Desktop.Commands.ShortcutPlatform.MacOS ? "⇧⌫" : "Shift+Backspace", Assert.Single(reset));
         }
-        Assert.Equal(51, MeowChan.Desktop.Commands.EffectiveShortcutBindings.DefaultsRevision);
+        // The Mac collision of [ ] (Option+5 / Option+6 on a German layout) with the tag suggestions 5 and 6 is gone with the brackets.
+        var mac = MeowChan.Desktop.Commands.EffectiveShortcutBindings.Build(null, MeowChan.Desktop.Commands.ShortcutPlatform.MacOS);
+        var speedKeys = new[] { "video.speed-down", "video.speed-up" }.SelectMany(id => mac.For(id)).ToList();
+        foreach (string suggestion in new[] { "tags.quick.suggestion-5", "tags.quick.suggestion-6" })
+            foreach (var gesture in mac.For(suggestion))
+                Assert.DoesNotContain(speedKeys, s => s.Key == gesture.Key && s.Modifiers.OrderBy(m => m).SequenceEqual(gesture.Modifiers.OrderBy(m => m)));
+        Assert.DoesNotContain("IsBareBracket", Source("Desktop/Commands/CommandCatalog.cs"));
     }
 
     [Fact]

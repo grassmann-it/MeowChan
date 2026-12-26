@@ -21,7 +21,7 @@ public sealed class DefaultShortcutInvariantTests
         // Sidebar facts keep Shift+I. R52 assigns Shift+A to the Gallery post placement and P to the Media post.
         "media.focus-mode", "media.sidebar.info",
         "gallery.post-overlay-toggle", "media.post.toggle",
-        // Gallery video (key scheme of revision 13): M mute, S frame snapshot, [ ] speed, A the A–B loop, Shift+. the next frame, "," and "."
+        // Gallery video (key scheme of revision 13): M mute, S frame snapshot, X and C speed, A the A–B loop, Shift+. the next frame, "," and "."
         // seek by the step setting, L repeats the video, D the slideshow. Revision 14: X slower and C faster next to [ and ] (AltGr on DE/FR).
         "video.mute", "video.snapshot", "video.speed-down", "video.speed-up", "video.ab-loop", "video.frame-step",
         "video.step-back", "video.step-forward", "video.loop",

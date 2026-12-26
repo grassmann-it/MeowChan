@@ -272,12 +272,12 @@ public sealed class GalleryShortcutSchemeTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Platforms))]
-    public void TheSpeedKeysXAndCArePlainLettersBesideTheBracketsAndNothingElseUsesThem(ShortcutPlatform platform)
+    public void TheSpeedKeysXAndCAreTheOnlyPlainLetterDefaultsAndNothingElseUsesThem(ShortcutPlatform platform)
     {
         EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(null, platform);
         Assert.Empty(bindings.Issues);
-        Assert.Equal(new[] { "OemOpenBrackets", "X" }, bindings.For("video.speed-down").Select(gesture => gesture.Key).ToArray());
-        Assert.Equal(new[] { "OemCloseBrackets", "C" }, bindings.For("video.speed-up").Select(gesture => gesture.Key).ToArray());
+        Assert.Equal(new[] { "X" }, bindings.For("video.speed-down").Select(gesture => gesture.Key).ToArray());
+        Assert.Equal(new[] { "C" }, bindings.For("video.speed-up").Select(gesture => gesture.Key).ToArray());
         Assert.All(new[] { "video.speed-down", "video.speed-up" }, id =>
             Assert.Contains(bindings.For(id), gesture => GalleryShortcutScheme.IsPlainLetter(gesture)));
         // Neither letter is taken in any context of the application, with or without Shift (Ctrl+C copies, which is another gesture).

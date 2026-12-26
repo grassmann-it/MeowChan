@@ -52,11 +52,11 @@ public sealed class VideoKeyboardTests : IDisposable
         Assert.Contains("video.seek-forward", Owners(bindings, "Right", "Alt"));
         Assert.Contains("video.seek-back-far", Owners(bindings, "Left", "Primary", "Shift"));
         Assert.Contains("video.seek-forward-far", Owners(bindings, "Right", "Primary", "Shift"));
-        // Speed: [ and ] plus X and C (revision 14), Backspace resets.
+        // Speed: X and C only (revision 52), Shift+Backspace resets; [ and ] trigger nothing.
         Assert.Equal(new[] { "video.speed-down" }, Owners(bindings, "X"));
         Assert.Equal(new[] { "video.speed-up" }, Owners(bindings, "C"));
-        Assert.Equal(new[] { "video.speed-down" }, Owners(bindings, "OemOpenBrackets"));
-        Assert.Equal(new[] { "video.speed-up" }, Owners(bindings, "OemCloseBrackets"));
+        Assert.Empty(Owners(bindings, "OemOpenBrackets"));
+        Assert.Empty(Owners(bindings, "OemCloseBrackets"));
     }
 
     [Theory]

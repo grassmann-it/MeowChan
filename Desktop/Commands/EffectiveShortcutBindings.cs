@@ -171,7 +171,7 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 51;
+    public const int DefaultsRevision = 52;
     /// <summary>Command ids that existed in an earlier build and were removed on purpose.
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
@@ -315,9 +315,13 @@ public sealed class EffectiveShortcutBindings
         ["gallery.context-toggle"] = 13, ["gallery.tools-toggle"] = 13, ["gallery.overlay-toggle"] = 13,
         ["gallery.layout.hints"] = 13,
         // Revision 14 (Tom's decision of 15.11.2026): video speed gets the extra keys X (slower) and C (faster), because [ and ] sit behind AltGr on
-        // German and French layouts and Ctrl+Alt is not a valid gesture. [ ] and Backspace (normal speed) stay. Both commands are listed since revision 5;
-        // the entry now says that a saved binding of another command on X or C also wins over the new key (the key alone yields, [ or ] stay).
-        ["video.speed-down"] = 14, ["video.speed-up"] = 14,
+        // German and French layouts and Ctrl+Alt is not a valid gesture. (Revision 52 below dropped [ ] again; Shift+Backspace, normal speed, stays.) Both commands are listed since revision 5;
+        // the entry now says that a saved binding of another command on X or C also wins over the new key.
+        // Revision 52 (Tom's decision of 26.12.2026): X and C are the only default keys; [ and ] are no default any more (the catalog key moved to X / C). Saved bindings
+        // are overrides only, so no profile data is rewritten: a profile that saved [ or ] (also in a frozen list) for any command keeps it, a profile without its own
+        // binding simply loses the brackets, and one that saved X or C for another command keeps that and leaves the speed command without a default key (the entry
+        // still makes the default yield to it).
+        ["video.speed-down"] = 52, ["video.speed-up"] = 52,
         // Revision 15 (Tom's decision of 15.11.2026): every main page gets a fixed Ctrl/Cmd+Shift+letter next to its footer digit (PageKeyScheme: Downloads D, Archive A,
         // Media E, Tagging K, Booru B, Rules U, Plugins X, Status S). The ids are listed since revision 11 (the digits); the entry now also says that a saved binding
         // of another command on the letter wins over the new default (the letter alone yields, the digit stays). A page whose own gestures the person saved keeps them.
@@ -560,10 +564,8 @@ public sealed class EffectiveShortcutBindings
             case "menu.context-open": list.Add(ShortcutGesture.Parse("Apps")); break;
             case "reader.find-next": list.Add(ShortcutGesture.Parse("Primary+G")); break;
             case "reader.find-previous": list.Add(ShortcutGesture.Parse("Primary+Shift+G")); break;
-            // Speed: [ and ] (the catalog's key) plus X and C (revision 14), which need no AltGr on German and French layouts. Shift+, is free
-            // (no previous frame) and Shift+. is the next frame, so no "<" / ">" alias.
-            case "video.speed-down": list.Add(ShortcutGesture.Parse("X")); break;
-            case "video.speed-up": list.Add(ShortcutGesture.Parse("C")); break;
+            // Speed: X (slower) and C (faster) are the catalog's keys and the only defaults on every platform (revision 52, Tom's decision of 26.12.2026:
+            // [ and ] are no default key, no alias; they stay freely assignable). Shift+, is free (no previous frame) and Shift+. is the next frame, so no "<" / ">" alias.
             // Revision 20: M adds a favourite everywhere (the catalog's key). Revision 21 dropped B, the gallery's "add" key of revision 13: M is the only default.
             default: list.AddRange(GalleryShortcutScheme.LayoutDefault(command.Id)); break;
         }

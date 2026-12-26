@@ -212,8 +212,6 @@ public sealed class MediaShortcutRoutingTests
     [Theory]
     [InlineData(Key.X, "video.speed-down", "[")]
     [InlineData(Key.C, "video.speed-up", "]")]
-    [InlineData(Key.OemOpenBrackets, "video.speed-down", "x")]
-    [InlineData(Key.OemCloseBrackets, "video.speed-up", "c")]
     public void TheSpeedKeysXAndCAreTypedTextInATextBoxAndSpeedKeysOutsideOne(Key key, string id, string unused)
     {
         _ = unused;
@@ -230,6 +228,18 @@ public sealed class MediaShortcutRoutingTests
         Assert.True(GalleryViewer.IsGalleryShortcutInput(surface));
         Assert.False(EffectiveShortcutBindings.Build().Matches(Press(new Border(), key, KeyModifiers.Shift), id));
         Assert.False(EffectiveShortcutBindings.Build().Matches(Press(new Border(), key, KeyModifiers.Control), id));
+    }
+
+    [Theory]
+    [InlineData(Key.OemOpenBrackets, "video.speed-down")]
+    [InlineData(Key.OemCloseBrackets, "video.speed-up")]
+    public void TheBracketsDoNotChangeTheVideoSpeedAnyMore(Key key, string id)
+    {
+        // Tom's decision of 26.12.2026: [ and ] are no speed keys (they stay assignable): neither in a field nor on the gallery surface.
+        Assert.False(EffectiveShortcutBindings.Build().Matches(Press(new Border(), key), id));
+        Assert.False(CommandBindings.Matches(Press(new Border(), key), id));
+        foreach (string speed in new[] { "video.speed-down", "video.speed-up" })
+            Assert.False(CommandBindings.Matches(Press(new Border(), key), speed));
     }
 
     [Fact]

@@ -300,8 +300,8 @@ public sealed class ViewerQuickWinsTests : IDisposable
     [InlineData("video.seek-forward-far", "Primary+Shift+Right")]
     [InlineData("video.mute", "Shift+M")]
     [InlineData("video.snapshot", "Shift+S")]
-    [InlineData("video.speed-down", "OemOpenBrackets")]
-    [InlineData("video.speed-up", "OemCloseBrackets")]
+    [InlineData("video.speed-down", "X")]
+    [InlineData("video.speed-up", "C")]
     [InlineData("video.speed-reset", "Shift+Back")]
     public void TheNewGalleryCommandsHaveTheirDefaultsInTheirExecutionContexts(string id, string shortcut)
     {
@@ -314,7 +314,7 @@ public sealed class ViewerQuickWinsTests : IDisposable
     }
 
     [Fact]
-    public void TheFavoriteKeysOfTheShortcutConceptStayAndSpeedHasTheBracketsAndXAndC()
+    public void TheFavoriteKeysOfTheShortcutConceptStayAndSpeedHasOnlyXAndC()
     {
         EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(null, ShortcutPlatform.Linux);
         // Revision 13: D is the slideshow (S saves the frame). Revision 20: M adds a favourite, Shift+M mutes; revision 21 took the second key B away.
@@ -322,10 +322,10 @@ public sealed class ViewerQuickWinsTests : IDisposable
         Assert.Contains(bindings.For("favorites.remove"), gesture => gesture.Key == "U" && gesture.Modifiers.Count == 0);
         Assert.Contains(bindings.For("favorites.toggle"), gesture => gesture.Key == "F" && gesture.Modifiers.Count == 0);
         Assert.Contains(bindings.For("gallery.slideshow-toggle"), gesture => gesture.Key == "D" && gesture.Modifiers.SequenceEqual(new[] { "Shift" }));
-        // The "<" / ">" alias of the speed keys is gone: Shift+. is the next frame and "," / "." seek by the step setting. Revision 14 adds X and C
-        // next to [ and ] (the brackets need AltGr on German and French layouts).
-        Assert.Equal(new[] { "OemOpenBrackets", "X" }, bindings.For("video.speed-down").Select(gesture => gesture.Key).ToArray());
-        Assert.Equal(new[] { "OemCloseBrackets", "C" }, bindings.For("video.speed-up").Select(gesture => gesture.Key).ToArray());
+        // The "<" / ">" alias of the speed keys is gone: Shift+. is the next frame and "," / "." seek by the step setting. X and C are
+        // the only default speed keys (revision 52; [ and ] need AltGr on German and French layouts and are no default).
+        Assert.Equal(new[] { "X" }, bindings.For("video.speed-down").Select(gesture => gesture.Key).ToArray());
+        Assert.Equal(new[] { "C" }, bindings.For("video.speed-up").Select(gesture => gesture.Key).ToArray());
         Assert.All(bindings.For("video.speed-down").Concat(bindings.For("video.speed-up")), gesture => Assert.Empty(gesture.Modifiers));
         // Left/Right without a modifier stay previous/next medium.
         Assert.Contains(bindings.For("gallery.previous"), gesture => gesture.Key == "Left" && gesture.Modifiers.Count == 0);

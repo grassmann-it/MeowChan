@@ -487,9 +487,9 @@ public static class CommandCatalog
         // "," and "." jump back and forward by the seek step setting (5 seconds by default, 1 to 60); they act only while a video is shown.
         new("video.step-back", "command.video.step-back", "Back by the seek step", "Um die Sprungweite zurück", "rotate-ccw", "OemComma", CommandScope.Gallery | CommandScope.Reader | CommandScope.Media, new[] { "gallery-video-controls", "gallery-keyboard", "reader-video-keys", "media-video-keys" }),
         new("video.step-forward", "command.video.step-forward", "Forward by the seek step", "Um die Sprungweite vor", "rotate-cw", "OemPeriod", CommandScope.Gallery | CommandScope.Reader | CommandScope.Media, new[] { "gallery-video-controls", "gallery-keyboard", "reader-video-keys", "media-video-keys" }),
-        // Speed: the catalog key [ / ] plus the extra defaults X (slower) and C (faster) of EffectiveShortcutBindings.Defaults (revision 14; [ ] need AltGr on DE/FR layouts).
-        new("video.speed-down", "command.video.speed-down", "Slower", "Langsamer", "minus", "OemOpenBrackets", CommandScope.Gallery | CommandScope.Reader | CommandScope.Media, new[] { "gallery-video-controls", "gallery-keyboard", "reader-video-keys", "media-video-keys" }),
-        new("video.speed-up", "command.video.speed-up", "Faster", "Schneller", "plus", "OemCloseBrackets", CommandScope.Gallery | CommandScope.Reader | CommandScope.Media, new[] { "gallery-video-controls", "gallery-keyboard", "reader-video-keys", "media-video-keys" }),
+        // Speed: X (slower) and C (faster) are the only default keys on every platform (revision 52, Tom's decision of 26.12.2026; [ ] need AltGr on DE/FR layouts and are no default).
+        new("video.speed-down", "command.video.speed-down", "Slower", "Langsamer", "minus", "X", CommandScope.Gallery | CommandScope.Reader | CommandScope.Media, new[] { "gallery-video-controls", "gallery-keyboard", "reader-video-keys", "media-video-keys" }),
+        new("video.speed-up", "command.video.speed-up", "Faster", "Schneller", "plus", "C", CommandScope.Gallery | CommandScope.Reader | CommandScope.Media, new[] { "gallery-video-controls", "gallery-keyboard", "reader-video-keys", "media-video-keys" }),
         new("video.speed-reset", "command.video.speed-reset", "Normal speed", "Normale Geschwindigkeit", "activity", "Shift+Back", CommandScope.Gallery | CommandScope.Reader | CommandScope.Media, new[] { "gallery-video-controls", "gallery-keyboard", "reader-video-keys", "media-video-keys" }),
         new("video.snapshot", "command.video.snapshot", "Save frame as image", "Einzelbild speichern", "image", "Shift+S", CommandScope.Gallery, new[] { "gallery-menu", "gallery-keyboard" }),
         // Transport row (plan V1): A sets A, then B, then turns the loop off; Shift+. shows the next frame (LibVLC 3 has no step back,
@@ -605,18 +605,11 @@ public static class CommandCatalog
     {
         EffectiveShortcutBindings snapshot = bindings ?? ShortcutService.Current;
         var platform = macOS ? ShortcutPlatform.MacOS : ShortcutPlatform.Windows;
-        List<ShortcutGesture> gestures = snapshot.For(id, context)
+        var gestures = snapshot.For(id, context)
             .Where(g => context == null || EffectiveShortcutBindings.ObjectShortcutApplies(id, context)
-                && ShortcutHelp.ActsHere(id, g, context, snapshot)).ToList();
-        // A bare [ or ] is a US key: it needs AltGr on QWERTZ (and AltGr text is no shortcut), and on a Mac with a German layout it is Option+5 / Option+6, which the gallery's
-        // tag suggestions 5 and 6 own. A layout-independent key (X, C) is named first, and on a Mac the bracket is not advertised next to it.
-        if (gestures.Any(g => !IsBareBracket(g)))
-            gestures = (macOS ? gestures.Where(g => !IsBareBracket(g)) : gestures.OrderBy(g => IsBareBracket(g) ? 1 : 0)).ToList();
+                && ShortcutHelp.ActsHere(id, g, context, snapshot));
         return gestures.Select(g => g.Display(platform)).Distinct(StringComparer.Ordinal).ToArray();
     }
-
-    private static bool IsBareBracket(ShortcutGesture gesture) =>
-        gesture.Key is "OemOpenBrackets" or "OemCloseBrackets" && gesture.Modifiers.Count == 0 && gesture.Symbol == null;
 
     /// <summary>The shortcut text of a tooltip: <see cref="TooltipGestures"/> joined by " / " (all active aliases), null without a key.</summary>
     public static string? ShortcutTooltipDisplay(string id, string? context = null) => ShortcutTooltipDisplay(id, OperatingSystem.IsMacOS(), context);

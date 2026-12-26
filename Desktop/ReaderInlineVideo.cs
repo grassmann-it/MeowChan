@@ -161,7 +161,7 @@ internal static class ReaderInlineVideoRules
 internal enum ReaderVideoAction { None, PlayPause, Mute, Loop, StepBack, StepForward, Slower, Faster, NormalSpeed, NextFrame }
 
 /// <summary>
-/// The reader's video keys. They are the gallery's own command ids (play / pause, mute, repeat, "," and "." seek step, X and C or [ ] speed,
+/// The reader's video keys. They are the gallery's own command ids (play / pause, mute, repeat, "," and "." seek step, X and C speed,
 /// Backspace normal speed, Shift+. next frame), read from the effective bindings, never hard-coded: a changed or removed binding follows.
 /// Seeking by Ctrl+arrows is not among them (the arrows move between posts and threads).
 /// </summary>

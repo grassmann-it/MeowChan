@@ -1946,7 +1946,7 @@ More defaults that are easy to miss (F1 lists every key of the current area):
 | Ctrl+Alt+Enter | Open the current thread in the Reader |
 | , / . | Video: back / forward by the seek step (default 5 seconds) |
 | Shift+. | Video: next frame |
-| [ / ] or X / C | Video: slower / faster; Shift+Backspace sets the normal speed |
+| X / C | Video: slower / faster; Shift+Backspace sets the normal speed |
 | L / A / Shift+S | Video: repeat / A–B loop / save the frame as an image |
 | Shift+M | Mute or unmute a video |
 | Ctrl/⌘+0 / Z | Gallery: Fit / actual size (1:1) |
