@@ -72,4 +72,12 @@ public sealed class VideoSpeedF1Tests
         Assert.Contains("{1}", line);
         Assert.Contains("{1}", Source("Desktop/Localization/R08dViewerCatalog.cs"));
     }
+
+    [Fact]
+    public void V5_TheSpeedMenuKeyOpensAtTheSpeedButtonWhenThePlayerMenuButtonIsHidden()
+    {
+        string open = Between(Source("Desktop/GalleryVideoPlayer.Transport.cs"), "internal void OpenSpeedMenu()", "private bool CanSaveFrame");
+        Assert.Contains("!_playerMenuButton.IsEffectivelyVisible && !_speed.IsEffectivelyVisible) return;", open);
+        Assert.Contains("if (_speed.IsEffectivelyVisible) _speedMenu.Open(_speed);", open);
+    }
 }
