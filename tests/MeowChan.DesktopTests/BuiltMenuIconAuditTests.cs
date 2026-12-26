@@ -260,7 +260,11 @@ public sealed class BuiltMenuIconAuditTests
         {
             if (!subtitle.IsEffectivelyVisible) BooruReviewTestPlatform.Resize(window, 1920);
             Assert.True(subtitle.IsEffectivelyVisible);
-            subtitle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Apps });
+            KeyEventArgs apps = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Apps };
+            subtitle.RaiseEvent(apps);
+            Assert.True(subtitle.ContextMenu is ContextMenu,
+                $"The Apps key left no tagline menu: handled={apps.Handled}, attached={subtitle.IsAttachedToVisualTree()}, visible={subtitle.IsEffectivelyVisible}, " +
+                $"enabled={subtitle.IsEffectivelyEnabled}, capturing={ShortcutService.IsCapturing}, language={Texts.Language}, window={window.Bounds.Width}x{window.Bounds.Height}, text='{subtitle.Text}'.");
             var opened = Assert.IsType<ContextMenu>(subtitle.ContextMenu);
             Assert.True(opened.IsOpen);
             return opened;
