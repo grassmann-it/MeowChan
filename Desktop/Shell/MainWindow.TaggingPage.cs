@@ -82,8 +82,8 @@ public partial class MainWindow
             OpenExternal = OpenTaggingEntryExternallyAsync,
             CopyPath = CopyTaggingEntryPathAsync,
             OpenViewSettings = () => ShowSettingsAt(nameof(Config.TaggingCardCount)),
-            SaveViewMode = mode => _ = _session.SaveViewPreferencesAsync(config => config.TaggingPageView = mode.ToString()),
-            SavePreviewColumn = visible => _ = _session.SaveViewPreferencesAsync(config => config.TaggingPreviewColumn = visible),
+            SaveViewMode = mode => SaveTaggingViewPreference(config => config.TaggingPageView = mode.ToString(), "preferences.tagging-view"),
+            SavePreviewColumn = visible => SaveTaggingViewPreference(config => config.TaggingPreviewColumn = visible, "preferences.tagging-preview"),
             ReadMediaTileSize = () => CurrentMediaLayout().TileSize,
             ChooseMediaTileSize = ChooseSharedTileSize,
             ReadPanelLayout = CurrentMediaLayout,
@@ -213,10 +213,23 @@ public partial class MainWindow
         if (_isClosing) return false;
         _tileSizeChosenInTagging = size;
         _mediaPage?.ApplySavedTileSize(size);
-        _ = _session.SaveViewPreferencesAsync(config =>
-            config.MediaLayout = (MediaPageLayout.Parse(config.MediaLayout, config.MediaBooruMode) with { TileSize = size }).Format());
+        SaveTaggingViewPreference(config =>
+            config.MediaLayout = (MediaPageLayout.Parse(config.MediaLayout, config.MediaBooruMode) with { TileSize = size }).Format(), "preferences.tagging-tile-size");
         return true;
     }
+
+    // A view choice made on the tagging page is shown at once and saved in the background. A failed save is said once in words (the session keeps the
+    // unsaved choice as a draft and writes it again with the next change or at the end); the task is always observed, never dropped.
+    private void SaveTaggingViewPreference(Action<Config> apply, string operation) =>
+        OpenActions.Start(async () =>
+        {
+            try { await _session.SaveViewPreferencesAsync(apply); }
+            catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
+            {
+                if (!_isClosing) ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(error)),
+                    Avalonia.Controls.Notifications.NotificationType.Error, context: "tagging", operation: operation);
+            }
+        }, operation);
 
     // Called by NavigateWorkspace after the page became the shown one.
     private void ActivateTaggingPage()

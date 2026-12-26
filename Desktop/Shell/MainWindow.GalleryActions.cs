@@ -404,9 +404,10 @@ public partial class MainWindow
         // Hold one existing bounded session slot through ALL latest-intent writes.
         // BeginShutdown can cancel the engine immediately without losing an already
         // accepted M -> U queued behind the first persisted write.
-        using var sequence = _session.AdmitFavoriteSequence(entry);
+        // The admission itself can be refused (the bounded slots are all taken); it belongs inside the same error handling.
         try
         {
+            using var sequence = _session.AdmitFavoriteSequence(entry);
             await _favoriteChanges.SetAsync(key, selected,
                 async desired => { await sequence.SetAsync(desired); }, RefreshGalleryFavorite);
         }
@@ -417,6 +418,10 @@ public partial class MainWindow
                 + entry.Key.Thread.Thread + "/" + entry.Asset.AssetId + "@" + revision;
             _feedback.Record(FeedbackCategory.Error, "gallery.favorite", context,
                 error.Message, faultKey: "gallery.favorite");
+            // A refused admission wrote nothing: say so in words the user can act on (the diagnostics line above is the raw cause).
+            if (error is DesktopSessionBusyException && !_isClosing)
+                ShowNotification(Texts.T("notification.error"), Texts.T("gallery.favorite.busy"), NotificationType.Warning,
+                    context: entry.Key.ToString(), operation: "gallery.favorite.busy");
         }
     }
 

@@ -214,6 +214,7 @@ public partial class MainWindow
             BuildPanelTagMenu = BuildSidebarTagMenu,
             DecisionForEntries = DecisionForMediaEntries,
             ExecuteMediaMenuActionAsync = ExecuteMediaLibraryMenuActionAsync,
+            ExecuteMediaMenuActionWithResultAsync = ExecuteMediaLibraryMenuActionWithResultAsync,
             DragOriginalAsync = StartMediaOriginalDragAsync,
             PendingFavorite = PendingMediaFavorite,
             ReadUserData = ReadMediaLibraryUserData,
@@ -652,33 +653,38 @@ public partial class MainWindow
     private Task ExecuteMediaLibraryMenuActionAsync(string id, MediaLibraryEntry indexed, Func<bool> presentationCurrent) =>
         ExecuteMediaLibraryMenuActionAsync(id, indexed, presentationCurrent, taggingCurrent: null);
 
+    private Task<bool> ExecuteMediaLibraryMenuActionWithResultAsync(string id, MediaLibraryEntry indexed, Func<bool> presentationCurrent) =>
+        ExecuteMediaLibraryMenuActionAsync(id, indexed, presentationCurrent, taggingCurrent: null);
+
     private Task OpenMediaLibraryGalleryFromMenuAsync(IReadOnlyList<MediaLibraryEntry> window, int start, Func<bool> presentationCurrent) =>
         OpenMediaLibraryGalleryAsync(window, start, presentationCurrent, fromMenu: true);
 
-    private async Task ExecuteMediaLibraryMenuActionAsync(string id, MediaLibraryEntry indexed, Func<bool> presentationCurrent,
+    // True when the action ran for the target; false when it was refused, stale or failed (a batch counts only the true ones).
+    private async Task<bool> ExecuteMediaLibraryMenuActionAsync(string id, MediaLibraryEntry indexed, Func<bool> presentationCurrent,
         Func<bool>? taggingCurrent)
     {
         Func<bool> hostCurrent = taggingCurrent ?? CaptureMediaPageMenuGuard();
         bool Current() => hostCurrent() && presentationCurrent() && _session.AllowsLocalMediaThread(indexed.Thread);
-        if (!Current()) return;
+        if (!Current()) return false;
         bool labelCommand = id.StartsWith("media.label.", StringComparison.Ordinal);
         Control? origin = FocusManager?.GetFocusedElement() as Control;
+        bool applied = true;
         try
         {
             // An unhashed folder file is hashed now as a user action (also above the size limit for automatic hashing).
             await HashFolderItemForActionAsync(indexed);
-            if (!Current()) return;
+            if (!Current()) return false;
             GalleryEntry? entry = await MediaMenuIdentity.ResolveAsync(indexed, _session.OpenArchiveReaderAsync,
                 _session.OpenMediaManifestAsync, Current, CancellationToken.None, _session.ReadBooruCatalog, _session.ReadManualImportCatalog,
                 fromTagQueue: taggingCurrent != null,
                 decisionOnly: labelCommand || id.StartsWith("favorites.", StringComparison.Ordinal)
                     || id.StartsWith("media.rating.", StringComparison.Ordinal));
-            if (!Current()) return;
+            if (!Current()) return false;
             if (entry == null)
             {
                 ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Warning,
                     operation: "media.menu");
-                return;
+                return false;
             }
             switch (id)
             {
@@ -694,8 +700,8 @@ public partial class MainWindow
                 case "media.rating.set-4": await RateMediaPageEntryAsync(entry, 4); break;
                 case "media.rating.set-5": await RateMediaPageEntryAsync(entry, 5); break;
                 case "media.label.red": case "media.label.yellow": case "media.label.green": case "media.label.blue":
-                    await SetMediaLabelAsync(entry, id["media.label.".Length..]); break;
-                case "media.label.clear": await SetMediaLabelAsync(entry, null); break;
+                    applied = await SetMediaLabelCoreAsync(FavoriteAssetKey.From(entry.Key.Thread, entry.Asset), id["media.label.".Length..]); break;
+                case "media.label.clear": applied = await SetMediaLabelCoreAsync(FavoriteAssetKey.From(entry.Key.Thread, entry.Asset), null); break;
                 case "media.export-original":
                     await ExportResolvedMediaAsync(entry, _mediaPage);
                     break;
@@ -715,11 +721,13 @@ public partial class MainWindow
         {
             if (Current()) ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Error,
                 operation: "media.menu");
+            applied = false;
         }
         finally
         {
             if (taggingCurrent == null && !labelCommand) RefreshMediaPageAfterMenuAction(origin, hostCurrent, presentationCurrent);
         }
+        return applied;
     }
 
     // Own media tags from the media page use the gallery's exact target rules (bound or loose local). A

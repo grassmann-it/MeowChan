@@ -132,7 +132,12 @@ internal sealed partial class GalleryViewer
         Dictionary<MediaMenuAction, Func<Task>> handlers = new()
         {
             [MediaMenuAction.Open] = Sync(() => { if (stripIndex is int index) OnFilmstripTileActivated(index); }),
-            [MediaMenuAction.Favorite] = Sync(() => FavoriteToggleRequested?.Invoke(entry)),
+            [MediaMenuAction.Favorite] = Sync(() =>
+            {
+                // The label shows the saved state; a pending write may already hold the opposite target. Run exactly what the label says.
+                if (facts.Favorite != MediaMenuFavorite.Unknown && FavoriteSetRequested is { } set) set(entry, facts.Favorite == MediaMenuFavorite.Off);
+                else FavoriteToggleRequested?.Invoke(entry);
+            }),
             [MediaMenuAction.RateAndTag] = shown ? Sync(RequestRateAndTag) : Sync(() => RateAndTagTileRequested?.Invoke(entry, _filmstrip)),
             [MediaMenuAction.Queue] = Sync(() => QueueRequested?.Invoke(entry)),
             [MediaMenuAction.Export] = Sync(() => ExportOriginalRequested?.Invoke(entry)),

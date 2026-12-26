@@ -84,8 +84,12 @@ public partial class ArchivePage
     /// <summary>Adds gallery entries to the tagging queue and returns the sentence for the status line; null disables the queue actions.</summary>
     internal Func<IReadOnlyList<GalleryEntry>, Task<string>>? AddToTagQueue { get; set; }
 
+    // Above this many files at once the selection's queue action asks first (the Media page's setting, "Tagging queue: ask above").
+    private Func<int> _tagQueueConfirmAbove = () => MeowChan.Config.TagQueueConfirmAboveDefault;
+
     private void AttachMediaSelectionTags(DesktopSessionHost host)
     {
+        _tagQueueConfirmAbove = () => host.Config.TagQueueConfirmAbove;
         AddToTagQueue = async entries => (await TagQueueActions.AddGalleryAsync(host, entries, _lifetime.Token)).Message;
         MediaTagServices = host.SelectionTagServices() with { Persons = null };
     }
@@ -721,6 +725,15 @@ public partial class ArchivePage
     {
         if (AddToTagQueue is not { } add) return;
         IReadOnlyList<GalleryEntry> selected = ArchiveMediaSelection.GalleryEntries(thread.Summary, rows, entries);
+        if (selected.Count > _tagQueueConfirmAbove())
+        {
+            // The frozen selection is asked about once; cancelling leaves the queue untouched.
+            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+            bool accepted = await DialogPrompt.ConfirmAsync(owner, Texts.T("media.selection.queue"),
+                Texts.Count("queue.ask", selected.Count, selected.Count.ToString("N0", Texts.Culture)),
+                Texts.T("queue.ask.yes"), Texts.T("queue.ask.no"), danger: false, automationId: "archive.media-selection.queue-confirm");
+            if (!accepted || _ended || _lifetime.IsCancellationRequested) return;
+        }
         string message = await add(selected);
         if (!_ended) Message(message);
     }

@@ -37,7 +37,8 @@ public partial class MediaPage
             ExplainSelectionUnavailable();
             return true;
         }
-        FavoriteKeyTask = WriteFavoriteKeyAsync(action, _grid.Selection.SelectedItems.OfType<MediaLibraryTileRow>().ToArray());
+        MediaLibraryTileRow[] rows = _grid.Selection.SelectedItems.OfType<MediaLibraryTileRow>().ToArray();
+        FavoriteKeyTask = OpenActions.StartObserved(() => WriteFavoriteKeyAsync(action, rows), "media.favorite-key");
         return true;
     }
 
@@ -49,7 +50,7 @@ public partial class MediaPage
         e.Handled = true;
         if (FavoriteKeyIsRepeat(e)) return true;
         if (_panel?.CanUseMediaActions == true && PanelFavoriteAvailable())
-            FavoriteKeyTask = WriteFavoriteKeyAsync(action, new[] { row }, displayedOccurrence: true);
+            FavoriteKeyTask = OpenActions.StartObserved(() => WriteFavoriteKeyAsync(action, new[] { row }, displayedOccurrence: true), "media.favorite-key");
         return true;
     }
 

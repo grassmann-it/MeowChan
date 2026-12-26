@@ -40,13 +40,18 @@ public partial class MainWindow
         SetMediaLabelAsync(FavoriteAssetKey.From(entry.Key.Thread, entry.Asset), color, deferMediaPageRefresh, token);
 
     private async Task SetMediaLabelAsync(FavoriteAssetKey key, string? color, bool deferMediaPageRefresh = false,
+        System.Threading.CancellationToken token = default) =>
+        await SetMediaLabelCoreAsync(key, color, deferMediaPageRefresh, token);
+
+    // False only when the write failed (the error is already shown); an unchanged label or a closing window is no failure.
+    private async Task<bool> SetMediaLabelCoreAsync(FavoriteAssetKey key, string? color, bool deferMediaPageRefresh = false,
         System.Threading.CancellationToken token = default)
     {
-        if (_isClosing) return;
+        if (_isClosing) return true;
         try
         {
             var commit = await _session.SetMediaLabelAsync(key, color, token);
-            if (_isClosing || !commit.Changed) return;
+            if (_isClosing || !commit.Changed) return true;
             RefreshGalleryRating();
             // Refreshing sidebar metadata can end a live editor's write lifetime.
             void RefreshLabel()
@@ -59,11 +64,13 @@ public partial class MainWindow
             if (deferMediaPageRefresh && QuickTagPopover.Current is { } popover)
                 popover.WhenClosed(RefreshLabel);
             else RefreshLabel();
+            return true;
         }
         catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
         {
             if (!_isClosing) ShowNotification(Texts.T("notification.error"), MediaRatingText.FormatError(Texts.T("media.label.error.save"), error.Message),
                 NotificationType.Error, operation: "media.label");
+            return false;
         }
     }
     private Task SetGalleryLabelAsync(GalleryEntry entry, string? color) => SetMediaLabelAsync(entry, color);
