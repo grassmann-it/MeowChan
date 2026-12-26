@@ -30,6 +30,7 @@ public sealed partial class MediaPage
     private readonly WrapPanel _queueAsk = new() { Name = "MediaQueueConfirm", ItemSpacing = 8, LineSpacing = 8, IsVisible = false };
     private IReadOnlyList<MediaLibraryEntry>? _queuePending;
     private bool _queueAskFromSelection;
+    private string? _queuePendingGroup; // The group the asked-about entries were meant for (null: the plain queue).
     private long _queueAskQuery, _queueAskBoundary, _queueAskSelection;
 
     /// <summary>Adds the media index entries to the tagging queue and returns the sentence for the status line; null disables every queue action.</summary>
@@ -223,6 +224,7 @@ public sealed partial class MediaPage
     {
         bool focused = _queueAsk.IsKeyboardFocusWithin;
         _queuePending = null;
+        _queuePendingGroup = null;
         _queueAsk.IsVisible = false;
         if (focused) FocusBulkActionOrigin(_queueAskFromSelection);
     }
@@ -242,16 +244,23 @@ public sealed partial class MediaPage
         return AddTilesToQueueAsync(_tiles); // Replaced, never changed in place: a frozen view of what is shown now.
     }
 
-    private async Task AddTilesToQueueAsync(IReadOnlyList<MediaLibraryTile> tiles, bool fromSelection = false)
+    private Task AddTilesToQueueAsync(IReadOnlyList<MediaLibraryTile> tiles, bool fromSelection = false)
     {
-        if (AddToTagQueue == null || _selectionBusy || _lifetime.IsCancellationRequested || tiles.Count == 0) return;
+        if (AddToTagQueue == null || _selectionBusy || _lifetime.IsCancellationRequested || tiles.Count == 0) return Task.CompletedTask;
+        return AskOrRunQueueAddAsync(tiles.Select(tile => tile.Entry).ToArray(), fromSelection, groupId: null);
+    }
+
+    // The one gate of every multi-entry way into the tagging queue (all shown, selection, menu, queue group): above the configured threshold the
+    // entries and their target group are frozen and asked about; confirming adds exactly those, and a changed query or selection drops the question.
+    private async Task AskOrRunQueueAddAsync(IReadOnlyList<MediaLibraryEntry> entries, bool fromSelection, string? groupId)
+    {
         DismissStampAsk();
-        IReadOnlyList<MediaLibraryEntry> entries = tiles.Select(tile => tile.Entry).ToArray();
         if (entries.Count > TagQueueConfirmAbove)
         {
             // More can ask before the first selection (or its deferred toolbar) is ready.
             EnsureSelectionBar();
             _queuePending = entries;
+            _queuePendingGroup = groupId;
             _queueAskFromSelection = fromSelection;
             _queueAskQuery = _queryVersion;
             _queueAskBoundary = _stampBoundaryVersion;
@@ -265,15 +274,16 @@ public sealed partial class MediaPage
             }, DispatcherPriority.Background);
             return;
         }
-        await RunQueueAddAsync(entries);
+        await RunQueueAddAsync(entries, groupId);
     }
 
     private async Task ConfirmQueueAsync()
     {
         IReadOnlyList<MediaLibraryEntry>? entries = _queuePending;
+        string? groupId = _queuePendingGroup;
         bool current = QueueConfirmationIsCurrent();
         DismissQueueAsk();
-        if (entries != null && current && MatchProjectionReady && !_selectionBusy) await RunQueueAddAsync(entries);
+        if (entries != null && current && MatchProjectionReady && !_selectionBusy) await RunQueueAddAsync(entries, groupId);
     }
 
     private bool QueueConfirmationIsCurrent() => !_lifetime.IsCancellationRequested && IsEffectivelyVisible
@@ -285,11 +295,12 @@ public sealed partial class MediaPage
         AddToTagQueue == null || _selectionBusy || _lifetime.IsCancellationRequested ? Task.CompletedTask : RunQueueAddAsync(new[] { entry });
 
     internal Task AddEntriesToQueueAsync(IReadOnlyList<MediaLibraryEntry> entries) =>
-        AddToTagQueue == null || _selectionBusy || _lifetime.IsCancellationRequested || entries.Count == 0 ? Task.CompletedTask : RunQueueAddAsync(entries);
+        AddToTagQueue == null || _selectionBusy || _lifetime.IsCancellationRequested || entries.Count == 0
+            ? Task.CompletedTask : AskOrRunQueueAddAsync(entries.ToArray(), fromSelection: false, groupId: null);
 
     internal Task AddEntriesToQueueInGroupAsync(IReadOnlyList<MediaLibraryEntry> entries, string groupId) =>
         AddToTagQueueInGroup == null || _selectionBusy || _lifetime.IsCancellationRequested || entries.Count == 0
-            ? Task.CompletedTask : RunQueueAddAsync(entries, groupId);
+            ? Task.CompletedTask : AskOrRunQueueAddAsync(entries.ToArray(), fromSelection: false, groupId);
 
     /// <summary>
     /// Delete (the command <c>tagging.remove</c>, "Remove from queue"): the selected media that are in the tagging queue leave it, in one write. It is only that:

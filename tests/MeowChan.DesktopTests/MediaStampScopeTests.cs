@@ -757,6 +757,47 @@ public sealed class MediaStampScopeTests
     });
 
     [Fact]
+    public void QueueGroupAndEntryListWaysAskAtTheSameThresholdAsQueueAll() => WithProfile(async (window, _, _) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        MediaLibraryEntry[] entries = page.Tiles.Take(2).Select(tile => tile.Entry).ToArray();
+        Assert.Equal(2, entries.Length);
+        List<(int Count, string? Group)> writes = new();
+        page.AddToTagQueue = values => { writes.Add((values.Count, null)); return Task.FromResult(string.Empty); };
+        page.AddToTagQueueInGroup = (values, group) => { writes.Add((values.Count, group)); return Task.FromResult(string.Empty); };
+
+        // Exactly the threshold: no question. One above: the question, nothing written until it is confirmed, and the group is kept.
+        page.TagQueueConfirmAbove = 2;
+        await page.AddEntriesToQueueInGroupAsync(entries, "g1");
+        await page.AddEntriesToQueueAsync(entries);
+        Assert.False(page.QueueAsking);
+        Assert.Equal(new[] { (2, (string?)"g1"), (2, (string?)null) }, writes);
+
+        writes.Clear();
+        page.TagQueueConfirmAbove = 1;
+        await page.AddEntriesToQueueInGroupAsync(entries, "g1");
+        Assert.True(page.QueueAsking);
+        Assert.Empty(writes);
+        Click(Assert.Single(page.GetVisualDescendants().OfType<Button>(), b => b.Name == "MediaQueueConfirmNo"));
+        Assert.False(page.QueueAsking);
+        Assert.Empty(writes);
+
+        await page.AddEntriesToQueueAsync(entries);
+        Assert.True(page.QueueAsking);
+        Assert.Empty(writes);
+        Click(Assert.Single(page.GetVisualDescendants().OfType<Button>(), b => b.Name == "MediaQueueConfirmNo"));
+        Assert.Empty(writes);
+
+        await page.AddEntriesToQueueInGroupAsync(entries, "g2");
+        Click(Assert.Single(page.GetVisualDescendants().OfType<Button>(), b => b.Name == "MediaQueueConfirmYes"));
+        await BooruTestSupport.WaitAsync(() => writes.Count == 1, "the confirmed group write");
+        Assert.Equal((2, (string?)"g2"), writes[0]);
+    });
+
+    [Fact]
     public void MatchQueueAndExportCannotCaptureThePreviousProjection() => WithProfile(async (window, _, _) =>
     {
         Click(ById<Button>(window, "MediaNavigationButton"));
