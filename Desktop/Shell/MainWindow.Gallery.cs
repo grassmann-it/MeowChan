@@ -787,7 +787,9 @@ public partial class MainWindow
         _gallery.RememberVideoPlaybackForReader();
         _gallery.SetInteractionAvailable(false);
         ClearGalleryMediaAccent(immediate: false);
-        TrackNativeGalleryCleanup(_gallery.SuspendMediaAsync());
+        Task nativeStop = _gallery.SuspendMediaAsync();
+        TrackNativeGalleryCleanup(nativeStop);
+        _ = ReleasePlaybackToReaderAfterAsync(nativeStop, _gallery, _playbackGate.GalleryClaimVersion);
         _gallerySuspended = true;
         _galleryVisitedReader = true;
         GalleryHost.IsVisible = false;
@@ -795,6 +797,26 @@ public partial class MainWindow
         ArchivePage.GalleryReturn = ReturnToGallery;
         ArchivePage.ShowGalleryReturn(true);
         UpdateMediaReturn();
+    }
+
+    // F2/R1: the suspended gallery no longer plays, so the reader gets the playback back once the native stop has finished (no double sound).
+    // A return to the gallery before that claims again with a newer version and leaves this release without effect.
+    private async Task ReleasePlaybackToReaderAfterAsync(Task nativeStop, GalleryViewer viewer, long claim)
+    {
+        try { await nativeStop; }
+        catch (Exception) { return; } // a failed stop keeps the gallery's claim: silence is safer than a second sound
+        if (_isClosing || !_gallerySuspended || !ReferenceEquals(_gallery, viewer)) return;
+        _playbackGate.ExitGallery(claim);
+    }
+
+    // F2/R1: the gallery takes the playback back from the reader (which may be playing) before its own media resumes.
+    private async Task ResumeGalleryMediaAfterClaimAsync(GalleryViewer viewer, Task release)
+    {
+        Exception? failure = null;
+        try { await release; }
+        catch (Exception ex) { failure = ex; }
+        if (!_isClosing && ReferenceEquals(_gallery, viewer) && !_gallerySuspended) await viewer.ResumeMediaAfterReaderAsync();
+        if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
     private void ReturnToGallery()
@@ -808,7 +830,13 @@ public partial class MainWindow
         HideFeedbackForGallery();
         UpdateGalleryPresentation();
         if (_galleryReturnState != null) _gallery.RestoreState(_galleryReturnState);
-        TrackGalleryCleanup(_gallery.ResumeMediaAfterReaderAsync());
+        Task readerRelease = _playbackGate.EnterGalleryAsync(() => Task.WhenAll(
+            ReleaseInspectorVideosAsync(),
+            _archivePage?.ReleaseInlineVideos() ?? Task.CompletedTask,
+            _mediaPage?.ReleasePanelVideos() ?? Task.CompletedTask,
+            _taggingPage?.ReleasePanelVideos() ?? Task.CompletedTask,
+            _booruPage?.View.ReleasePlaybackForGalleryAsync() ?? Task.CompletedTask), out _);
+        TrackGalleryCleanup(ResumeGalleryMediaAfterClaimAsync(_gallery, readerRelease));
         ResumeGalleryMediaAccent();
         UpdateGalleryInteractionAvailability();
         RefreshGalleryFavorite();
