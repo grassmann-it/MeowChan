@@ -906,6 +906,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         frozen.SettingsBaselineMediaPanelWidth = settings.SettingsBaselineMediaPanelWidth;
         frozen.SettingsBaselineMediaTileGap = settings.SettingsBaselineMediaTileGap;
         frozen.GalleryLayoutResetRequested = settings.GalleryLayoutResetRequested;
+        frozen.WideSidebarResetRequested = settings.WideSidebarResetRequested;
         frozen.SettingsBaselineProfiles = settings.SettingsBaselineProfiles?.ToDictionary(
             pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal);
         frozen.Validate();

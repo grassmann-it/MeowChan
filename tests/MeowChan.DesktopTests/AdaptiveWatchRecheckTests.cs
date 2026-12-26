@@ -92,6 +92,35 @@ public sealed class AdaptiveWatchRecheckTests
     }
 
     [Fact]
+    public async Task ASettingsDraftThatAskedToResetTheWideSidebarChoicesResetsThemInTheSession()
+    {
+        using var profile = new TempDirectory();
+        string media = Path.Combine(profile.Path, "media");
+        new Config
+        {
+            AutomaticUpdateChecks = false, DownloadsPaused = false, DownloadPath = media,
+            ReaderMediaSidebarClosedWide = true, TaggingPagePanelClosedWide = true,
+            DownloadsInspectorClosedWide = true, BooruMediaSidebarClosedWide = true,
+        }.SaveConfig(profile.Path);
+        Directory.CreateDirectory(media);
+        using var transport = new ThreadTransport(_ => Posts(hasReply: false));
+        using var client = new HttpClient(transport, disposeHandler: false);
+        await using var host = new DesktopSessionHost(profile.Path, [new ClockedBoard(client, new CheckClock())]);
+        await host.StartAsync().WaitAsync(Deadline);
+        Assert.True(host.Config.ReaderMediaSidebarClosedWide);
+
+        Config draft = host.Config.Clone();
+        draft.WideSidebarResetRequested = true;
+        Assert.True(await host.ApplySettingsAsync(draft).WaitAsync(Deadline));
+
+        Assert.False(host.Config.ReaderMediaSidebarClosedWide);
+        Assert.False(host.Config.TaggingPagePanelClosedWide);
+        Assert.False(host.Config.DownloadsInspectorClosedWide);
+        Assert.False(host.Config.BooruMediaSidebarClosedWide);
+        Assert.False(host.Config.WideSidebarResetRequested); // the request is draft state, never kept by the live configuration
+    }
+
+    [Fact]
     public async Task ThreadErrorsBackOffAfterAReplyAndRecoveryResetsTheFailureDelay()
     {
         using var directory = new TempDirectory();
