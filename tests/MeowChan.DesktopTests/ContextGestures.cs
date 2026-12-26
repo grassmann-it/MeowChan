@@ -5,6 +5,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Rendering.Composition;
 using Avalonia.VisualTree;
 
 namespace MeowChan.DesktopTests;
@@ -245,6 +246,19 @@ internal static class ContextGestures
             Settle(root);
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             BooruComponentDispatcher.DrainJobs();
+        }
+        // A single tick only schedules the frame. Wait until the compositor has rendered a batch that includes everything above.
+        if (ElementComposition.GetElementVisual(root)?.Compositor is { } compositor)
+        {
+            Task rendered = compositor.RequestCompositionBatchCommitAsync().Rendered;
+            System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+            while (!rendered.IsCompleted)
+            {
+                if (clock.Elapsed > TimeSpan.FromSeconds(5)) throw new TimeoutException("Timed out waiting for the compositor to render the committed frame.");
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                BooruComponentDispatcher.DrainJobs();
+                Thread.Sleep(1);
+            }
         }
     }
 
