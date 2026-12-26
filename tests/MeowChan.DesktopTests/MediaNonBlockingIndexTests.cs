@@ -344,6 +344,89 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
         }
     });
 
+    // The stage is prepared in turns of its own; the choice made before them must survive a tab switch and a reload in the middle.
+    [Fact]
+    public void ASelectionMadeBeforeTheStageIsPreparedSurvivesATabSwitchAndAppliesOnce() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaPage page = NewDeferredPage();
+        Window window = new() { Content = page, Width = 1280, Height = 820, ShowInTaskbar = false };
+        try
+        {
+            await ShowDeferredShellAsync(page, window);
+            using var diagnostics = PerformanceDiagnostics.BeginRun("stage-tab-switch", "", "two-entries", countEveryEvent: true);
+            page.Grid.SelectedIndex = 1;
+            page.SuspendHiddenPanel();
+            ContextGestures.Settle(window);
+            page.ResumeVisiblePanel();
+            await BooruTestSupport.WaitAsync(() => page.PanelRow?.Index == 1 && page.Panel!.Frame.IsAttachedToVisualTree(),
+                "the choice made before the tab switch");
+            Assert.Same(page.Grid.SelectedItem, page.PanelRow);
+            await page.PanelTask.WaitAsync(Deadline);
+            Assert.True(diagnostics.Snapshot().Events.Count(item => item.Phase == "media.panel.applySelection" && item.Outcome == "end") <= 1);
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void ASelectionAppliesOnceAfterItsStageStepsAndAReloadInTheMiddleLeavesNoEmptyTurn() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaPage page = NewDeferredPage();
+        Window window = new() { Content = page, Width = 1280, Height = 820, ShowInTaskbar = false };
+        try
+        {
+            await ShowDeferredShellAsync(page, window);
+            using (var once = PerformanceDiagnostics.BeginRun("stage-once", "", "two-entries", countEveryEvent: true))
+            {
+                page.Grid.SelectedIndex = 0;
+                await BooruTestSupport.WaitAsync(() => page.PanelRow?.Index == 0 && page.Panel!.Frame.IsAttachedToVisualTree(), "the first choice");
+                await page.PanelTask.WaitAsync(Deadline);
+                PerformanceEvent[] events = once.Snapshot().Events;
+                Assert.True(events.Count(item => item.Phase == "media.panel.prepareStage" && item.Outcome == "end") >= 1);
+                Assert.Equal(1, events.Count(item => item.Phase == "media.panel.applySelection" && item.Outcome == "end"));
+            }
+            using var reload = PerformanceDiagnostics.BeginRun("stage-reload", "", "three-entries", countEveryEvent: true);
+            page.Grid.SelectedIndex = 1;
+            page.ShowSnapshotForTests(new MediaLibrarySnapshot(
+                [MediaTagCountsTests.Entry(1), MediaTagCountsTests.Entry(2), MediaTagCountsTests.Entry(3)], [], [], complete: true));
+            await page.PresentTask;
+            ContextGestures.Settle(window);
+            await BooruTestSupport.WaitAsync(() => page.PanelRow != null && ReferenceEquals(page.PanelRow, page.Grid.SelectedItem),
+                "the panel follows the selection after the reload");
+            await page.PanelTask.WaitAsync(Deadline);
+            Assert.True(reload.Snapshot().Events.Count(item => item.Phase == "media.panel.applySelection" && item.Outcome == "end") <= 1);
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+        }
+    });
+
+    private static MediaPage NewDeferredPage() => new(_ => throw new FileNotFoundException(), deferSetup: true)
+    {
+        IsAvailable = true,
+        PanelThumbnailWaitMsSource = () => 0,
+        TileThumbnailDecoder = (_, _) => Task.FromResult<Avalonia.Media.Imaging.Bitmap?>(null)
+    };
+
+    private static async Task ShowDeferredShellAsync(MediaPage page, Window window)
+    {
+        page.CompleteInitialSetup();
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        page.ShowSnapshotForTests(new MediaLibrarySnapshot(
+            [MediaTagCountsTests.Entry(1), MediaTagCountsTests.Entry(2)], [], [], complete: true));
+        await page.PresentTask;
+        await BooruTestSupport.WaitAsync(() => page.Panel is { IsEffectivelyVisible: true } visible && visible.IsAttachedToVisualTree(),
+            "the initial Media shell");
+    }
+
     [Fact]
     public void BooruHandoffLandsImmediatelyOnAlreadyIndexedPostDuringHeldIndexRefresh() => BooruComponentDispatcher.Run(async () =>
     {

@@ -825,7 +825,15 @@ public sealed partial class MediaPage
 
     private void PreparePanelStage()
     {
-        if (PanelStageIsPreparing && _panel is { } panel)
+        if (!PanelStageIsPreparing)
+        {
+            // The stage is ready, or the choice is gone (a reload, a hidden panel, a return to the shown row): the apply step below
+            // runs only for a choice that still stands, so no empty turn is left behind.
+            if (PendingPanelSelection != null) RequestPanelSelectionApply();
+            else _pendingPanelSelection = null;
+            return;
+        }
+        if (_panel is { } panel)
         {
             // Attach the frame, then the bar, then the hidden actions in slices, before describing the medium makes them visible.
             using var phase = PerformanceDiagnostics.Measure("media.panel.prepareStage");
@@ -840,6 +848,12 @@ public sealed partial class MediaPage
         if (PanelStageIsPreparing)
         {
             RequestPanelSelectionApply();
+            return;
+        }
+        if (PendingPanelSelection == null)
+        {
+            // An earlier request outlived its choice (a reload or the hidden panel took it over).
+            _pendingPanelSelection = null;
             return;
         }
         using var phase = PerformanceDiagnostics.Measure("media.panel.applySelection");
