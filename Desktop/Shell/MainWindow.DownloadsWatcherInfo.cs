@@ -78,6 +78,8 @@ public partial class MainWindow
     private void PresentWatcherHeader(WatcherRow selected, BooruWatcherRowView row, DownloadsWatcherFindings? findings)
     {
         SetWatcherInspectorMode(true);
+        // The thread branch hides the row for an empty selection; only the thread branch shows it again.
+        InspectorActionRow.IsVisible = true;
         var watcher = row.Watcher;
         if (InspectorTitle.Text != watcher.Query) InspectorTitle.Text = watcher.Query;
         SetInspectorText(InspectorSource, selected.Source);
