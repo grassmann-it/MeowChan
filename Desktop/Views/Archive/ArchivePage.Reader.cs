@@ -1406,7 +1406,8 @@ public partial class ArchivePage
                 if (snapshot?.Choose() is not { } choice) { Refused("reader.media.activation.missing"); return; }
                 if (videoAction != ReaderVideoAction.None)
                 {
-                    if (ReaderVideoTarget(snapshot, choice) is not { } slot) return;
+                    // The video went away while the key waited: nothing to act on, which is no change of the reading context.
+                    if (ReaderVideoTarget(snapshot, choice) is not { } slot) { handedOff = true; return; }
                     handedOff = true;
                     await slot.ExecuteAsync(videoAction);
                     return;
