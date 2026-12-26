@@ -152,6 +152,8 @@ public sealed partial class MediaPage : UserControl
     // The shell supplies the guarded executor for the shared menu. Keeping this seam on
     // the page means menu construction never resolves a selected row at invocation time.
     internal Func<string, MediaLibraryEntry, Func<bool>, Task>? ExecuteMediaMenuActionAsync { get; set; }
+    /// <summary>Like <see cref="ExecuteMediaMenuActionAsync"/>, but says whether the action really ran for the target; a multi-selection counts only those.</summary>
+    internal Func<string, MediaLibraryEntry, Func<bool>, Task<bool>>? ExecuteMediaMenuActionWithResultAsync { get; set; }
     internal Func<IReadOnlyList<MediaLibraryEntry>, int, Func<bool>, Task>? OpenGalleryForMenuAsync { get; set; }
     /// <summary>
     /// Read-only access to the local Booru catalog (downloaded provider posts). Null: the page shows archived media only.
@@ -1981,15 +1983,21 @@ public sealed partial class MediaPage : UserControl
         _selectionBusy = true;
         UpdateSelectionBar();
         int applied = 0;
+        int failed = 0;
         try
         {
             foreach (MediaLibraryTileRow row in targets)
             {
                 if (!Current()) { ExplainSelectionUnavailable(); return; }
-                await ExecuteMediaActionAsync(id, row.Entry, Current);
-                applied++;
+                bool ran = ExecuteMediaMenuActionWithResultAsync is { } withResult
+                    ? await withResult(id, row.Entry, Current)
+                    : await RunCountedAsync(() => ExecuteMediaActionAsync(id, row.Entry, Current));
+                if (ran) applied++; else failed++;
             }
-            if (!_lifetime.IsCancellationRequested && applied > 0)
+            if (!_lifetime.IsCancellationRequested && failed > 0)
+                ShowSelectionNote(Texts.T("media.label.batch.partial", applied.ToString("N0", Texts.Culture),
+                    targets.Length.ToString("N0", Texts.Culture), failed.ToString("N0", Texts.Culture)));
+            else if (!_lifetime.IsCancellationRequested && applied > 0)
                 ShowSelectionNote(FormatBatchLabelStatus(id, applied));
         }
         finally
@@ -1998,6 +2006,8 @@ public sealed partial class MediaPage : UserControl
             if (!_lifetime.IsCancellationRequested) UpdateSelectionBar();
         }
     }
+
+    private static async Task<bool> RunCountedAsync(Func<Task> action) { await action(); return true; }
 
     internal static string FormatBatchLabelStatus(string id, int count) =>
         id == "media.label.clear"

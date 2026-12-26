@@ -300,6 +300,43 @@ public sealed class MediaMultiSelectionCommandTests
     });
 
     [Fact]
+    public void ALabelBatchCountsOnlyTheTargetsWhoseWriteSucceededAndNamesTheFailures() => MediaTileEnterTests.Run(fixture =>
+    {
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        try
+        {
+            var (saved, rows) = BuildFiveSavedPlusUnavailableLabelRows(fixture);
+            fixture.Grid.ItemsSource = rows;
+            foreach (int index in new[] { 6, 5, 3, 1, 0 }) fixture.Grid.Selection.Select(index);
+            List<MediaLibraryEntry> attempted = new();
+            // Every second write fails (the store refused it; the window already showed that error).
+            fixture.Page.ExecuteMediaMenuActionWithResultAsync = (id, entry, _) =>
+            {
+                attempted.Add(entry);
+                return Task.FromResult(attempted.Count % 2 == 1);
+            };
+
+            fixture.Page.RunMediaCommandByShortcutAsync("media.label.red").GetAwaiter().GetResult();
+
+            Assert.Equal(saved, attempted);
+            Assert.Equal("Label applied to 3 of 5 items; 2 could not be saved.", fixture.SelectionNote);
+            Assert.NotEqual(MediaPage.FormatBatchLabelStatus("media.label.red", 5), fixture.SelectionNote);
+
+            // Every write fails: no success text at all.
+            attempted.Clear();
+            fixture.Page.ExecuteMediaMenuActionWithResultAsync = (_, _, _) => Task.FromResult(false);
+            fixture.Page.RunMediaCommandByShortcutAsync("media.label.red").GetAwaiter().GetResult();
+            Assert.Equal("Label applied to 0 of 5 items; 5 could not be saved.", fixture.SelectionNote);
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+        }
+    });
+
+    [Fact]
     public void ClearColorLabelWithSeveralSelectedClearsEligibleTilesAndReportsCount() => MediaTileEnterTests.Run(fixture =>
     {
         Texts.Initialize();
@@ -399,6 +436,11 @@ public sealed class MediaMultiSelectionCommandTests
                             Assert.NotEqual(BuiltInCatalog.English[singularKey], ownSingular);
                     }
                 }
+
+                string? partial = Texts.Own("media.label.batch.partial");
+                Assert.False(string.IsNullOrWhiteSpace(partial), $"{code}: missing media.label.batch.partial");
+                if (code != "en") Assert.NotEqual(BuiltInCatalog.English["media.label.batch.partial"], partial);
+                Assert.DoesNotContain("{", Texts.T("media.label.batch.partial", "1", "2", "1"));
 
                 foreach (int count in new[] { 1, 2, 5 })
                 {

@@ -8535,6 +8535,7 @@
     "media.label.batch.applied.one": "{0} aplicada a {1} elemento.",
     "media.label.batch.cleared": "{0} elementos: etiqueta quitada",
     "media.label.batch.cleared.one": "{0} elemento: etiqueta quitada",
+    "media.label.batch.partial": "Etiqueta aplicada a {0} de {1} elementos; {2} no se pudieron guardar.",
     "tags.manage.deleteMany": "Eliminar {0} etiquetas…",
     "tags.manage.confirmMany": "¿Eliminar las {0} etiquetas seleccionadas? Se quitarán de hilos ({1}) y medios ({2}). Esto no se puede deshacer.",
     "tags.manage.confirmAliasesMany": "También se eliminarán los alias de estas etiquetas.",

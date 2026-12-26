@@ -8619,6 +8619,7 @@
     "media.label.batch.cleared": "{0} elementów: usunięto etykietę",
     "media.label.batch.cleared.one": "{0} element: usunięto etykietę",
     "media.label.batch.cleared.few": "{0} elementy: usunięto etykietę",
+    "media.label.batch.partial": "Etykieta zastosowana do {0} z {1} elementów; {2} nie udało się zapisać.",
     "tags.manage.deleteMany": "Usuń tagi ({0})…",
     "tags.manage.confirmMany": "Usunąć wybrane tagi ({0})? Zostaną usunięte z wątków ({1}) i mediów ({2}). Tej operacji nie można cofnąć.",
     "tags.manage.confirmAliasesMany": "Spowoduje to również usunięcie aliasów tych tagów.",

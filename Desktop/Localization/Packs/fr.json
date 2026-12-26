@@ -8535,6 +8535,7 @@
     "media.label.batch.applied.one": "{0} appliquée à {1} élément.",
     "media.label.batch.cleared": "{0} éléments : étiquette supprimée",
     "media.label.batch.cleared.one": "{0} élément : étiquette supprimée",
+    "media.label.batch.partial": "Étiquette appliquée à {0} éléments sur {1} ; {2} n’ont pas pu être enregistrés.",
     "tags.manage.deleteMany": "Supprimer {0} étiquettes…",
     "tags.manage.confirmMany": "Supprimer les {0} étiquettes sélectionnées ? Elles seront retirées des fils ({1}) et des médias ({2}). Cette action est irréversible.",
     "tags.manage.confirmAliasesMany": "Les alias de ces étiquettes seront également supprimés.",
