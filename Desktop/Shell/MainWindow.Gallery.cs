@@ -819,6 +819,9 @@ public partial class MainWindow
         if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
+    // The gallery is open and visible again, or open without ever being suspended: the reader may not refresh under it.
+    private bool GalleryAllowsReader => _gallery == null || _gallerySuspended;
+
     private void ReturnToGallery()
     {
         if (_archivePage?.IsArchiveCleanupOpen == true) return;
