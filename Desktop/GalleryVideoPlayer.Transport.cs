@@ -502,7 +502,7 @@ internal sealed partial class GalleryVideoPlayer
     internal void OpenSpeedMenu()
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (IsDisposed || !_speed.IsEnabled || !_playerMenuButton.IsEffectivelyVisible) return;
+        if (IsDisposed || !_speed.IsEnabled || !_playerMenuButton.IsEffectivelyVisible && !_speed.IsEffectivelyVisible) return;
         if (_playerMenu.IsOpen) { _playerMenu.Hide(); return; }
         if (_speedMenu.IsOpen) { _speedMenu.Close(); return; }
         // ContextMenu.Open does not raise Opening: compose the checkmarks, labels and enabled state first.

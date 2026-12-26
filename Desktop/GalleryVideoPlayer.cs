@@ -428,14 +428,44 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     {
         if (VideoRates.Same(rate, _rate)) return;
         _rate = rate;
+        _loopJumpTimer.Stop(); // A planned A–B return counted with the old speed; the next time report plans it again.
+        ClearRateHint();
         RefreshTransportPresentation();
         ApplyRate();
     }
 
+    // The newest speed request owns the player: a command queued earlier (it waits for the native semaphore on its own task) skips itself, so quick changes never arrive reversed.
+    private int _rateRequest;
+    private string? _rateHint;
+
     private void ApplyRate()
     {
         float rate = Rate;
-        _ = CommandAsync(playback => playback.Player.SetRate(rate));
+        int request = Interlocked.Increment(ref _rateRequest);
+        long generation = _generation;
+        _ = CommandAsync(playback =>
+        {
+            if (Volatile.Read(ref _rateRequest) != request) return;
+            if (playback.Player.SetRate(rate) >= 0) return; // LibVLC answers -1 when it refuses the speed
+            float actual = VideoRates.Normalize(playback.Player.Rate);
+            Post(generation, () => OnRateRejected(request, rate, actual));
+        });
+    }
+
+    // The display shows only the speed the player runs at: a refused speed falls back to the one in effect and says so briefly.
+    private void OnRateRejected(int request, float rejected, float actual)
+    {
+        if (IsDisposed || Volatile.Read(ref _rateRequest) != request || !VideoRates.Same(_rate, rejected)) return;
+        _rate = actual;
+        RefreshTransportPresentation();
+        _rateHint = Texts.T("viewer.video.speedRejected", RateLabel(rejected), RateLabel(actual));
+        _status.Text = _rateHint;
+    }
+
+    private void ClearRateHint()
+    {
+        if (_rateHint != null && _status.Text == _rateHint) _status.Text = string.Empty;
+        _rateHint = null;
     }
 
     internal static string RateLabel(float rate) => rate.ToString("0.##", Texts.Culture) + MultiplicationSign;

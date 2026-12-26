@@ -248,7 +248,10 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         OpenGallery.VerticalAlignment = VerticalAlignment.Stretch;
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (_presentation.IsKeyboardFocusWithin || ReferenceEquals(e.Source, this)) _playback?.TryToggle(e);
+            if (_presentation.IsKeyboardFocusWithin || ReferenceEquals(e.Source, this))
+            {
+                if (_playback?.TryToggle(e) != true) _playback?.TryRouteSpeed(e);
+            }
         }, RoutingStrategies.Tunnel);
         AutomationProperties.SetAccessibilityView(_image, AccessibilityView.Raw);
         foreach (Control control in new Control[] { this, _header, _title, _summary, _summaryRating, Select, Close, OpenGallery, _image })

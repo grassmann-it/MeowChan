@@ -605,11 +605,18 @@ public static class CommandCatalog
     {
         EffectiveShortcutBindings snapshot = bindings ?? ShortcutService.Current;
         var platform = macOS ? ShortcutPlatform.MacOS : ShortcutPlatform.Windows;
-        return snapshot.For(id, context)
+        List<ShortcutGesture> gestures = snapshot.For(id, context)
             .Where(g => context == null || EffectiveShortcutBindings.ObjectShortcutApplies(id, context)
-                && ShortcutHelp.ActsHere(id, g, context, snapshot))
-            .Select(g => g.Display(platform)).Distinct(StringComparer.Ordinal).ToArray();
+                && ShortcutHelp.ActsHere(id, g, context, snapshot)).ToList();
+        // A bare [ or ] is a US key: it needs AltGr on QWERTZ (and AltGr text is no shortcut), and on a Mac with a German layout it is Option+5 / Option+6, which the gallery's
+        // tag suggestions 5 and 6 own. A layout-independent key (X, C) is named first, and on a Mac the bracket is not advertised next to it.
+        if (gestures.Any(g => !IsBareBracket(g)))
+            gestures = (macOS ? gestures.Where(g => !IsBareBracket(g)) : gestures.OrderBy(g => IsBareBracket(g) ? 1 : 0)).ToList();
+        return gestures.Select(g => g.Display(platform)).Distinct(StringComparer.Ordinal).ToArray();
     }
+
+    private static bool IsBareBracket(ShortcutGesture gesture) =>
+        gesture.Key is "OemOpenBrackets" or "OemCloseBrackets" && gesture.Modifiers.Count == 0 && gesture.Symbol == null;
 
     /// <summary>The shortcut text of a tooltip: <see cref="TooltipGestures"/> joined by " / " (all active aliases), null without a key.</summary>
     public static string? ShortcutTooltipDisplay(string id, string? context = null) => ShortcutTooltipDisplay(id, OperatingSystem.IsMacOS(), context);

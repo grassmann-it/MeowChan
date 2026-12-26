@@ -593,6 +593,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         // The confirmation button handles Enter/Space through the native Button route.
         if (_endCardAction.IsKeyboardFocusWithin && e.Key is Key.Enter or Key.Space) return;
         if (_stage.IsKeyboardFocusWithin && _playback?.TryToggle(e) == true) return;
+        if (_stage.IsKeyboardFocusWithin && _playback?.TryRouteSpeed(e) == true) return;
         _toolbar.RouteKey(e, _stage, _presentation);
     }
 

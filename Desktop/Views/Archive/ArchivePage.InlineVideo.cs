@@ -165,8 +165,9 @@ public partial class ArchivePage
         if (action == ReaderVideoAction.None || !_inlineVideo.Options.Enabled) return false;
         PostMediaSnapshot? snapshot = SnapshotPostMedia(post, source, videosOnly: true);
         if (snapshot?.Choose() is not { } choice) return false;
-        bool sidebar = choice.Live == ReaderMediumPlace.Sidebar || choice.Live == ReaderMediumPlace.None && snapshot.SidebarIndex == choice.Index;
-        if (sidebar ? _sidebarVideo is not { IsOffered: true } : snapshot.Views[choice.Index] == null) return false;
+        // The key is taken only when a video there can act on it: the same target the activation resolves later (never a medium the bar or the post does not offer, which
+        // used to end in the "reading context changed" message) and one with a live player (speed, mute, seek and frame step do nothing on a poster).
+        if (ReaderVideoTarget(snapshot, choice) is not { IsLive: true }) return false;
         e.Handled = true;
         if (_readerMediaActivationCancellation == null)
             ReaderMediaActivationTask = StartReaderPostMediaAction(source, post, gallery: false, largeReaderOnly, action);

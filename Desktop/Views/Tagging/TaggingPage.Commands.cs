@@ -583,6 +583,8 @@ public sealed partial class TaggingPage
             else OpenActions.Start(() => ExecuteRowCommandAsync(command, explain: true), "tagging.list.key");
             return;
         }
+        // The sidebar's running video: the speed keys act on it (a click on its play button returns the focus to the list).
+        if (StageVideoKeys.TryRoute(e, _panelVideo, MediaPanelKeys.TaggingClaims)) return;
         if (TryPanelDecisionKey(e, PanelCursor(), restrictSelection: true)) return;
         // Claim only plain Space on a focused item, after all configurable shortcuts.
         if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.None && ResultItem(e.Source) is { IsFocused: true } result)
@@ -634,6 +636,7 @@ public sealed partial class TaggingPage
             FindSimilarForPanelRow(_panelRow);
             return;
         }
+        if (StageVideoKeys.TryRoute(e, _panelVideo, MediaPanelKeys.TaggingClaims)) return;
         TryPanelDecisionKey(e, _panelRow, restrictSelection: false);
     }
 

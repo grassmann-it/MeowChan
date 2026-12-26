@@ -94,6 +94,17 @@ internal sealed class BooruInlinePlayback : IDisposable
         return true;
     }
 
+    /// <summary>The speed keys on the running video (the same commands as the gallery's); GIFs and a hidden player leave the key alone.</summary>
+    internal bool TryRouteSpeed(KeyEventArgs e)
+    {
+        if (!_visible || _video is not { } video || SpeedStepOf(e) is not int step) return false;
+        e.Handled = true;
+        video.StepRate(step);
+        return true;
+    }
+
+    private static int? SpeedStepOf(KeyEventArgs e) => MeowChan.Desktop.StageVideoKeys.SpeedStep(e);
+
     private void Toggle()
     {
         if (!_visible) return;

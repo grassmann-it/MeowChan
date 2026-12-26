@@ -6329,6 +6329,7 @@
     "viewer.video.audioTrack": "Piste audio",
     "viewer.video.audioTrack.item": "Piste {0}",
     "viewer.video.volumeHelp": "Survolez pour régler le volume ; molette de la souris ±{0}",
+    "viewer.video.speedRejected": "Cette vidéo n’accepte pas {0} ; la vitesse reste à {1}.",
     "command.tags.quick.next": "Média suivant (panneau d’étiquettes)",
     "command.tags.quick.previous": "Média précédent (panneau d’étiquettes)",
     "command.tags.quick.commit-next": "Appliquer les étiquettes et passer au média suivant",

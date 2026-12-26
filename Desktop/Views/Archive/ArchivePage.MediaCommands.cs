@@ -299,6 +299,8 @@ public partial class ArchivePage
         if (e.Handled || _ended || !_available || e.Source is not Control source) return;
         // Text inputs and selectable text keep their own native menu.
         if (MediaMenuPresenter.IsNativeTextSource(source)) return;
+        // The speed button of a player in a post has its own menu of 0.25× to 4×: the medium menu of the attachment must not claim its right click.
+        if (StageVideoKeys.IsSpeedControl(source)) return;
         Control[] ancestors = source.GetSelfAndVisualAncestors().OfType<Control>().ToArray();
         if (_mediaSidebar is { } sidebar && IsMediaSidebarSource(source))
         {
