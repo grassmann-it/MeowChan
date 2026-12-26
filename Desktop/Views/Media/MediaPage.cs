@@ -1975,7 +1975,7 @@ public sealed partial class MediaPage : UserControl
         MediaLibraryTileRow[] targets = _grid.Selection.SelectedItems.OfType<MediaLibraryTileRow>()
             .Where(row => row.Entry.Presence == MediaLibraryPresence.Present && row.State?.LabelKnown == true)
             .OrderBy(row => row.Index).ToArray();
-        if (ExecuteMediaMenuActionAsync == null || targets.Length == 0)
+        if (ExecuteMediaMenuActionAsync == null && ExecuteMediaMenuActionWithResultAsync == null || targets.Length == 0)
         {
             ShowSelectionNote(MediaMenuReasons.Unavailable);
             return;
