@@ -263,6 +263,25 @@ public sealed class GalleryVideoPlayerMenuTests
         bitmap.Save(Path.Combine(directory, $"video-menu-{language}-{scale * 100:0}.png"), PngBitmapEncoderOptions.Default);
     }
 
+    [Fact]
+    public void ARefusedSpeedHintIsVisibleOnAnEmbeddedPlayerWithTheMinimalTransport() => WithPlayer((player, _) =>
+    {
+        // The reader's embedded player hides its status line when the minimal bar is installed; the hint of a refused speed must still show,
+        // because the line follows its text. (The gallery's own player is the same control without that call.)
+        player.UseMinimalTransport();
+        typeof(GalleryVideoPlayer).GetField("_rate", PrivateInstance)!.SetValue(player, 2f);
+        typeof(GalleryVideoPlayer).GetField("_rateRequest", PrivateInstance)!.SetValue(player, 7);
+        TextBlock status = Assert.Single(player.TransportControl.GetVisualDescendants().OfType<TextBlock>(), block => block.Name == "GalleryVideoStatus");
+        Assert.False(status.IsVisible);
+        typeof(GalleryVideoPlayer).GetMethod("OnRateRejected", PrivateInstance)!.Invoke(player, [7, 2f, 1f]);
+        Settle(player);
+        Assert.Equal(Texts.T("viewer.video.speedRejected", GalleryVideoPlayer.RateLabel(2f), GalleryVideoPlayer.RateLabel(1f)), status.Text);
+        Assert.True(status.IsVisible);
+        Assert.True(status.IsEffectivelyVisible);
+        Assert.True(status.Bounds.Height > 0);
+        Assert.Equal(1f, player.Rate);
+    });
+
     private static void WithPlayer(Action<GalleryVideoPlayer, Button> test, Func<int, int?>? selectAudioTrack = null) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
