@@ -120,6 +120,8 @@ public sealed class ShellGuardSweepTests
             string settingsPath = Path.Combine(profile, "settings.json");
             string previousTheme = session.Config.Theme;
             TextBlock banner = window.FindControl<TextBlock>("ShellActionError")!;
+            // The text block sits in a hidden banner and has no visual parent until the banner is shown: only the banner host tells "shown".
+            Control bannerHost = window.FindControl<Control>("ShellActionErrorBanner")!;
             Assert.Equal("de", Texts.Language);
 
             session.Config.BeforeAdmittedSaveMutationForTests = _ =>
@@ -127,8 +129,9 @@ public sealed class ShellGuardSweepTests
             try
             {
                 Click(window.FindControl<Button>("ThemeToggleButton")!);
-                await BooruTestSupport.WaitAsync(() => session.PreferenceWriteCounts.Failed > 0 && banner.IsEffectivelyVisible,
+                await BooruTestSupport.WaitAsync(() => session.PreferenceWriteCounts.Failed > 0 && bannerHost.IsEffectivelyVisible,
                     "the theme save error banner");
+                Assert.True(banner.IsEffectivelyVisible);
                 Assert.Equal(Texts.T("preferences.failed", Texts.T("error.cause.access")), banner.Text);
                 Assert.DoesNotContain(profile, banner.Text!, StringComparison.Ordinal);
                 Assert.Equal(previousTheme, session.Config.Theme);
