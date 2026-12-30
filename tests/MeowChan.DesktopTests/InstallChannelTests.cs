@@ -201,11 +201,11 @@ public sealed class InstallChannelTests
     {
         InstallIdentity identity = InstallChannelDetector.Detect(OfficialLinux with {
             DistributionMarker = Marker(claimedChannel), LinuxVideoMode = videoMode });
-        const string release = "https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.1";
-        const string downloads = "https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/";
-        string[] names = ["MeowChan-1.2.1-linux-x64-bundled-vlc.tar.gz", "MeowChan-1.2.1-linux-x64-system-vlc.tar.gz"];
+        const string release = "https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.2";
+        const string downloads = "https://github.com/grassmann-it/MeowChan/releases/download/v1.2.2/";
+        string[] names = ["MeowChan-1.2.2-linux-x64-bundled-vlc.tar.gz", "MeowChan-1.2.2-linux-x64-system-vlc.tar.gz"];
         object[] assets = names.Select(name => (object)new { name, browser_download_url = downloads + name }).ToArray();
-        using UpdateServiceTests.Fixture fixture = new(UpdateServiceTests.Release("v1.2.1", assets: assets),
+        using UpdateServiceTests.Fixture fixture = new(UpdateServiceTests.Release("v1.2.2", assets: assets),
             new UpdateServiceOptions { CurrentVersion = SemanticVersion.Parse("1.2.0"), RuntimeIdentifier = "linux-x64",
                 Channel = identity.Channel });
 

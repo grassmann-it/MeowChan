@@ -509,7 +509,7 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
 
                 Texts.SetLanguage("de");
                 string localizedDisabledTip = Texts.T("updates.disabled") + Environment.NewLine + Texts.T("updates.privacy");
-                string germanGuide = englishGuide + "#erste-schritte-mit-121";
+                string germanGuide = englishGuide + "#erste-schritte-mit-122";
                 await BooruTestSupport.WaitAsync(() => Equals(guide.Content, Texts.T("help.userGuide"))
                     && Equals(guide.Tag, germanGuide), "localized About links");
                 Assert.Equal(localizedDisabledTip, ToolTip.GetTip(checkButton));

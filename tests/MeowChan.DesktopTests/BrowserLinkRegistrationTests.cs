@@ -15,7 +15,7 @@ public sealed class BrowserLinkRegistrationTests
     [Fact]
     public void LinuxRegistersTheAbsoluteAppImagePathAndCanUpdateItAfterAMove()
     {
-        const string image = "/home/test/Applications/MeowChan 1.2.1.AppImage";
+        const string image = "/home/test/Applications/MeowChan 1.2.2.AppImage";
         const string moved = "/home/test/Downloads/MeowChan.AppImage";
         FakeXdg xdg = new();
         LinuxBrowserLinkRegistration original = xdg.Registration(image);
