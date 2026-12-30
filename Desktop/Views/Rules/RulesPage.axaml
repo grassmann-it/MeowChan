@@ -46,7 +46,8 @@
       <!-- The page area carries the shared page inset; the footer below it runs to the window edges. -->
       <Grid Margin="{DynamicResource Workspace.Inset.Page}" RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.8}"
             AutomationProperties.Name="{Binding Title}">
-        <controls:PageHeader x:Name="RulesHeader" MaxWidth="880" HorizontalAlignment="Center">
+        <!-- Header and footer reserve the body's scrollbar gutter, so all three centre on the same column. -->
+        <controls:PageHeader x:Name="RulesHeader" MaxWidth="880" HorizontalAlignment="Center" Margin="{StaticResource Workspace.Scroll.VerticalGutter}">
             <TextBlock x:Name="RulesTitle" Text="{Binding Title}" Classes="page-title workspace-plain-page-title"
                        VerticalAlignment="Center" ToolTip.Tip="{Binding PrecedenceHint}" AutomationProperties.HelpText="{Binding PrecedenceHint}" />
             <StackPanel x:Name="RulesHeaderRow" controls:PageHeader.Role="Actions" Orientation="Horizontal"
@@ -330,7 +331,7 @@
              something to say: saving, a confirmation, an error. The idle "n saved rules" line repeated the list's own heading. -->
         <Border x:Name="RulesFooterBar" Grid.Row="1" Classes="workspace-dialog-footer toast-bottom-bar" IsVisible="{Binding HasFooter}">
             <controls:DialogFooterRow x:Name="RulesFooter" HorizontalSpacing="{StaticResource Workspace.Space.BarGap}"
-                                       HorizontalAlignment="Center">
+                                       HorizontalAlignment="Center" Margin="{StaticResource Workspace.Scroll.VerticalGutter}">
                 <WrapPanel x:Name="RulesFooterActions" Classes="workspace-actions" DockPanel.Dock="Right" VerticalAlignment="Center" IsVisible="{Binding IsWizardOpen}">
                     <!-- A-RU (Aktions-Audit 1.2.0): one forward action per step. The emphasis follows the step (RefreshWizardPresentation):
                          "Next" leads step 1, "Review" leads step 2, only the review step concludes with the primary Save. -->
