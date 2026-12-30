@@ -122,9 +122,14 @@ public partial class Config
     private void CopyBooruGalleryLimitsFrom(Config source)
     {
         BooruVideoAutoplayMaxMiB = source.BooruVideoAutoplayMaxMiB;
-        BooruGalleryDockHeight = source.BooruGalleryDockHeight;
-        BooruGalleryDockOpen = source.BooruGalleryDockOpen;
-        BooruGalleryDockView = source.BooruGalleryDockView;
+        // The bar's height, state and view are changed directly by the Booru view while Settings is open: only a value the draft changed against
+        // its loaded baseline takes over (a draft without a baseline compares with the live value, as before).
+        if (source.BooruGalleryDockHeight != (source.SettingsBaselineBooruDockHeight ?? BooruGalleryDockHeight))
+            BooruGalleryDockHeight = source.BooruGalleryDockHeight;
+        if (source.BooruGalleryDockOpen != (source.SettingsBaselineBooruDockOpen ?? BooruGalleryDockOpen))
+            BooruGalleryDockOpen = source.BooruGalleryDockOpen;
+        if (source.BooruGalleryDockView != (source.SettingsBaselineBooruDockView ?? BooruGalleryDockView))
+            BooruGalleryDockView = source.BooruGalleryDockView;
         BooruGalleryTileSize = source.BooruGalleryTileSize;
         BooruGalleryTileFit = source.BooruGalleryTileFit;
         BooruGalleryTileInfo = source.BooruGalleryTileInfo;

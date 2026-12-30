@@ -1886,6 +1886,16 @@ namespace MeowChan
         /// <summary>Draft only: the settings page's media tile gap as it was loaded; the Layout menu can change the same value directly.</summary>
         [JsonIgnore]
         internal int? SettingsBaselineMediaTileGap { get; set; }
+        /// <summary>
+        /// Draft only: the Booru gallery bar's open state, view and height as the settings page loaded them. The Booru view changes the same three
+        /// values directly (toggle, view switch, drag), so a draft takes over only a value the person changed in its box (E2).
+        /// </summary>
+        [JsonIgnore]
+        internal int? SettingsBaselineBooruDockHeight { get; set; }
+        [JsonIgnore]
+        internal bool? SettingsBaselineBooruDockOpen { get; set; }
+        [JsonIgnore]
+        internal BooruGalleryDockView? SettingsBaselineBooruDockView { get; set; }
 
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool ArchiveMediaTiles { get => ActiveProfile.ArchiveMediaTiles; set => ActiveProfile.ArchiveMediaTiles = value; }
@@ -3761,6 +3771,9 @@ namespace MeowChan
                 SettingsBaselineMediaTagListWidth = mediaBaseline.TagListWidth,
                 SettingsBaselineMediaTagListHeight = mediaBaseline.TagListHeight,
                 SettingsBaselineMediaPanelWidth = mediaBaseline.PanelWidth,
+                SettingsBaselineBooruDockHeight = BooruGalleryDockHeight,
+                SettingsBaselineBooruDockOpen = BooruGalleryDockOpen,
+                SettingsBaselineBooruDockView = BooruGalleryDockView,
                 SettingsBaselineMediaTileGap = mediaBaseline.TileGap,
                 // A fresh draft captures the current normalized state. Session admission
                 // restores the editor's original baseline after freezing via Clone().

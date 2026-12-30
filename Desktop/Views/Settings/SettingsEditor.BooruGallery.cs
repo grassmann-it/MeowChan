@@ -84,8 +84,19 @@ public partial class SettingsEditor
     public string BooruGalleryDockViewHint => Texts.T("settings.booruGallery.dockView.hint");
     public string[] BooruGalleryDockViewChoices => [Texts.T(BooruGalleryHitsDock.TilesText), Texts.T(BooruGalleryHitsDock.ListText)];
 
-    private void LoadBooruGalleryDraft(Config config)
+    // E2: the bar as this draft loaded it (start, discard, after a save). A reset edits the draft and keeps it.
+    private int _initialBooruDockHeight = Config.BooruGalleryDockHeightDefault;
+    private bool _initialBooruDockOpen;
+    private BooruGalleryDockView _initialBooruDockView;
+
+    private void LoadBooruGalleryDraft(Config config, bool captureBaseline = true)
     {
+        if (captureBaseline)
+        {
+            _initialBooruDockHeight = config.BooruGalleryDockHeight;
+            _initialBooruDockOpen = config.BooruGalleryDockOpen;
+            _initialBooruDockView = config.BooruGalleryDockView;
+        }
         BooruVideoAutoplayMaxMiB = config.BooruVideoAutoplayMaxMiB;
         ResetNumber(BooruVideoAutoplayMaxMiBInput, config.BooruVideoAutoplayMaxMiB);
         BooruGalleryDockHeight = config.BooruGalleryDockHeight;
@@ -107,6 +118,9 @@ public partial class SettingsEditor
         candidate.BooruGalleryDockHeight = GetInteger(BooruGalleryDockHeight, BooruGalleryDockHeightLabel, BooruGalleryDockHeightMinimum, BooruGalleryDockHeightMaximum);
         candidate.BooruGalleryDockOpen = BooruGalleryDockOpen;
         candidate.BooruGalleryDockView = BooruGalleryDockViewIndex == 1 ? BooruGalleryDockView.List : BooruGalleryDockView.Tiles;
+        candidate.SettingsBaselineBooruDockHeight = _initialBooruDockHeight;
+        candidate.SettingsBaselineBooruDockOpen = _initialBooruDockOpen;
+        candidate.SettingsBaselineBooruDockView = _initialBooruDockView;
         candidate.BooruGalleryMaximumPixels = GetInteger(BooruGalleryMaximumPixels, BooruGalleryMaximumPixelsLabel, BooruGalleryMaximumPixelsMinimum, BooruGalleryMaximumPixelsMaximum);
         candidate.BooruGalleryMaximumWidth = GetInteger(BooruGalleryMaximumWidth, BooruGalleryMaximumWidthLabel, BooruGalleryMaximumWidthMinimum, BooruGalleryMaximumWidthMaximum);
         candidate.BooruGalleryTimeoutSeconds = GetInteger(BooruGalleryTimeoutSeconds, BooruGalleryTimeoutSecondsLabel, BooruGalleryTimeoutSecondsMinimum, BooruGalleryTimeoutSecondsMaximum);

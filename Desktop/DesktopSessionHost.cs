@@ -904,6 +904,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         frozen.SettingsBaselineMediaTagListWidth = settings.SettingsBaselineMediaTagListWidth;
         frozen.SettingsBaselineMediaTagListHeight = settings.SettingsBaselineMediaTagListHeight;
         frozen.SettingsBaselineMediaPanelWidth = settings.SettingsBaselineMediaPanelWidth;
+        frozen.SettingsBaselineBooruDockHeight = settings.SettingsBaselineBooruDockHeight;
+        frozen.SettingsBaselineBooruDockOpen = settings.SettingsBaselineBooruDockOpen;
+        frozen.SettingsBaselineBooruDockView = settings.SettingsBaselineBooruDockView;
         frozen.SettingsBaselineMediaTileGap = settings.SettingsBaselineMediaTileGap;
         frozen.GalleryLayoutResetRequested = settings.GalleryLayoutResetRequested;
         frozen.WideSidebarResetRequested = settings.WideSidebarResetRequested;

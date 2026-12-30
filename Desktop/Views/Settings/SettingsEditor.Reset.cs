@@ -666,7 +666,7 @@ public partial class SettingsEditor
         ResetGroupNumber(PostFilterRuleLimitInput, defaults.PostFilterRuleLimit);
         ResetGroupNumber(HiddenPostLimitInput, defaults.HiddenPostLimit);
         LoadTagQueueDraft(defaults, captureBaseline: false);
-        LoadBooruGalleryDraft(defaults);
+        LoadBooruGalleryDraft(defaults, captureBaseline: false);
         LoadBooruListDraft(defaults);
         foreach (var field in TagQueueNumericFields()) ClearResetNumberError(field.Input);
         foreach (var field in BooruGalleryNumericFields()) ClearResetNumberError(field.Input);
@@ -823,7 +823,7 @@ public partial class SettingsEditor
         LoadLimitNumbersDraft(defaults, includeDownloads: false);
         // The tagging queue limits and the media-page widths; the widths keep their loaded baseline (the merge on save compares with it).
         LoadTagQueueDraft(defaults, captureBaseline: false);
-        LoadBooruGalleryDraft(defaults);
+        LoadBooruGalleryDraft(defaults, captureBaseline: false);
         LoadBooruListDraft(defaults);
         ResetYtDlpDraft(defaults);
     }
