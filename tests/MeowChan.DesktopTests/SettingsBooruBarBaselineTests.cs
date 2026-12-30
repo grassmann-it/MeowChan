@@ -23,7 +23,14 @@ public sealed class SettingsBooruBarBaselineTests
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using var profile = new TempDirectory();
         Config live = new() { DownloadPath = Path.Combine(profile.Path, "media") };
-        var editor = new SettingsEditor(live, candidate => { candidate.SaveConfig(profile.Path); return Task.CompletedTask; }) { IsAvailable = true };
+        // The session host merges the draft into the latest live configuration and writes the merge (DesktopSessionHost.ApplySettingsAdmittedCoreAsync).
+        var editor = new SettingsEditor(live, draft =>
+        {
+            Config merged = live.Clone();
+            merged.CopySettingsFieldsFrom(draft);
+            merged.SaveConfig(profile.Path);
+            return Task.CompletedTask;
+        }) { IsAvailable = true };
         try
         {
             // The Booru view opens the bar, switches it to the list and drags it higher while the built Settings page stays open.

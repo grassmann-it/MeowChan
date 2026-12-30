@@ -982,6 +982,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     public Task DownloadsDockRendersItsFirstPostAndMediaStageWithinBudget(ThreadPreviewPlacement placement) =>
         RunAsync(async (window, downloads, recent) =>
         {
+            // 1920 DIP is a wide page: with the automatic opening on, the dock would already be open here. The budget measures the opening by hand.
+            window.SessionHost.Config.WideSidebarAutoOpen = false;
             window.PlatformImpl!.Resize(new Size(1920, 1040), WindowResizeReason.Application);
             downloads.Layout();
             await RenderDownloadsFrameAsync(window);

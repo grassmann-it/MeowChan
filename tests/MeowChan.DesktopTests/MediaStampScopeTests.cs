@@ -868,7 +868,8 @@ public sealed class MediaStampScopeTests
         const System.Reflection.BindingFlags nonPublic = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
         object layout = typeof(MediaPage).GetField("_widePanelLayout", nonPublic)!.GetValue(page)!;
         System.Reflection.FieldInfo resize = typeof(WideSidebarLayout).GetField("_resize", nonPublic)!;
-        BooruReviewTestPlatform.Resize(window, window.Width + 120);
+        // Not the drained helper: draining runs the quiet timer, and the test needs it still pending.
+        window.PlatformImpl!.Resize(window.ClientSize.WithWidth(window.ClientSize.Width + 120), WindowResizeReason.User);
         Assert.NotNull(resize.GetValue(layout));
         page.TogglePanelByShortcut();
         Assert.Null(resize.GetValue(layout));

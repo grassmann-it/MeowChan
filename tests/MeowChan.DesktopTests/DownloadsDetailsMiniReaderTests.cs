@@ -221,6 +221,8 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
             config.DownloadsDetailsDockSize = DetailsDockSize.Custom;
             config.DownloadsDetailsDockHeight = 440;
         }
+        // The test sets the dock by hand at 1920 and 1380 DIP: the automatic opening of wide pages must not decide for it.
+        config.WideSidebarAutoOpen = false;
         window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.Application);
         using var saved = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false);
         DesktopThreadEntry entry = Thread(1, directory: saved.Directory);
