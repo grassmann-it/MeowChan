@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Notifications;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -270,8 +271,14 @@ internal static class BooruCompositionChecks
             Capture(shell, shots, "composition-queued-light");
 
             // ---- watcher through the real scheduler -------------------------------------------------------------------------
+            // The confirmation is a shell toast of the information class; the default level keeps those to the history.
+            var toastLevel = host.Config.SourceToastLevel;
+            host.Config.SourceToastLevel = MeowChan.Desktop.Feedback.ToastLevel.All;
             BooruWorkbenchChecks.InvokeFilterCommand(page, "booru.search.watch");
-            await Program.WaitUntilAsync(() => Text(page).Contains("Watcher created for"), () => "created notice missing");
+            await Program.WaitUntilAsync(() => shell.GetVisualDescendants().OfType<NotificationCard>().Any(card =>
+                card.Content is FeedbackToastContent toast && toast.Message.Contains("Watcher created for", StringComparison.Ordinal)),
+                () => "created notice missing: " + page.Model.Search.View.Notice);
+            host.Config.SourceToastLevel = toastLevel;
             Require(host.BooruComposition.Originals.ActiveCount == 1, "Creating the watcher queued existing posts.");
             TabControl tabs = Find<TabControl>(page, BooruWorkbenchView.TabsName);
             object? searchTab = tabs.SelectedItem;
@@ -281,7 +288,16 @@ internal static class BooruCompositionChecks
             // The scheduler's own first check sets the baseline (from now); then one explicit check.
             await Program.WaitUntilAsync(() => host.BooruComposition.WatcherHost.Scheduler.GetStatus(watcherId)?.BaselineEstablished == true
                 && Find<Button>(page, BooruWorkbenchView.CheckPrefix + watcherId).IsEffectivelyEnabled, () => "baseline not established");
-            Click(Find<Button>(page, BooruWorkbenchView.CheckPrefix + watcherId));
+            // Check now is an overflow action of the watcher card: it is offered in the card's menu.
+            Border watcherCard = WatcherCards(page).Single();
+            Require(watcherCard.Focus(NavigationMethod.Tab), "The watcher card could not take keyboard focus.");
+            watcherCard.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+            await Program.WaitUntilAsync(() => watcherCard.ContextMenu is { IsOpen: true }, () => "The watcher menu did not open.");
+            MenuItem checkNow = watcherCard.ContextMenu!.Items.OfType<MenuItem>()
+                .Single(item => AutomationProperties.GetAutomationId(item) == BooruWorkbenchView.MenuCheck);
+            Require(checkNow.IsEffectivelyEnabled, "Check now is not available in the watcher menu.");
+            SmokeActionClick.Execute(checkNow);
+            watcherCard.ContextMenu!.Close();
             await Program.WaitUntilAsync(() => Text(page).Contains("Check finished: no new posts."), () => "check result missing: " + Text(page));
             Require(host.BooruComposition.Originals.ActiveCount == 1, "The watcher downloaded posts that existed before it.");
             Capture(shell, shots, "composition-watchers-light");

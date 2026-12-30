@@ -846,22 +846,23 @@ internal static partial class BooruWorkbenchChecks
                     await Program.WaitUntilAsync(() => AutomationProperties.GetName(submit) == Texts.T(submitKey),
                         () => $"Search action after language change to {nextLanguage}: {AutomationProperties.GetName(submit)}");
                     // r30-booru-nav-unified: row 2 reserves the unified item/page navigation alongside Search;
-                    // mode stays inline at 1920 DIP and moves into Filter at 800/420 DIP (CompactFieldMinimum = 96 at single-row 800 DIP).
-                    bool showMode = requestedWidth >= 1920;
+                    // mode stays inline down to 800 DIP and moves into Filter at 420 DIP (CompactFieldMinimum = 96 at single-row 800 DIP).
+                    bool showMode = requestedWidth >= 800;
                     double minInputWidth = requestedWidth >= 1920 ? 320 : requestedWidth == 800 ? 96 : 160;
                     Rect inputBounds = SearchLayoutBounds(input, window);
                     Rect submitBounds = SearchLayoutBounds(submit, window);
                     Rect filterBounds = SearchLayoutBounds(overflow, window);
                     Rect rowBounds = SearchLayoutBounds(row, window).Inflate(1);
                     string measured = $"{nextLanguage}/{requestedWidth} (pass {pass}, first wide input={wideWidth}): "
-                        + $"row={rowBounds}, input={inputBounds}, search={submitBounds}, filter={filterBounds}";
+                        + $"row={rowBounds}, input={inputBounds}, search={submitBounds}, filter={filterBounds}, "
+                        + $"mode shown={mode.IsEffectivelyVisible} expected={showMode}, search enabled={submit.IsEffectivelyEnabled}, alternate={alternate.IsEffectivelyVisible}";
                     Require(input.IsEffectivelyVisible && inputBounds.Width >= minInputWidth
                         && submit.IsEffectivelyEnabled && AutomationProperties.GetName(submit) == Texts.T(submitKey)
                         && mode.IsEffectivelyVisible == showMode && !alternate.IsEffectivelyVisible, measured);
                     Require(rowBounds.Contains(inputBounds) && rowBounds.Contains(submitBounds) && rowBounds.Contains(filterBounds)
                         && Math.Abs(rowBounds.Right - 1 - filterBounds.Right) <= 1
-                        && Math.Abs(submitBounds.Left - inputBounds.Right - 6) <= 1
-                        && Math.Abs(filterBounds.Left - submitBounds.Right - 6) <= 1
+                        && Math.Abs(submitBounds.Left - inputBounds.Right - 8) <= 1
+                        && Math.Abs(filterBounds.Left - submitBounds.Right - 8) <= 1
                         && Math.Abs(submitBounds.Center.Y - inputBounds.Center.Y) <= 1
                         && Math.Abs(filterBounds.Center.Y - inputBounds.Center.Y) <= 1, measured);
                     Require(overflow.Focus(NavigationMethod.Tab), "The filter cannot take focus.");
