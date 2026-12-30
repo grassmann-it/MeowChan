@@ -103,7 +103,12 @@ internal sealed class BooruInlinePlayback : IDisposable
         return true;
     }
 
-    private static int? SpeedStepOf(KeyEventArgs e) => MeowChan.Desktop.StageVideoKeys.SpeedStep(e);
+    // The commands of this surface that take a key before the speed command: a person's own binding of one of them (a result-selection key
+    // set to C, say) must not be taken by the default speed key (Astra 8).
+    internal static bool OwnerClaims(Func<string, bool> matches) =>
+        matches(CommandCatalog.BooruSelectResult) || matches(CommandCatalog.BooruRevealPreview);
+
+    private static int? SpeedStepOf(KeyEventArgs e) => MeowChan.Desktop.StageVideoKeys.SpeedStep(e, OwnerClaims);
 
     private void Toggle()
     {
