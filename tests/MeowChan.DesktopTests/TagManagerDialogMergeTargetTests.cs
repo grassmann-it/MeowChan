@@ -36,6 +36,8 @@ public sealed class TagManagerDialogMergeTargetTests
     public void TwoTargetsWithTheSamePrefixAreToldApartBeforeConfirming() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
+        // As in the app: without it this test passed alone and failed in a full run, where an earlier test had installed the policy.
+        TransientPopupPolicy.Install();
         Texts.Initialize(); Texts.SetLanguage("en");
         using TempDirectory temp = new();
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
