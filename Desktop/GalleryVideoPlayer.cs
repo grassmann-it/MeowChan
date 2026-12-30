@@ -356,6 +356,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         // Accept intent before waiting for a native operation. Navigation may retire this
         // playback before the command executes; the next selection still inherits the choice.
         _muteIntent.Toggle();
+        // The key, the menu and the speaker button all end here: a reader that keeps the choice for its session hears of every one (V10).
+        MuteChosen?.Invoke(_muteIntent.Muted);
         RefreshTransportPresentation();
         return CommandAsync(playback =>
         {

@@ -51,7 +51,6 @@ internal sealed partial class GalleryVideoPlayer
     {
         Avalonia.Threading.Dispatcher.UIThread.VerifyAccess();
         if (_minimalBar != null || IsDisposed) return;
-        _mute.Click += (_, _) => MuteChosen?.Invoke(_muteIntent.Muted);
         _minimalBar = _transportBar;
         _minimalBar.AddOpen(open);
         _status.IsVisible = false;

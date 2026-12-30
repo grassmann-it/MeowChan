@@ -197,6 +197,21 @@ public sealed class GalleryVideoPlayerMenuTests
         Assert.DoesNotContain(mac.Issues, issue => issue.BlocksSave);
     }
 
+    // V10: the speaker button, the key and the menu all go through the same toggle, and the reader keeps the choice for its session from it.
+    [Fact]
+    public void MutingByKeyOrMenuIsReportedLikeTheSpeakerButton() => WithPlayer((player, _) =>
+    {
+        typeof(GalleryVideoPlayer).GetField("_audioAvailable", PrivateInstance)!.SetValue(player, true);
+        object lifetime = typeof(GalleryVideoPlayer).GetField("_lifetime", PrivateInstance)!.GetValue(player)!;
+        lifetime.GetType().GetMethod("AcceptShow")!.Invoke(lifetime, [CancellationToken.None]);
+        List<bool> chosen = [];
+        player.MuteChosen += chosen.Add;
+        bool before = player.Muted;
+        BooruComponentDispatcher.Wait(player.ToggleMuteAsync());
+        BooruComponentDispatcher.Wait(player.ToggleMuteAsync());
+        Assert.Equal([!before, before], chosen);
+    });
+
     private static MenuItem[] Open(GalleryVideoPlayer player, Button anchor)
     {
         Assert.True(anchor.Focus(NavigationMethod.Tab));
