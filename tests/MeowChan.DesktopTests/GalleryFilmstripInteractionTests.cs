@@ -475,6 +475,28 @@ public sealed class GalleryFilmstripInteractionTests
         Assert.Equal(quieter, page.InlineVideo.Options.Volume);
     });
 
+    // Neon S3: the toolbar star ignores a click while the favorite write is pending (the shown state is its target; a second click would undo it).
+    [Fact]
+    public void TheToolbarStarIgnoresAClickWhileTheFavoriteWriteIsPending() => WithGalleryShell(1280, 800, (main, _, viewer) =>
+    {
+        int requests = 0;
+        viewer.FavoriteToggleRequested += _ => requests++;
+        ToggleButton star = Find<ToggleButton>(viewer, "GalleryFavorite");
+        viewer.SetFavorite(true, pending: true);
+        Settle(main);
+        star.RaiseEvent(new RoutedEventArgs(ToggleButton.ClickEvent));
+        Settle(main);
+        Assert.Equal(0, requests);
+        Assert.True(star.IsChecked);
+
+        viewer.SetFavorite(true, pending: false);
+        Settle(main);
+        star.RaiseEvent(new RoutedEventArgs(ToggleButton.ClickEvent));
+        Settle(main);
+        Assert.Equal(1, requests);
+        return Task.CompletedTask;
+    });
+
     private static void WithGalleryShell(int width, int height,
         Func<MainWindow, DesktopSessionHost, GalleryViewer, Task> exercise) =>
         WithShell(width, height, async (main, session) =>

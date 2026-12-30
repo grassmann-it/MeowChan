@@ -1331,7 +1331,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private void ToggleFavorite()
     {
         _favorite.IsChecked = _favoriteSelected;
-        if (_detailsPending || !CanRequestFavorite || _entry == null) return;
+        // A write is under way and the shown state is its target: a second click would toggle that target back (the badge ignores it, too).
+        if (_detailsPending || _favoritePending || !CanRequestFavorite || _entry == null) return;
         FlashFavoriteBadge();
         FavoriteToggleRequested?.Invoke(_entry);
     }

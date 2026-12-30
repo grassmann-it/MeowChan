@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia.Input;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
 
 namespace MeowChan;
@@ -92,6 +93,14 @@ public partial class MediaPage
             await SetTileFavoriteAsync(rows[index].Entry, selected, Current);
         }
     }
+
+    /// <summary>What a single tile's favourite menu entry writes: add where its label says "add", remove where it says "remove"; null when the state is unknown (then it toggles).</summary>
+    internal static bool? FavoriteMenuTarget(MediaMenuFavorite shown) => shown switch
+    {
+        MediaMenuFavorite.Off => true,
+        MediaMenuFavorite.On => false,
+        _ => null
+    };
 
     /// <summary>The explicit favourite write of a key: the shared media action "favorites.add" or "favorites.remove" for the shown occurrence.</summary>
     private Task SetTileFavoriteAsync(MediaLibraryEntry entry, bool selected, Func<bool> current)

@@ -2337,7 +2337,9 @@ public sealed partial class MediaPage : UserControl
             [MediaMenuAction.Open] = () => OpenMediaMenuAsync(entry, galleryWindow, galleryStart, Current),
             [MediaMenuAction.Favorite] = several
                 ? () => Current() ? FavoriteKeyTask = OpenActions.StartObserved(() => WriteFavoriteKeyAsync(FavoriteKeyAction.Toggle, favoriteRows), "media.favorite-key") : Task.CompletedTask
-                : () => ExecuteMediaActionAsync("favorites.toggle", entry, Current),
+                // The label shows the saved state; a pending write may already hold the opposite target. Run exactly what the label says.
+                : () => FavoriteMenuTarget(facts.Favorite) is bool target ? SetTileFavoriteAsync(entry, target, Current)
+                    : ExecuteMediaActionAsync("favorites.toggle", entry, Current),
             [MediaMenuAction.RateAndTag] = menuSidebar != null ? menuSidebar.EditTagsAsync
                 : () => OpenRateAndTagAsync(entry, row, origin, Current, initialFocus: QuickTagInitialFocus.TagInput),
             // One tile: that tile. Several selected: the selection frozen now, like the selection actions below.
