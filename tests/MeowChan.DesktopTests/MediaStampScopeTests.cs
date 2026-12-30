@@ -27,6 +27,35 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class MediaStampScopeTests
 {
+    // The gallery's album dialog edits the albums while the media grid is filtered by one of them (D7): the grid follows the stored album.
+    [Fact]
+    public void AnAlbumEditedBehindTheScopedGridIsFollowedAndAGoneAlbumEndsTheScope() => WithProfile(async (window, _, _) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        MediaAlbumMemberKey first = new(new string('a', 64), 10, null, null), second = new(new string('b', 64), 20, null, null);
+        SavedMediaAlbum album = new(Guid.NewGuid(), "Scoped album", [first, second]);
+        typeof(MediaPage).GetMethod("ChangeAlbumScope", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(page, [album]);
+        await page.PresentTask;
+        Button scope = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaAlbumScope");
+        Assert.True(scope.IsVisible);
+
+        Assert.False(page.RefreshAlbumScope([album]));
+        Assert.True(page.RefreshAlbumScope([album with { Members = [first] }]));
+        await page.PresentTask;
+        Assert.Equal([first], page.ScopedAlbumForTests!.Members);
+        Assert.True(scope.IsVisible);
+
+        Assert.True(page.RefreshAlbumScope([]));
+        await page.PresentTask;
+        Assert.Null(page.ScopedAlbumForTests);
+        Assert.False(scope.IsVisible);
+        Assert.False(page.RefreshAlbumScope([]));
+    });
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]

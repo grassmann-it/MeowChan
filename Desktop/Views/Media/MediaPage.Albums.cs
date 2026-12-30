@@ -39,6 +39,20 @@ public sealed partial class MediaPage
         UpdateAlbumScope();
     }
 
+    // The albums were edited (here or from the gallery) while the grid is filtered by one of them: follow the stored album, or leave the scope
+    // when it is gone, so the grid and everything acting on it no longer hold members the album has lost.
+    internal bool RefreshAlbumScope(IReadOnlyList<SavedMediaAlbum>? albums)
+    {
+        if (_lifetime.IsCancellationRequested || _scopedAlbum is not { } scoped || albums is null) return false;
+        SavedMediaAlbum? updated = albums.FirstOrDefault(album => album.Id == scoped.Id);
+        if (updated is not null && updated.Name == scoped.Name && updated.Members.SequenceEqual(scoped.Members)) return false;
+        SetAlbumScope(updated);
+        Present(boundaryChanged: true);
+        return true;
+    }
+
+    internal SavedMediaAlbum? ScopedAlbumForTests => _scopedAlbum;
+
     private void UpdateAlbumScope()
     {
         _albumScope.IsVisible = _scopedAlbum is not null;
@@ -162,15 +176,7 @@ public sealed partial class MediaPage
                 ChangeAlbumScope(request.Album);
                 return;
             }
-            if (Current() && _scopedAlbum is { } scoped && dialog.LoadedAlbums is { } albums)
-            {
-                SavedMediaAlbum? updated = albums.FirstOrDefault(album => album.Id == scoped.Id);
-                if (updated is null || updated.Name != scoped.Name || !updated.Members.SequenceEqual(scoped.Members))
-                {
-                    SetAlbumScope(updated);
-                    Present(boundaryChanged: true);
-                }
-            }
+            if (Current()) RefreshAlbumScope(dialog.LoadedAlbums);
             if (request is not null && Current() && _openAlbumGallery is { } open)
             {
                 // Recheck local availability and content policy after the dialog, before handing anything to the gallery.

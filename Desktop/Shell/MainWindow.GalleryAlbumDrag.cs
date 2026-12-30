@@ -50,6 +50,8 @@ public partial class MainWindow
                 if (dialog.IsVisible) dialog.Close();
             }));
             await DialogWindow.ShowActiveDialogAsync<MediaAlbumOpenRequest?>(dialog, this);
+            // A media grid filtered by an album must not keep members this dialog just removed (the same refresh as the page's own dialog).
+            if (!_isClosing && ReferenceEquals(page, _mediaPage)) page.RefreshAlbumScope(dialog.LoadedAlbums);
         }
         finally { _galleryAlbumOpen = false; }
     }
