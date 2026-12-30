@@ -6,10 +6,10 @@ internal static class StartupSplashCatalog
     // The English texts are the titles of the featured entries in the bundled changelog.
     internal static readonly (string Key, string English, string German)[] Highlights =
     [
-        ("startup.splash.highlight.browserLinks", "Browser links for threads and boards", "Browserlinks für Threads und Boards"),
-        ("startup.splash.highlight.appImageRepair", "Automatic AppImage plugin repair", "Automatische Plugin-Reparatur im AppImage"),
-        ("startup.splash.highlight.videoPreviews", "Steady video previews", "Ruhige Videovorschau"),
-        ("startup.splash.highlight.appIcon", "Mila as the app icon", "Mila als App-Symbol")
+        ("startup.splash.highlight.fullscreen", "F for fullscreen in the gallery", "F für Vollbild in der Galerie"),
+        ("startup.splash.highlight.videoSpeed", "X and C change the video speed", "X und C ändern die Videogeschwindigkeit"),
+        ("startup.splash.highlight.wideSidebars", "Sidebars open on wide pages", "Seitenleisten öffnen sich auf breiten Seiten"),
+        ("startup.splash.highlight.fixes", "Fixes for gallery, favorites and settings", "Korrekturen an Galerie, Favoriten und Einstellungen")
     ];
 
     internal static readonly (string Key, string English, string German)[] Entries =

@@ -23,7 +23,7 @@ internal sealed record StartupAppearance(
 /// <summary>Selection and formatting rules for the startup splash dialog.</summary>
 internal static class StartupSplashPresentation
 {
-    internal const string HighlightVersion = "1.2.1";
+    internal const string HighlightVersion = "1.2.2";
 
     internal static string AppVersion(Assembly? assembly = null)
     {
