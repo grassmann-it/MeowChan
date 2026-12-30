@@ -405,6 +405,11 @@ public partial class SettingsEditor
     internal void RefreshConfirmedGalleryFilmstrip(bool shown)
     {
         if (_isClosed) return;
+        // A box the person already changed is an unsaved draft: the gallery's change does not discard it (E1).
+        if (GalleryFilmstrip != _initialGalleryFilmstrip) return;
+        // An untouched box follows the gallery, and so does its baseline: a later unrelated save then compares equal and changes nothing,
+        // while an explicit tick or untick afterwards differs from the baseline and takes effect in both modes.
+        _initialGalleryFilmstrip = shown;
         GalleryFilmstrip = shown;
     }
 
