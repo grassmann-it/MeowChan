@@ -8802,6 +8802,7 @@
     "media.savedFilters.invalidName": "Digite um nome para o filtro.",
     "media.savedFilters.limit": "O limite de filtros salvos foi atingido.",
     "media.savedFilters.writeFailed": "Não foi possível salvar a alteração do filtro.",
+    "media.savedFilters.saveUnavailable": "A visualização atual não pode ser salva como filtro (álbum, mídias verificadas ou seleção fixa). Saia dela primeiro.",
     "budgets.privateTagParentLimit": "Tags pai por tag",
     "budgets.privateTagParentLimitHint": "Máximo de tags pai por tag. Padrão: {0}. Faixa: {1}–{2}.",
     "budgets.savedMediaFilterLimit": "Limite de filtros de mídia salvos",

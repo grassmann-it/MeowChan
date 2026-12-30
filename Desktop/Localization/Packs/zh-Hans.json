@@ -8643,6 +8643,7 @@
     "media.savedFilters.invalidName": "请输入筛选器名称。",
     "media.savedFilters.limit": "已达到保存筛选器的数量上限。",
     "media.savedFilters.writeFailed": "无法保存筛选器更改。",
+    "media.savedFilters.saveUnavailable": "当前视图无法保存为筛选器（相册、已检查的媒体或固定选择）。请先退出该视图。",
     "budgets.privateTagParentLimit": "每个标签的父标签数",
     "budgets.privateTagParentLimitHint": "每个标签允许的父标签上限。默认值：{0}。范围：{1}–{2}。",
     "budgets.savedMediaFilterLimit": "已保存媒体筛选器上限",

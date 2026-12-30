@@ -8796,6 +8796,7 @@
     "media.savedFilters.invalidName": "Escribe un nombre para el filtro.",
     "media.savedFilters.limit": "Se alcanzó el límite de filtros guardados.",
     "media.savedFilters.writeFailed": "No se pudo guardar el cambio en el filtro.",
+    "media.savedFilters.saveUnavailable": "La vista actual no se puede guardar como filtro (álbum, medios verificados o selección fija). Sal de ella primero.",
     "budgets.privateTagParentLimit": "Etiquetas superiores por etiqueta",
     "budgets.privateTagParentLimitHint": "Máximo de etiquetas superiores por etiqueta. Predeterminado: {0}. Intervalo: {1}–{2}.",
     "budgets.savedMediaFilterLimit": "Límite de filtros multimedia guardados",

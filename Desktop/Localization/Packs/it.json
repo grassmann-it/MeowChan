@@ -8802,6 +8802,7 @@
     "media.savedFilters.invalidName": "Inserisci un nome per il filtro.",
     "media.savedFilters.limit": "È stato raggiunto il limite di filtri salvati.",
     "media.savedFilters.writeFailed": "Impossibile salvare la modifica al filtro.",
+    "media.savedFilters.saveUnavailable": "La vista attuale non può essere salvata come filtro (album, media verificati o selezione fissa). Esci prima da questa vista.",
     "budgets.privateTagParentLimit": "Tag padre per tag",
     "budgets.privateTagParentLimitHint": "Numero massimo di tag padre per tag. Predefinito: {0}. Intervallo: {1}–{2}.",
     "budgets.savedMediaFilterLimit": "Limite di filtri multimediali salvati",

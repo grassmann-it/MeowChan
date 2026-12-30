@@ -87,6 +87,17 @@ internal sealed class SavedFilterDialog : Window
             };
         }
 
+        else
+        {
+            // Without a saveable view (an album, checked media, a fixed set) the editor is gone: say why instead of leaving a bare list.
+            TextBlock why = new()
+            {
+                Name = "SavedFilterSaveUnavailable", Text = Texts.T("media.savedFilters.saveUnavailable"),
+                TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" }
+            };
+            body.Children.Add(why); Grid.SetRow(why, 1);
+        }
+
         Button close = new() { Name = "SavedFilterClose", Content = Texts.T("action.close") };
         close.Classes.Add("subtle");
         close.Click += (_, _) => Close();

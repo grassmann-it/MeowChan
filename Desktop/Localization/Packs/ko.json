@@ -8643,6 +8643,7 @@
     "media.savedFilters.invalidName": "필터 이름을 입력하세요.",
     "media.savedFilters.limit": "저장 가능한 필터 수가 한도에 도달했습니다.",
     "media.savedFilters.writeFailed": "필터 변경 사항을 저장할 수 없습니다.",
+    "media.savedFilters.saveUnavailable": "현재 보기는 필터로 저장할 수 없습니다(앨범, 확인한 미디어 또는 고정 선택). 먼저 이 보기에서 나가세요.",
     "budgets.privateTagParentLimit": "태그당 상위 태그 수",
     "budgets.privateTagParentLimitHint": "태그당 최대 상위 태그 수입니다. 기본값: {0}. 범위: {1}~{2}.",
     "budgets.savedMediaFilterLimit": "저장된 미디어 필터 한도",

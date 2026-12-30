@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -33,8 +34,7 @@ public sealed partial class MediaPage
         try
         {
             var terms = FilterTerms;
-            string query = _scopedAlbum is null && terms.All(term => MediaFilterTerm.HasQueryText(term.Field))
-                ? MediaFilterQuery.Serialize(terms) : string.Empty;
+            string query = SavedFilterQuery(terms, _scopedAlbum is not null, _collectionMembers is not null);
             bool anyTags = _tagMode.SelectedIndex == 1;
             SavedFilterSnapshot snapshot = await Task.Run(host.GetSavedFilters, _lifetime);
             if (_lifetime.IsCancellationRequested || !IsEffectivelyVisible) return;
@@ -51,6 +51,11 @@ public sealed partial class MediaPage
         }
         finally { _savedFilters.IsEnabled = true; }
     }
+
+    // An album or a set of checked media is a fixed set of media that a filter text cannot carry: saving would silently widen it.
+    internal static string SavedFilterQuery(IReadOnlyList<MediaFilterTerm> terms, bool scopedAlbum, bool checkedMedia) =>
+        !scopedAlbum && !checkedMedia && terms.All(term => MediaFilterTerm.HasQueryText(term.Field))
+            ? MediaFilterQuery.Serialize(terms) : string.Empty;
 
     internal bool TryApplySavedFilter(SavedFilter filter)
     {

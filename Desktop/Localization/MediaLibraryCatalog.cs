@@ -254,6 +254,7 @@ internal static class MediaLibraryCatalog
         ("media.savedFilters.invalidName", "Enter a name for the filter.", "Gib einen Namen für den Filter ein."),
         ("media.savedFilters.limit", "The saved filter limit has been reached.", "Die Grenze für gespeicherte Filter ist erreicht."),
         ("media.savedFilters.writeFailed", "The filter change could not be saved.", "Die Filteränderung konnte nicht gespeichert werden."),
+        ("media.savedFilters.saveUnavailable", "The current view cannot be saved as a filter (album, checked media or a fixed set). Leave it first.", "Die aktuelle Ansicht lässt sich nicht als Filter speichern (Album, geprüfte Medien oder feste Auswahl). Verlasse sie zuerst."),
         ("budgets.privateTagParentLimit", "Parent tags per tag", "Übergeordnete Tags je Tag"),
         ("budgets.privateTagParentLimitHint", "Maximum number of parents per tag. Default: {0}. Range: {1}–{2}.", "Höchstzahl übergeordneter Tags je Tag. Standard: {0}. Bereich: {1}–{2}."),
         ("budgets.savedMediaFilterLimit", "Saved media filter limit", "Grenze für gespeicherte Medienfilter"),

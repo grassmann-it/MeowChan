@@ -8859,6 +8859,7 @@
     "media.savedFilters.invalidName": "Введите имя фильтра.",
     "media.savedFilters.limit": "Достигнут лимит сохранённых фильтров.",
     "media.savedFilters.writeFailed": "Не удалось сохранить изменение фильтра.",
+    "media.savedFilters.saveUnavailable": "Текущий вид нельзя сохранить как фильтр (альбом, проверенные медиа или фиксированный набор). Сначала выйдите из него.",
     "budgets.privateTagParentLimit": "Родительских тегов на тег",
     "budgets.privateTagParentLimitHint": "Максимум родительских тегов на тег. По умолчанию: {0}. Диапазон: {1}–{2}.",
     "budgets.savedMediaFilterLimit": "Лимит сохранённых фильтров медиа",

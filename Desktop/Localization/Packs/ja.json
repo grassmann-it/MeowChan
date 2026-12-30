@@ -8643,6 +8643,7 @@
     "media.savedFilters.invalidName": "フィルター名を入力してください。",
     "media.savedFilters.limit": "保存済みフィルターの上限に達しました。",
     "media.savedFilters.writeFailed": "フィルターの変更を保存できませんでした。",
+    "media.savedFilters.saveUnavailable": "現在のビューはフィルターとして保存できません（アルバム、確認済みメディア、または固定の選択）。先にそのビューを終了してください。",
     "budgets.privateTagParentLimit": "タグごとの親タグ数",
     "budgets.privateTagParentLimitHint": "タグごとの親タグの上限です。既定値：{0}。範囲：{1}～{2}。",
     "budgets.savedMediaFilterLimit": "保存済みメディアフィルターの上限",

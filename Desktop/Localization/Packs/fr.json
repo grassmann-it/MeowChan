@@ -8796,6 +8796,7 @@
     "media.savedFilters.invalidName": "Saisissez un nom pour le filtre.",
     "media.savedFilters.limit": "La limite de filtres enregistrés est atteinte.",
     "media.savedFilters.writeFailed": "Impossible d’enregistrer la modification du filtre.",
+    "media.savedFilters.saveUnavailable": "La vue actuelle ne peut pas être enregistrée comme filtre (album, médias vérifiés ou sélection fixe). Quittez-la d’abord.",
     "budgets.privateTagParentLimit": "Tags parents par tag",
     "budgets.privateTagParentLimitHint": "Nombre maximal de tags parents par tag. Par défaut : {0}. Plage : {1}–{2}.",
     "budgets.savedMediaFilterLimit": "Limite de filtres média enregistrés",

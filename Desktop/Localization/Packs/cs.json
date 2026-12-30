@@ -8880,6 +8880,7 @@
     "media.savedFilters.invalidName": "Zadejte název filtru.",
     "media.savedFilters.limit": "Byl dosažen limit uložených filtrů.",
     "media.savedFilters.writeFailed": "Změnu filtru se nepodařilo uložit.",
+    "media.savedFilters.saveUnavailable": "Aktuální zobrazení nelze uložit jako filtr (album, zkontrolovaná média nebo pevný výběr). Nejprve ho opusťte.",
     "budgets.privateTagParentLimit": "Nadřazené tagy na tag",
     "budgets.privateTagParentLimitHint": "Maximální počet nadřazených tagů na tag. Výchozí: {0}. Rozsah: {1}–{2}.",
     "budgets.savedMediaFilterLimit": "Limit uložených filtrů médií",
