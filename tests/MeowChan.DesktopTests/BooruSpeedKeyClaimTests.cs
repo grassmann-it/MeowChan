@@ -25,4 +25,21 @@ public sealed class BooruSpeedKeyClaimTests
         }
         finally { ShortcutService.Publish(previous); }
     });
+
+    [Theory]
+    [InlineData("media.queue.add")]
+    [InlineData("media.rating.set-3")]
+    [InlineData("media.details")]
+    public void ADownloadsStageCommandBoundToCIsNotTakenByTheSpeedCommand(string command) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var previous = ShortcutService.CurrentSection;
+        try
+        {
+            Assert.Equal(1, StageVideoKeys.SpeedStep(C(), MainWindow.InspectorStageOwnerClaims));
+            ShortcutService.Publish(new ShortcutBindingsSection().Set(command, [ShortcutGesture.Parse("C")]));
+            Assert.Null(StageVideoKeys.SpeedStep(C(), MainWindow.InspectorStageOwnerClaims));
+        }
+        finally { ShortcutService.Publish(previous); }
+    });
 }
