@@ -121,7 +121,7 @@ public sealed class AboutReleaseNotesTests
         IReadOnlyList<AboutReleaseNoteSection>? bundled = AboutReleaseNotes.ReadBundled(Config.CurrentInstalledVersion());
         Assert.Equal("1.2.2", Config.CurrentInstalledVersion());
         Assert.NotNull(bundled);
-        Assert.Equal(["Highlights", "Improved", "Fixed", "Known limits", "Platforms"], bundled.Select(item => item.Heading));
+        Assert.Equal(["Highlights", "Added", "Improved", "Fixed", "Platforms"], bundled.Select(item => item.Heading));
         var entries = bundled.SelectMany(item => item.Entries).ToArray();
         Assert.All(bundled[0].Entries, entry => Assert.False(string.IsNullOrWhiteSpace(entry.Title)));
         Assert.Contains(entries, entry => entry.IsListItem && entry.Title == null && entry.Summary.Count > 0);

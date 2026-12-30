@@ -18,6 +18,11 @@
 - **Fixes for gallery, favorites and settings**
   See **Fixed** below.
 
+### Added
+
+- **F** toggles fullscreen in the media viewer. Use **M** to add a favorite and
+  **U** to remove it.
+
 ### Improved
 
 - Changing the volume in the gallery now also reaches the video options of an
@@ -49,16 +54,13 @@
 - Switching the Media panel or the Booru sidebar settles a pending window resize
   first.
 
-### Known limits
+### Platforms
 
 - The Media page may briefly pause while refreshing its index.
 - Some keyboard routes are still incomplete. **F3**, **Shift+F3** and **Ctrl+G**
   do not work inside the search field (use **Enter** and **Shift+Enter**). With a
   medium focused in the large Reader, **Ctrl+E** opens the thread export. Some
   macOS menu commands do nothing without a matching key.
-
-### Platforms
-
 - `meowchan://` links have not been tested on Windows and macOS yet.
   See the [1.2.2 release notes](docs/releases/v1.2.2.md).
 
