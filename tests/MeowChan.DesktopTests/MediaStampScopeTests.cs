@@ -984,6 +984,9 @@ public sealed class MediaStampScopeTests
         await BooruTestSupport.WaitAsync(() => undo.IsEffectivelyVisible && undo.IsEnabled, "Undo after stamping the marked media");
         viewer.CloseTagPanel();
         Assert.False(viewer.IsTagPanelOpen);
+        // The stamp makes the viewer read the medium's details again; while that read runs the key is ignored on purpose.
+        await viewer.MediaDetailsTask;
+        await ProcessDispatcherInputAsync();
         OpenGalleryTags(window, viewer);
         undo = ById<Button>(viewer, "GalleryStampUndo");
         Assert.True(undo.IsEffectivelyVisible && undo.IsEnabled);
@@ -1865,13 +1868,23 @@ public sealed class MediaStampScopeTests
         Assert.All(fixture.Subjects[1..], subject => Assert.Empty(restored.TagsOf(subject)));
     }
 
+    // Why a key that should open the panel did not (diagnosis only).
+    private static string GalleryTagKeyState(GalleryViewer viewer)
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object? Field(string name) => typeof(GalleryViewer).GetField(name, flags)?.GetValue(viewer);
+        return $"[detailsPending={Field("_detailsPending")}, tagNamesNull={Field("_tagNames") == null}, navigationPending={Field("_navigationPending")}, " +
+            $"interactionAvailable={Field("_interactionAvailable")}, contextOpen={Field("_contextOpen")}, freeTagMode={Field("_freeTagMode")}, " +
+            $"owner={Field("_taggingOwner") != null}, entryNull={Field("_entry") == null}]";
+    }
+
     private static void OpenGalleryTags(Window window, GalleryViewer viewer)
     {
         const string shortcut = "media.tags.edit";
         Assert.True(viewer.Focus());
         KeyGesture gesture = Assert.IsType<KeyGesture>(CommandBindings.Gesture(shortcut));
         viewer.RouteKeyForTests(new KeyEventArgs { Key = gesture.Key, KeyModifiers = gesture.KeyModifiers, Source = viewer });
-        Assert.True(viewer.IsTagPanelOpen, shortcut);
+        Assert.True(viewer.IsTagPanelOpen, shortcut + " " + GalleryTagKeyState(viewer));
         window.UpdateLayout();
         ToggleButton dock = ById<ToggleButton>(viewer, "GalleryThreadTagsToggle");
         if (dock.IsChecked != true) Click(dock);

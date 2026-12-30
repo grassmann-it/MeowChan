@@ -258,7 +258,12 @@ public sealed class BuiltMenuIconAuditTests
 
         ContextMenu OpenTaglineMenu()
         {
-            if (!subtitle.IsEffectivelyVisible) BooruReviewTestPlatform.Resize(window, 1920);
+            ContextGestures.Settle(window); // A language change leaves a layout pass pending that decides whether the tagline fits.
+            if (!subtitle.IsEffectivelyVisible)
+            {
+                BooruReviewTestPlatform.Resize(window, 1920);
+                ContextGestures.Settle(window);
+            }
             Assert.True(subtitle.IsEffectivelyVisible);
             KeyEventArgs apps = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Apps };
             subtitle.RaiseEvent(apps);

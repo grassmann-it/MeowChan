@@ -203,13 +203,20 @@ public sealed class GalleryVideoPlayerMenuTests
     {
         typeof(GalleryVideoPlayer).GetField("_audioAvailable", PrivateInstance)!.SetValue(player, true);
         var lifetime = (VideoPlaybackLifetime)typeof(GalleryVideoPlayer).GetField("_lifetime", PrivateInstance)!.GetValue(player)!;
-        lifetime.AcceptShow(CancellationToken.None);
-        List<bool> chosen = [];
-        player.MuteChosen += chosen.Add;
-        bool before = player.Muted;
-        BooruComponentDispatcher.Wait(player.ToggleMuteAsync());
-        BooruComponentDispatcher.Wait(player.ToggleMuteAsync());
-        Assert.Equal([!before, before], chosen);
+        var request = lifetime.AcceptShow(CancellationToken.None)!;
+        try
+        {
+            List<bool> chosen = [];
+            player.MuteChosen += chosen.Add;
+            bool before = player.Muted;
+            BooruComponentDispatcher.Wait(player.ToggleMuteAsync());
+            BooruComponentDispatcher.Wait(player.ToggleMuteAsync());
+            Assert.Equal([!before, before], chosen);
+        }
+        finally
+        {
+            lifetime.FinishShow(request); // DisposeAsync waits for every accepted show.
+        }
     });
 
     private static MenuItem[] Open(GalleryVideoPlayer player, Button anchor)
