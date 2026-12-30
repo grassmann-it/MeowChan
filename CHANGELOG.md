@@ -31,6 +31,20 @@
   click on the speaker button.
 - The own commands of the Booru, Downloads and dialog media stages claim their
   keys before the default speed keys do.
+- The **Archive** shows the thread list at full width until you select a thread.
+  With **Fit to content**, the **Reader** centers the reading column. **Copy post
+  link** appears on the toolbar when there is room.
+- **Media previews** give posts more space beside the image in wide top and
+  bottom panels. In shallow panels, actions stay visible. Video controls move
+  below the picture when there is room.
+- **Downloads** scrolls the matching post into view as you browse attachments.
+  Booru watchers can be sorted by query, source, status or next check.
+- **Tagging** shows ratings in a separate column. In the gallery, more tag
+  suggestions appear when there is space.
+- **Settings** keeps your number entries when you switch categories, even if a
+  value still needs correcting.
+- **Rules** shows which rules are active and which image filters apply.
+  **Diagnostics** lists the source and board alongside each message.
 
 ### Fixed
 
