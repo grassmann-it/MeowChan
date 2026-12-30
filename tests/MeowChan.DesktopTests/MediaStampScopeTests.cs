@@ -826,6 +826,37 @@ public sealed class MediaStampScopeTests
         Assert.Equal((2, (string?)"g2"), writes[0]);
     });
 
+    // Astra 6: the question of a queue add from the menu of selected tiles belongs to that selection.
+    [Fact]
+    public void AQueueQuestionOpenedForTheSelectionLapsesWhenTheSelectionChanges() => WithProfile(async (window, _, _) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        page.Grid.Selection.SelectAll();
+        MediaLibraryEntry[] entries = page.SelectedTiles.Select(tile => tile.Entry).ToArray();
+        Assert.True(entries.Length > 1);
+        List<(int Count, string? Group)> writes = new();
+        page.AddToTagQueueInGroup = (values, group) => { writes.Add((values.Count, group)); return Task.FromResult(string.Empty); };
+        page.TagQueueConfirmAbove = 1;
+
+        await page.AddEntriesToQueueInGroupAsync(entries, "g1");
+        Assert.True(page.QueueAsking);
+        page.Grid.Selection.Clear();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(page.QueueAsking);
+        Assert.Empty(writes);
+
+        // Unchanged, the same question is answered for exactly what it named.
+        page.Grid.Selection.SelectAll();
+        await page.AddEntriesToQueueInGroupAsync(entries, "g1");
+        Assert.True(page.QueueAsking);
+        Click(Assert.Single(page.GetVisualDescendants().OfType<Button>(), b => b.Name == "MediaQueueConfirmYes"));
+        await BooruTestSupport.WaitAsync(() => writes.Count == 1, "the confirmed group write");
+        Assert.Equal((entries.Length, (string?)"g1"), writes[0]);
+    });
+
     [Fact]
     public void MatchQueueAndExportCannotCaptureThePreviousProjection() => WithProfile(async (window, _, _) =>
     {

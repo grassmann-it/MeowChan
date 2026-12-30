@@ -296,11 +296,19 @@ public sealed partial class MediaPage
 
     internal Task AddEntriesToQueueAsync(IReadOnlyList<MediaLibraryEntry> entries) =>
         AddToTagQueue == null || _selectionBusy || _lifetime.IsCancellationRequested || entries.Count == 0
-            ? Task.CompletedTask : AskOrRunQueueAddAsync(entries.ToArray(), fromSelection: false, groupId: null);
+            ? Task.CompletedTask : AskOrRunQueueAddAsync(entries.ToArray(), AreTheSelection(entries), groupId: null);
 
     internal Task AddEntriesToQueueInGroupAsync(IReadOnlyList<MediaLibraryEntry> entries, string groupId) =>
         AddToTagQueueInGroup == null || _selectionBusy || _lifetime.IsCancellationRequested || entries.Count == 0
-            ? Task.CompletedTask : AskOrRunQueueAddAsync(entries.ToArray(), fromSelection: false, groupId);
+            ? Task.CompletedTask : AskOrRunQueueAddAsync(entries.ToArray(), AreTheSelection(entries), groupId);
+
+    // A menu on several selected tiles hands over exactly the selection: the question then belongs to it and lapses when the selection changes,
+    // so a confirmation never queues media the person no longer has selected.
+    private bool AreTheSelection(IReadOnlyList<MediaLibraryEntry> entries)
+    {
+        IReadOnlyList<MediaLibraryTile> selected = SelectedTiles;
+        return entries.Count > 1 && selected.Count == entries.Count && selected.Select(tile => tile.Entry).SequenceEqual(entries);
+    }
 
     /// <summary>
     /// Delete (the command <c>tagging.remove</c>, "Remove from queue"): the selected media that are in the tagging queue leave it, in one write. It is only that:
