@@ -852,6 +852,18 @@ public partial class MainWindow
         stage.Announce(description + " · " + InspectorSplitFileName(_inspectorStagedEntry), includeTitleInName: true);
     }
 
+    // The stage's own media commands take a key before the default speed command: a person's binding of one of them to X or C (the Media
+    // context does not conflict with the speed keys) must not be taken by the video speed.
+    private static bool InspectorStageOwnerClaims(Func<string, bool> matches)
+    {
+        using var context = EffectiveShortcutBindings.EnterKeyContext("media");
+        if (FavoriteKeys.Classify(matches) != FavoriteKeyAction.None) return true;
+        string[] commands = ["media.rating.edit", "media.tags.edit", "media.rating.clear", "media.rating.set-1", "media.rating.set-2", "media.rating.set-3",
+            "media.rating.set-4", "media.rating.set-5", CommandCatalog.MoveMediaToTrash, "media.show-in-folder", "media.copy-path", "media.export-original",
+            "media.details", "media.queue.add", "gallery.show-in-thread"];
+        return commands.Any(matches);
+    }
+
     private void OnInspectorStageKey(object? sender, KeyEventArgs e)
     {
         if (MediaStageBar.IsPositionEditor(e.Source)) return;
@@ -859,7 +871,7 @@ public partial class MainWindow
             || e.Source is Visual source && _inspectorStagePost?.IsVisualAncestorOf(source) == true
             || _inspectorStagedEntry is not { } entry || !InspectorStageIsCurrent(entry)) return;
         if (_inspectorStageBar?.RouteRatingKey(e) == true) { e.Handled = true; return; }
-        if (MeowChan.Desktop.StageVideoKeys.TryRoute(e, InspectorMediaStageVideo)) return;
+        if (MeowChan.Desktop.StageVideoKeys.TryRoute(e, InspectorMediaStageVideo, InspectorStageOwnerClaims)) return;
         if (e.KeyModifiers == KeyModifiers.None && (e.Key is Key.Enter or Key.Space)
             && e.Source is Visual visual && _inspectorStageBar?.IsVisualAncestorOf(visual) == true) return;
         if (sender is Control content && InspectorMediaStage is { } stageView && CommandRouter.IsRoutingContextActive(content, e.Source)

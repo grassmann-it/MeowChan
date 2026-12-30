@@ -244,12 +244,27 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         _picture.Announce(description + " · " + item.FileName);
     }
 
+    // The stage's own commands take a key before the default speed command (a person's binding of one of them to X or C).
+    private bool OwnerClaims(Func<string, bool> matches)
+    {
+        if (_favorite is { IsEffectivelyEnabled: true })
+        {
+            using var context = EffectiveShortcutBindings.EnterKeyContext(_shortcutContext);
+            if (matches("favorites.toggle")) return true;
+        }
+        if (_bar[MediaStageSlot.Rating] == null) return false;
+        using var rating = EffectiveShortcutBindings.EnterKeyContext("gallery");
+        for (int value = 0; value <= 5; value++)
+            if (matches(value == 0 ? "media.rating.clear" : "media.rating.set-" + value)) return true;
+        return false;
+    }
+
     private void OnKey(object? sender, KeyEventArgs e)
     {
         if (_bar.RoutePositionKey(e)) return;
         if (e.Handled || ShortcutService.IsCapturing || e.Source is not GalleryTransportSlider && CommandRouter.IsNativeInput(e.Source, e.Key)) return;
         if (_bar.RouteRatingKey(e)) { e.Handled = true; return; }
-        if (StageVideoKeys.TryRoute(e, _video)) return;
+        if (StageVideoKeys.TryRoute(e, _video, OwnerClaims)) return;
         if (_favorite is { IsEffectivelyEnabled: true } favorite)
         {
             if (ShortcutService.Current.Matches(e, "favorites.toggle", _shortcutContext))
