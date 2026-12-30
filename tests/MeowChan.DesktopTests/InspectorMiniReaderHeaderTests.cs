@@ -1286,7 +1286,7 @@ public sealed class InspectorMiniReaderHeaderTests
     private static async Task AssertInfoWidthsAsync(DownloadWindowFixture fixture)
     {
         MainWindow window = fixture.Window;
-        window.PlatformImpl!.Resize(new Size(1820, 980), WindowResizeReason.User);
+        window.PlatformImpl!.Resize(new Size(1820, 980), WindowResizeReason.Application);
         Config config = fixture.WindowField<Config>("_config");
         Border inspector = fixture.Find<Border>("WorkspaceInspector");
         Grid layout = fixture.Find<Grid>("InspectorLayout");

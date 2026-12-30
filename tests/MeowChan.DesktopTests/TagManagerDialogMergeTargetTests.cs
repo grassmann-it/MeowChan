@@ -84,12 +84,18 @@ public sealed class TagManagerDialogMergeTargetTests
             Assert.True(dialog.IsActive && dialog.MergeTarget.IsFocused);
             Assert.False(dialog.MergeTarget.IsDropDownOpen);
             int opened = 0, closedCount = 0;
+            string closedAt = "";
             dialog.MergeTarget.DropDownOpened += (_, _) => opened++;
-            dialog.MergeTarget.DropDownClosed += (_, _) => closedCount++;
+            // Record who closed the picker: the stack shows whether the popup policy, a scroll or Avalonia's own light dismiss did it.
+            dialog.MergeTarget.DropDownClosed += (_, _) =>
+            {
+                closedCount++;
+                closedAt += $"\n[close {closedCount}: active={dialog.IsActive}, focused={dialog.MergeTarget.IsFocused}]\n{Environment.StackTrace}";
+            };
             dialog.KeyPressQwerty(PhysicalKey.F4, RawInputModifiers.None);
             dialog.KeyReleaseQwerty(PhysicalKey.F4, RawInputModifiers.None);
             ContextGestures.Settle(dialog);
-            Assert.True(dialog.MergeTarget.IsDropDownOpen, $"F4 opened the picker {opened} times and closed it {closedCount} times.");
+            Assert.True(dialog.MergeTarget.IsDropDownOpen, $"F4 opened the picker {opened} times and closed it {closedCount} times.{closedAt}");
             await BooruTestSupport.WaitAsync(() => dialog.MergeTarget.IsDropDownOpen
                 && dialog.Session.Rows.All(row => dialog.MergeTarget.ContainerFromItem(row) is { IsEffectivelyVisible: true }),
                 "the open F4 picker to realize both merge targets");

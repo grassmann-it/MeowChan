@@ -221,7 +221,7 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
             config.DownloadsDetailsDockSize = DetailsDockSize.Custom;
             config.DownloadsDetailsDockHeight = 440;
         }
-        window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
+        window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.Application);
         using var saved = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false);
         DesktopThreadEntry entry = Thread(1, directory: saved.Directory);
         entry = entry with { Snapshot = entry.Snapshot with { KnownMedia = 1, CompletedMedia = 1 } };
@@ -314,6 +314,8 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         AssertStageGeometry(stacked: false);
 
         BooruReviewTestPlatform.Resize(window, 1380);
+        // The user-reason resize leaves a quiet timer that would re-lay the workspace out under the widths set below: apply it now.
+        fixture.WindowField<WideSidebarLayout>("_wideDownloadsInspector").FinishWindowResize();
         fixture.Layout();
         if (!horizontal)
         {

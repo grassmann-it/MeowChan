@@ -106,6 +106,10 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         _selection.Children.Add(_threadHint);
         _selection.Children.Add(_threads);
         _selection.Children.Add(_priority);
+        // Not yet attached, the buttons register with Avalonia's process-wide default group manager: a fixed name would join them to
+        // the buttons of every other dialog (and of other UI threads), and setting IsChecked would read those across threads.
+        string scopeGroup = "DownloadStorageScope:" + Interlocked.Increment(ref s_scopeGroups).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _newOnly.GroupName = _active.GroupName = _all.GroupName = scopeGroup;
         _choices.Children.Add(_newOnly);
         _choices.Children.Add(_newOnlyHint);
         _choices.Children.Add(_active);
@@ -551,9 +555,11 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         return string.Join("\n", lines);
     }
 
+    private static int s_scopeGroups;
+
     private static RadioButton Mode(string id, string label)
     {
-        RadioButton result = new() { GroupName = "DownloadStorageScope" };
+        RadioButton result = new();
         AutomationProperties.SetAutomationId(result, "DownloadStorage" + id);
         SetMode(result, label);
         return result;

@@ -182,7 +182,12 @@ public sealed class BooruMd5LookupTests
         Assert.Equal(3, surface.Session.UndoSteps.Count);
         Assert.Same(controller, viewer.TagPanelController);
         Assert.Equal(blocked.EntryKey, Assert.Single(controller.DecisionTargets()).EntryKey);
-        Assert.True(Assert.IsType<GalleryDecisionRow>(viewer.DecisionRow).RequestRating(2));
+        // MarkNext starts the details load and the asynchronous read of the marked image's decisions; the row refuses a rating until both finished.
+        await viewer.MediaDetailsTask;
+        GalleryDecisionRow markedRow = Assert.IsType<GalleryDecisionRow>(viewer.DecisionRow);
+        await BooruTestSupport.WaitAsync(() => markedRow.View.Available && markedRow.CanChange?.Invoke() != false,
+            "the decision row to accept a rating for the marked image");
+        Assert.True(markedRow.RequestRating(2));
         await BooruTestSupport.WaitAsync(() => controller.Decisions?.UndoSteps.Count == 2 && controller.Decisions.CanUndo,
             "the rating of the marked image to be saved");
         Assert.Equal(2, session.GetMediaRating(blockedRating));

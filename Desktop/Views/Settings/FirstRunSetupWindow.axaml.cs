@@ -368,7 +368,8 @@ internal partial class FirstRunSetupWindow : Window
             if (!result.CanApply)
             {
                 ShowPathError("destination." + result.Status);
-                Reveal(SetupFolderInput);
+                // A cancelled check is the user's own choice: the focus goes back to the Check button (finally), not into the field.
+                if (result.Status != DownloadDestinationStatus.Cancelled) Reveal(SetupFolderInput);
             }
             return result;
         }

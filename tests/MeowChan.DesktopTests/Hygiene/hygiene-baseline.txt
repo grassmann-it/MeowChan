@@ -153,7 +153,6 @@ discarded-task	Desktop/Shell/MainWindow.Resume.cs	8
 discarded-task	Desktop/Shell/MainWindow.Shortcuts.cs	3
 discarded-task	Desktop/Shell/MainWindow.Status.cs	1
 discarded-task	Desktop/Shell/MainWindow.TagQueue.cs	1
-discarded-task	Desktop/Shell/MainWindow.TaggingPage.cs	3
 discarded-task	Desktop/Shell/MainWindow.ViewPreferences.cs	1
 discarded-task	Desktop/Shell/MainWindow.WorkViewMenu.cs	3
 discarded-task	Desktop/Shell/MainWindow.WorkViewNotice.cs	1

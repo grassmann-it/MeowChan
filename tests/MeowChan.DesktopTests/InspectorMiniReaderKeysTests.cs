@@ -982,7 +982,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     public Task DownloadsDockRendersItsFirstPostAndMediaStageWithinBudget(ThreadPreviewPlacement placement) =>
         RunAsync(async (window, downloads, recent) =>
         {
-            window.PlatformImpl!.Resize(new Size(1920, 1040), WindowResizeReason.User);
+            window.PlatformImpl!.Resize(new Size(1920, 1040), WindowResizeReason.Application);
             downloads.Layout();
             await RenderDownloadsFrameAsync(window);
             Button toggle = downloads.Find<Button>("DetailsToggleButton");
@@ -2290,7 +2290,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     public Task PlayingDownloadsVideoAndFocusSurviveRedocking(bool manual) => RunAsync(async (window, downloads, _) =>
     {
         using DockLayoutCycleProbe cycles = new();
-        window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
+        window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.Application);
         downloads.CallWindow("OpenWorkspaceDetails");
         downloads.SelectInspectorTab("InspectorMediaTab");
         var media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
