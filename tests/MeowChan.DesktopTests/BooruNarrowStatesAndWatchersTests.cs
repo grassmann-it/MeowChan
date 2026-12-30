@@ -110,6 +110,24 @@ public sealed class BooruNarrowStatesAndWatchersTests
         Assert.Empty(harness.Search.Searches);
     });
 
+    // A short pane scrolls the new tab; it must not squeeze its content beside the title, which also looped the layout.
+    [Fact]
+    public void ANewTabTooTallForItsPaneStaysVerticalAndScrolls() => InWindow((harness, model, view, window) =>
+    {
+        // The shared helper keeps the height; this case needs a short client area.
+        Resize(window, 340);
+        window.PlatformImpl!.Resize(new Avalonia.Size(340, 260), WindowResizeReason.User);
+        BooruComponentDispatcher.DrainJobs();
+        window.UpdateLayout();
+        Assert.Equal(260, window.ClientSize.Height, precision: 0);
+        WorkspaceEmptyState state = ByName<WorkspaceEmptyState>(view, "BooruNewTabState");
+        ScrollViewer scroll = ByName<ScrollViewer>(view, "BooruStateScroll");
+        Assert.True(scroll.Extent.Height > scroll.Viewport.Height, $"extent {scroll.Extent.Height}, viewport {scroll.Viewport.Height}");
+        Assert.DoesNotContain("workspace-empty-horizontal", state.Classes);
+        Assert.True(state.Sentence!.IsEffectivelyVisible);
+        Assert.True(state.IsMeasureValid);
+    });
+
     [Fact]
     public void AFailedSearchShowsItsSentenceWithRetryInTheCentre() => InWindow((harness, model, view, window) =>
     {
@@ -299,6 +317,8 @@ public sealed class BooruNarrowStatesAndWatchersTests
             Assert.Equal(Texts.T("emptyState.booru.restoredDescription"), restored.Sentence.Text);
             Assert.Equal(Texts.T("booru.ui.search"), search.Content);
             Assert.Equal(Texts.T("booru.ui.search"), AutomationProperties.GetName(search));
+            // The longer German view label gets its own room without a resize.
+            Assert.InRange(ByName<Control>(view, "BooruViewButton").Bounds.Width, 1, resultSlots.Bounds.Width);
 
             // Activating Search by keyboard loads the restored query and hides the empty state.
             Assert.Empty(harness.Search.Searches);

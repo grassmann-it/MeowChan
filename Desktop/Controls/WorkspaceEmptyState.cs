@@ -103,6 +103,8 @@ internal sealed class WorkspaceEmptyState : StackPanel
     }
 
     public bool IconOnly { get; set; }
+    /// <summary>A state whose content is a whole block inside a scroll viewer keeps its vertical form and scrolls when it is too tall.</summary>
+    internal bool ScrollsWhenTall { get; set; }
     internal bool HasInlineIcon { get; init; }
 
     // Startup can paint the sentence and icon without resolving a bitmap on its first layout pass.
@@ -157,7 +159,7 @@ internal sealed class WorkspaceEmptyState : StackPanel
             copy.Measure(new Size(Math.Max(0, width - inset), availableSize.Height));
             return new Size(inset + copy.DesiredSize.Width, Math.Max(_iconField.DesiredSize.Height, copy.DesiredSize.Height));
         }
-        if (IsCompact) return base.MeasureOverride(availableSize);
+        if (IsCompact || ScrollsWhenTall) return base.MeasureOverride(availableSize);
         double height = double.IsFinite(availableSize.Height) ? availableSize.Height
             : Math.Max(0, _availableHeight - Margin.Top - Margin.Bottom);
         if (DockHorizontal)

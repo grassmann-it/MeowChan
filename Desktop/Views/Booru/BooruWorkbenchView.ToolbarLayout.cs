@@ -216,6 +216,13 @@ internal sealed partial class BooruWorkbenchView
         {
             Name = "BooruPageToolbar";
             _view = view;
+            // A language switch relabels the view button. The reserved column would otherwise keep the old label's width.
+            view._viewOptionsLabel.PropertyChanged += (_, change) =>
+            {
+                // Posted: the button has measured its new label only after the running layout pass.
+                if (change.Property == TextBlock.TextProperty)
+                    Avalonia.Threading.Dispatcher.UIThread.Post(InvalidateMeasure, Avalonia.Threading.DispatcherPriority.Background);
+            };
             // Result slots expand once hits exist and keep fixed widths across marks and view switches.
             foreach (Control slotTrigger in new Control[] { view._viewToggle, view._pager, view._resultSelection, view._mediaToggle })
                 slotTrigger.PropertyChanged += (_, change) =>

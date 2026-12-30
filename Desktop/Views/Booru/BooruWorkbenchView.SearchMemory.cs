@@ -185,6 +185,7 @@ internal sealed partial class BooruWorkbenchView
     {
         _newTabState = WorkspaceEmptyState.Create("BooruNewTabState", string.Empty, BuildNewTabContent());
         _newTabState.MaxWidth = 860;
+        _newTabState.ScrollsWhenTall = true;
         _newTabState.IsVisible = false;
         AutomationProperties.SetAutomationId(_newTabChips, _newTabChips.Name);
         return _newTabState;
