@@ -1934,7 +1934,6 @@ More defaults that are easy to miss (F1 lists every key of the current area):
 | Ctrl+Shift+I | **Import files…** |
 | Ctrl+Shift+R (macOS ⇧⌘R) | **Continue reading** |
 | Ctrl+Shift+N / Ctrl+Shift+L | Reader: **Show new posts** / **Show new posts automatically** |
-| Ctrl+Shift+M | Show or hide the media sidebar (Reader and Media page) |
 | Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Larger / smaller / medium tiles on the Media page, the Tagging grid and the Archive's media tiles; in the reader the same keys change the reading font size |
 | Alt+M | **Show in Media** (thread or Tagging entry) |
 | Q | Add the shown or selected medium to the tagging queue |
@@ -4723,6 +4722,13 @@ Click the media sidebar icon or press **Ctrl/⌘+Shift+M** to toggle the saved
 choice for the current view. The sidebar also has a close button. When a narrow
 window hides an enabled sidebar, the sidebar returns when space is available.
 
+On wide pages the sidebars open by themselves: the Reader's media sidebar, the Media page's
+panel, the Tagging page's panel, the Downloads inspector and the Booru media sidebar open
+when the page is at least **1600 DIP** wide (Settings → **Open sidebars automatically on wide
+pages**; the width is **Minimum page width for automatic opening**, 1200 to 3840).
+A sidebar you close on a wide page stays closed there, also after a restart, until you open it
+again. The automatic opening can be switched off in Settings.
+
 **Media sidebar** is on by default. Under **Show the media sidebar in**,
 **Reader only** is the default, so the sidebar toggle starts Off in the Archive view.
 Choose **Reader and Archive view** to show the sidebar in both.
@@ -4788,14 +4794,23 @@ the post's commands. There is no extra modifier key for this.
   same: **Space**, **Shift+M** (mute), **L** (repeat), **,** and **.** (seek step),
   **X** and **C** (speed), **Shift+Backspace** (normal speed) and **Shift+.** (next frame).
   They need a medium and, apart from Space, a player that is already running.
+- **The speed keys also work on the other media stages.** **X**, **C** and
+  **Shift+Backspace** change the speed of a running video on the Tagging page, the
+  Downloads and dialog media stages and the Booru views, never in a text field. A key
+  you bound to one of the stage's own commands (favorite, rating, tags, details,
+  export and so on) keeps that command; the speed key does not take it.
 - **Movement belongs to the reader.** **Up/Down**, **PageUp/PageDown** and **Home/End**
   move through posts whatever is focused, even on a video. **Left/Right** seek only on a
   playing video and step through the media only in the thumbnail strip; otherwise they keep
   their reader meaning. **Alt+Shift+Left** and **Alt+Shift+Right** step the sidebar's
   medium from anywhere in the post.
-- **Some keys follow the focus.** **Ctrl+E**, **Ctrl+O**, **Ctrl+Shift+C**, **T** and **I**
-  mean the medium when a medium has the focus (export the file, show it in its folder, copy
+- **Some keys follow the focus.** **Ctrl+O**, **Ctrl+Shift+C**, **T** and **I**
+  mean the medium when a medium has the focus (show it in its folder, copy
   its path, show in the thread, details) and the post or thread when a post has it.
+  **Ctrl+E** is the exception in the large Reader: with a medium focused it still
+  opens the export of the thread, not the export of the file. Use **Export original**
+  in the medium's context menu for the file. In the gallery and on the Media page,
+  **Ctrl+E** exports the original.
 - **View keys stay in the gallery:** zoom, rotate, the **Shift+letter** panels, the
   slideshow (**Shift+D**), **Shift+S** (save frame), **A** (A–B loop), volume
   (**Shift+Up** / **Shift+Down**) and the **Alt+Left** / **Alt+Right** seek. The queue
