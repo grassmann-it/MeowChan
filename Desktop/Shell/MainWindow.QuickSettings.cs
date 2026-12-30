@@ -30,6 +30,8 @@ public partial class MainWindow
     {
         await _session.SaveViewPreferencesAsync(change);
         if (_isClosing) return;
+        // The Booru bar saves its state, view and height through here: an open Settings page follows them where its boxes are untouched.
+        _settingsEditor?.RefreshConfirmedBooruGalleryDock();
         if (ThemeRuntime.NeedsApply(_config)) ThemeRuntime.TryApplyConfiguration(_config, out _);
         ApplyGalleryPreferences();
         ConfigureMediaPanel();

@@ -57,4 +57,45 @@ public sealed class SettingsBooruBarBaselineTests
         }
         finally { editor.EndLifetime(); }
     });
+
+    // The open page shows the bar's new state, and a reset to the default or an explicit "as shown" then differs from its baseline.
+    [Fact]
+    public void AnOpenSettingsPageFollowsTheBarAndAResetToTheDefaultTakesEffect() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var profile = new TempDirectory();
+        Config live = new() { DownloadPath = Path.Combine(profile.Path, "media") };
+        var editor = new SettingsEditor(live, draft =>
+        {
+            Config merged = live.Clone();
+            merged.CopySettingsFieldsFrom(draft);
+            merged.SaveConfig(profile.Path);
+            return Task.CompletedTask;
+        }) { IsAvailable = true };
+        try
+        {
+            Assert.Equal(Config.BooruGalleryDockHeightDefault, live.BooruGalleryDockHeight); // the loaded value is the default
+            live.BooruGalleryDockHeight = 411;
+            live.BooruGalleryDockView = BooruGalleryDockView.List;
+            bool open = live.BooruGalleryDockOpen = !live.BooruGalleryDockOpen;
+            editor.RefreshConfirmedBooruGalleryDock();
+            Assert.Equal(411, editor.BooruGalleryDockHeight);
+            Assert.Equal(1, editor.BooruGalleryDockViewIndex);
+            Assert.Equal(open, editor.BooruGalleryDockOpen);
+
+            // What "reset to default" leaves in the boxes: the default is no longer the baseline, so the save takes it over.
+            editor.BooruGalleryDockHeight = Config.BooruGalleryDockHeightDefault;
+            editor.BooruGalleryDockViewIndex = 0;
+            Save(editor);
+            Assert.Equal(Config.BooruGalleryDockHeightDefault, live.BooruGalleryDockHeight);
+            Assert.Equal(BooruGalleryDockView.Tiles, live.BooruGalleryDockView);
+
+            // A changed box is an unsaved draft: the bar's next change does not discard it.
+            editor.BooruGalleryDockHeight = 333;
+            live.BooruGalleryDockHeight = 420;
+            editor.RefreshConfirmedBooruGalleryDock();
+            Assert.Equal(333, editor.BooruGalleryDockHeight);
+        }
+        finally { editor.EndLifetime(); }
+    });
 }

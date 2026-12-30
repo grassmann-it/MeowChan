@@ -89,6 +89,33 @@ public partial class SettingsEditor
     private bool _initialBooruDockOpen;
     private BooruGalleryDockView _initialBooruDockView;
 
+    /// <summary>
+    /// The Booru view changed the bar's open state, view or height directly (toggle, view switch, drag). A box the person has not touched
+    /// follows that value together with its baseline, so a later reset to the default differs from the baseline and takes effect, and an
+    /// explicit choice of the value shown is not lost. A box already changed is an unsaved draft and stays (E2).
+    /// </summary>
+    internal void RefreshConfirmedBooruGalleryDock()
+    {
+        if (_isClosed) return;
+        if (BooruGalleryDockHeight == _initialBooruDockHeight)
+        {
+            _initialBooruDockHeight = _config.BooruGalleryDockHeight;
+            BooruGalleryDockHeight = _config.BooruGalleryDockHeight;
+            ResetNumber(BooruGalleryDockHeightInput, _config.BooruGalleryDockHeight);
+        }
+        if (BooruGalleryDockOpen == _initialBooruDockOpen)
+        {
+            _initialBooruDockOpen = _config.BooruGalleryDockOpen;
+            BooruGalleryDockOpen = _config.BooruGalleryDockOpen;
+        }
+        int viewIndex = _config.BooruGalleryDockView == BooruGalleryDockView.List ? 1 : 0;
+        if (BooruGalleryDockViewIndex == (_initialBooruDockView == BooruGalleryDockView.List ? 1 : 0))
+        {
+            _initialBooruDockView = _config.BooruGalleryDockView;
+            BooruGalleryDockViewIndex = viewIndex;
+        }
+    }
+
     private void LoadBooruGalleryDraft(Config config, bool captureBaseline = true)
     {
         if (captureBaseline)
