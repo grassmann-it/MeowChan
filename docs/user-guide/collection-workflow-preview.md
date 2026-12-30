@@ -25,13 +25,13 @@ In der Readerleiste öffnet **Im gespeicherten Thread suchen** die Textsuche fü
 
 ## In der Galerie auswählen und favorisieren
 
-Die folgenden Tasten sind die Standardbelegungen der Galerie; eigene gespeicherte Shortcut-Anpassungen haben Vorrang. M/U/F funktionieren auch bei ausgeblendeten Galerie-Bedienelementen:
+Die folgenden Tasten sind die Standardbelegungen der Galerie; eigene gespeicherte Shortcut-Anpassungen haben Vorrang. M und U funktionieren auch bei ausgeblendeten Galerie-Bedienelementen:
 
 | Taste | Wirkung |
 | --- | --- |
 | **M** | Aktuelles Medium ausdrücklich als Favorit aufnehmen |
 | **U** | Favoritenmarkierung des aktuellen Mediums ausdrücklich entfernen |
-| **F** | Favoritenmarkierung umschalten; bei einem gespeicherten Favoriten fragt die Galerie vor dem Entfernen nach |
+| **F** | Vollbild umschalten (im Reader, in Medien und Archiv sowie beim Taggen schaltet **F** weiterhin den Favoritenstatus um) |
 | **Strg/⌘+0** / **Z** | Medium einpassen oder in Originalgröße (1:1) anzeigen |
 | **1–5** / **0** | Sternebewertung setzen oder entfernen |
 | **⇧I** / **⇧Z** | Fakten oder Infozeile ein- und ausblenden |

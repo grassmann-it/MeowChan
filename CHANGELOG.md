@@ -2,12 +2,61 @@
 
 ## 1.2.2 – Unreleased
 
-- On wide pages, sidebars may reopen once after the update. Close a sidebar
+### Highlights
+
+- **F for fullscreen in the gallery**
+  **F** toggles fullscreen in the media viewer. Use **M** to add a favorite and
+  **U** to remove it. In the Reader, Media, Archive and Tagging, **F** still
+  toggles favorites.
+- **X and C change the video speed**
+  **X** slows a video down and **C** speeds it up, in the gallery, the Reader,
+  Media and Booru. If you used `[` and `]` for the speed before, they no longer
+  change it; use **X** and **C**, or bind your own keys in the shortcut settings.
+- **Sidebars open on wide pages**
+  On wide pages, sidebars may reopen once after the update. Close a sidebar
   there to keep it closed on wide pages, including after a restart.
+- **Fixes for gallery, favorites and settings**
+  See **Fixed** below.
 
 ### Improved
 
-- **F** toggles fullscreen in the media viewer. Use **M** to add a favorite and **U** to remove it. **F** still toggles favorites in the Reader, Media, Archive and Tagging.
+- Changing the volume in the gallery now also reaches the video options of an
+  open Reader.
+- Muting a video by key or from the menu is now reported to the Reader like a
+  click on the speaker button.
+- The Booru stage's own commands claim their keys before the default speed
+  keys do.
+
+### Fixed
+
+- A gallery that rests behind the Reader now counts as resting before it hands
+  playback back, not after. A gallery start that is aborted while the gallery rests behind the Reader now hands playback back too.
+- Faults raised by the gallery's own actions (a refused favorite, a failed tag
+  stamp, and three more) now appear inside the gallery instead of behind it.
+- A filter can no longer be saved from a view that shows a fixed set of checked
+  media. The save dialog says why it has no save field.
+- After you add or remove media in an album from the gallery, the album-filtered
+  Media grid refreshes. An album that no longer exists ends the filter.
+- In **Settings**, the gallery filmstrip box and the Booru bar (open state, view
+  and height) only change when you changed them. An unrelated save no longer
+  overwrites a change made in the gallery or in Booru in the meantime.
+- The favorite star in the gallery ignores clicks while a favorite is being
+  written. The favorite entry in the tile menu does what its label says.
+- A question about the tagging queue opened for the selected tiles closes when
+  the selection changes.
+- **Show board in Media** and the sidebar info key **I** now work while the
+  gallery rests behind the Reader.
+- Switching the Media panel or the Booru sidebar settles a pending window resize
+  first.
+
+### Known limits
+
+- The Media page may briefly pause while refreshing its index.
+- Some keyboard routes are still incomplete. **F3**, **Shift+F3** and **Ctrl+G**
+  do not work inside the search field (use **Enter** and **Shift+Enter**). With a
+  medium focused in the large Reader, **Ctrl+E** opens the thread export. Some
+  macOS menu commands do nothing without a matching key.
+- `meowchan://` links have not been tested on Windows and macOS yet.
 
 ## 1.2.1 – 2026-12-19
 

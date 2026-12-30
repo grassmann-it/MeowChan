@@ -25,13 +25,13 @@ In the Reader toolbar, **Find in saved thread** opens text search for the open s
 
 ## Selecting and favoriting in Gallery
 
-These are the default gallery bindings; saved shortcut customizations take precedence. M/U/F also work while gallery controls are hidden:
+These are the default gallery bindings; saved shortcut customizations take precedence. M and U also work while gallery controls are hidden:
 
 | Key | Action |
 | --- | --- |
 | **M** | Explicitly add the current medium to favorites |
 | **U** | Explicitly remove the favorite mark from the current medium |
-| **F** | Toggle the favorite mark; on a saved favorite it asks before it removes the mark |
+| **F** | Toggle fullscreen (in the Reader, Media, Archive and Tagging, **F** still toggles the favorite) |
 | **Ctrl/⌘+0** / **Z** | Fit the medium or show it at actual size (1:1) |
 | **1–5** / **0** | Set a star rating or clear it |
 | **Shift+I** / **Shift+Z** | Toggle facts or the info line |

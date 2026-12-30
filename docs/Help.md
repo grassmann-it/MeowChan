@@ -4799,7 +4799,7 @@ the post's commands. There is no extra modifier key for this.
 - **View keys stay in the gallery:** zoom, rotate, the **Shift+letter** panels, the
   slideshow (**Shift+D**), **Shift+S** (save frame), **A** (A–B loop), volume
   (**Shift+Up** / **Shift+Down**) and the **Alt+Left** / **Alt+Right** seek. The queue
-  key **Q** and the video keys in the embedded reader are not available from the reader yet; use the context menu for the queue.
+  key **Q** works in the Reader on a focused medium or on a selected post, like the other media keys above.
 
 ### Gallery Fit enlargement
 
