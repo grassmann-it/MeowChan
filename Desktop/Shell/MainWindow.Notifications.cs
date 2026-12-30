@@ -727,7 +727,9 @@ public partial class MainWindow
         "gallery.action" or "gallery.provider-post" or "video.snapshot"
         or "media.copy-path" or "media.copy-file" or "media.open-external" or "media.trash.move" or "media.trash.undo" or MediaTrashMoveFailureOperation
         or "media.queue.add" or "media.label" or "media.rating" or "media.tags"
-        or "preferences.gallery" or "preferences.gallery-background" or "preferences.gallery-wheel" or "preferences.tagging-cards";
+        or "gallery.favorite.busy" or "gallery.menu" or "media.sidecar" or "media.trash.shared"
+        or "preferences.gallery" or "preferences.gallery-background" or "preferences.gallery-wheel" or "preferences.tagging-cards"
+        or "preferences.tag-stamp";
 
     private bool GallerySuppressesFeedback => _gallery != null && !_gallerySuspended && _gallery.IsEffectivelyVisible;
 

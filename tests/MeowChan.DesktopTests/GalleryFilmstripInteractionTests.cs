@@ -429,6 +429,35 @@ public sealed class GalleryFilmstripInteractionTests
         Assert.Equal(second.EntryKey, viewer.CurrentEntry!.EntryKey);
     });
 
+    // A refused favorite, a failed tag stamp and the other faults the user triggers inside the gallery must show up IN the gallery:
+    // the shell feedback is suppressed while it covers the workspace, so an operation missing from the fault list vanished.
+    [Theory]
+    [InlineData("gallery.favorite.busy")]
+    [InlineData("preferences.tag-stamp")]
+    [InlineData("gallery.menu")]
+    [InlineData("media.sidecar")]
+    [InlineData("media.trash.shared")]
+    public void GalleryShowsTheFaultsItsOwnActionsRaise(string operation) => WithGalleryShell(1440, 900, async (main, _, viewer) =>
+    {
+        System.Reflection.MethodInfo publish = typeof(MainWindow).GetMethod("ShowNotification",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        publish.Invoke(main, ["Title", "Message for " + operation, Avalonia.Controls.Notifications.NotificationType.Warning, null, operation]);
+        Settle(main);
+        WorkspaceBanner banner = await WaitForBannerAsync(viewer);
+        FeedbackToastContent content = Assert.IsType<FeedbackToastContent>(banner.Child);
+        Assert.True(banner.IsEffectivelyVisible);
+        Assert.Contains(content.GetVisualDescendants().OfType<TextBlock>(), text => text.Text?.Contains("Message for " + operation, StringComparison.Ordinal) == true);
+        await Task.CompletedTask;
+    });
+
+    private static async Task<WorkspaceBanner> WaitForBannerAsync(GalleryViewer viewer)
+    {
+        WorkspaceBanner? found = null;
+        await BooruTestSupport.WaitAsync(() => (found = viewer.GetGalleryVisualDescendants().OfType<WorkspaceBanner>()
+            .FirstOrDefault(banner => banner.Name == "GalleryActionFeedback")) != null, "the gallery action feedback");
+        return found!;
+    }
+
     private static void WithGalleryShell(int width, int height,
         Func<MainWindow, DesktopSessionHost, GalleryViewer, Task> exercise) =>
         WithShell(width, height, async (main, session) =>
