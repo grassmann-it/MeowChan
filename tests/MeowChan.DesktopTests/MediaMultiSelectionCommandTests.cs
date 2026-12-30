@@ -41,11 +41,11 @@ public sealed class MediaMultiSelectionCommandTests
 
     // Astra 5: a menu entry labelled "Add to favorites" adds, also while a write for the opposite target is still pending; it never toggles that target back.
     [Theory]
-    [InlineData(MediaMenuFavorite.Off, true)]
-    [InlineData(MediaMenuFavorite.On, false)]
-    [InlineData(MediaMenuFavorite.Unknown, null)]
-    public void TheSingleTileFavoriteEntryWritesWhatItsLabelSays(MediaMenuFavorite shown, bool? target) =>
-        Assert.Equal(target, MediaPage.FavoriteMenuTarget(shown));
+    [InlineData("Off", true)]
+    [InlineData("On", false)]
+    [InlineData("Unknown", null)]
+    public void TheSingleTileFavoriteEntryWritesWhatItsLabelSays(string shown, bool? target) =>
+        Assert.Equal(target, MediaPage.FavoriteMenuTarget(Enum.Parse<MediaMenuFavorite>(shown)));
 
     [Fact]
     public void ARatingKeyWithSeveralSelectedRatesEverySelectedSavedTileWhoseRatingIsKnown() => MediaTileEnterTests.Run(fixture =>
