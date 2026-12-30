@@ -870,6 +870,8 @@ public sealed class MediaStampScopeTests
         System.Reflection.FieldInfo resize = typeof(WideSidebarLayout).GetField("_resize", nonPublic)!;
         // Not the drained helper: draining runs the quiet timer, and the test needs it still pending.
         window.PlatformImpl!.Resize(window.ClientSize.WithWidth(window.ClientSize.Width + 120), WindowResizeReason.User);
+        // The headless window posts the resize at Send priority: deliver just that, the quiet timer stays pending.
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs(Avalonia.Threading.DispatcherPriority.Send);
         Assert.NotNull(resize.GetValue(layout));
         page.TogglePanelByShortcut();
         Assert.Null(resize.GetValue(layout));
