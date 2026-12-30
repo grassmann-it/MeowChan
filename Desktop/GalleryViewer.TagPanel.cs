@@ -387,8 +387,13 @@ internal sealed partial class GalleryViewer
         ShowUnavailableReason(frame.UnavailableReason);
         RefreshThreadDock();
         PresentDecision();
-        // Replacing chips can leave focus nowhere or on the picture. Keep the writing layer in that case.
-        if (previousLayer != TagKeyLayer.Picture && TagLayer == TagKeyLayer.Picture) surface.FocusField();
+        // Replacing chips can leave focus nowhere or on the picture. Keep the writing layer in that case. A medium that cannot
+        // be tagged has a disabled field: the keys go to the picture instead of nowhere.
+        if (previousLayer != TagKeyLayer.Picture && TagLayer == TagKeyLayer.Picture)
+        {
+            if (surface.Input.IsEffectivelyEnabled) surface.FocusField();
+            else FocusGallerySurface();
+        }
         surface.PresentLayer(TagLayer, _tagging != null);
 
         void PresentDecision()

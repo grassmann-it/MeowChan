@@ -827,6 +827,33 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     });
 
     [Fact]
+    public void MovingFromTheTagFieldToAMediumThatCannotBeTaggedKeepsTheKeysInTheGallery() => OnUi(async () =>
+    {
+        using TempDirectory temp = new();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        PrivateTagStore store = new(profile.Path, lease);
+        GalleryEntry entry = ImageEntry(temp.Path);
+        GalleryEntry untaggable = entry with { Key = entry.Key with { AssetId = "second" } };
+        await using GalleryViewer viewer = new();
+        Window window = Show(viewer, 1280);
+        try
+        {
+            await viewer.ShowAsync(entry, [entry, untaggable], 1, CancellationToken.None);
+            viewer.ShowTagPanel(new StoreGalleryTags(entry, store, untaggable));
+            Layout(window);
+            viewer.TagSurface!.FocusField();
+            Assert.True(viewer.TagSurface.Input.IsKeyboardFocusWithin);
+
+            viewer.RetargetTagPanel(untaggable);
+            Layout(window);
+            Assert.False(viewer.TagSurface.Input.IsEffectivelyEnabled);
+            Assert.Same(viewer, window.FocusManager?.GetFocusedElement());
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void GalleryThreadDockKeepsDraftWithinThreadAndDropsPendingCommitOnThreadChange() => OnUi(async () =>
     {
         using TempDirectory temp = new();
@@ -1622,7 +1649,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     }
 
     // Tags of the medium and of its thread over a real store, so the thread tag field is editable.
-    private sealed class StoreGalleryTags(GalleryEntry entry, PrivateTagStore store) : IGalleryTagPanelOwner
+    private sealed class StoreGalleryTags(GalleryEntry entry, PrivateTagStore store, GalleryEntry? untaggable = null) : IGalleryTagPanelOwner
     {
         private readonly MediaTagSubject _subject = new MediaTagSubject.Bound(MediaLibraryFilterEngine.TagTarget(QuickTagSurfaceTests.Entry("a", 'a'))!);
         public IReadOnlyList<GalleryEntry> Entries { get; } = [entry];
@@ -1637,6 +1664,11 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         }
         public IQuickTagTarget? OpenTarget(GalleryEntry selected, out string? unavailableReason)
         {
+            if (selected.EntryKey == untaggable?.EntryKey)
+            {
+                unavailableReason = "Cannot be tagged";
+                return null;
+            }
             unavailableReason = null;
             return QuickTagTarget.For(QuickTagSurfaceTests.Single(store, QuickTagSurfaceTests.Entry("a", 'a')));
         }

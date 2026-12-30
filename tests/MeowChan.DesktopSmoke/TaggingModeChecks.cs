@@ -224,8 +224,17 @@ internal static class TaggingModeChecks
             PressFocused(Key.Enter, KeyModifiers.Alt);
             await UntilAsync(() => Shown(viewer) == looseA.EntryKey && State(host, 0) == TagQueueState.Skipped && !walk.Busy,
                 "Alt+Enter did not skip from the tag field.");
-            await UntilAsync(() => ReferenceEquals(viewer.TagSurface, tags) && tags.Session.Ready
-                && tags.Input.IsKeyboardFocusWithin, "Skipping from the field lost the writing layer.");
+            // The loose file shares its bytes with the bound one, so it cannot be tagged: its field is off and the keys are at the picture.
+            await UntilAsync(() => ReferenceEquals(viewer.TagSurface, tags) && !tags.Input.IsEffectivelyEnabled
+                && ReferenceEquals(window.FocusManager?.GetFocusedElement(), viewer), "Skipping onto a file that cannot be tagged lost the keys.");
+            Require(!tags.Session.Ready && !string.IsNullOrEmpty(viewer.TagPanelController?.UnavailableReason),
+                "The file that cannot be tagged did not say why.");
+            PressFocused(Key.Back);
+            await UntilAsync(() => Shown(viewer) == bound.EntryKey && State(host, 0) == TagQueueState.Open && !walk.Busy,
+                "Undo did not restore the Alt+Enter skip.");
+            await UntilAsync(() => tags.Session.Ready && tags.Input.IsEffectivelyEnabled, "The writing layer did not rebind to the bound file.");
+            PressFocused(Key.Enter);
+            await UntilAsync(() => tags.Input.IsKeyboardFocusWithin, "Enter did not focus the tag field after the undo.");
             if (tags.Input.HasSuggestionList)
             {
                 PressFocused(Key.Escape);
@@ -235,9 +244,6 @@ internal static class TaggingModeChecks
             PressFocused(Key.Escape);
             Require(ReferenceEquals(window.FocusManager?.GetFocusedElement(), viewer),
                 "Escape from the empty tag field did not return to the picture.");
-            PressFocused(Key.Back);
-            await UntilAsync(() => Shown(viewer) == bound.EntryKey && State(host, 0) == TagQueueState.Open && !walk.Busy,
-                "Undo did not restore the Alt+Enter skip.");
             CheckOnlyTagsChanged(null);
             await tags.Session.AddAsync("undo-after-close", tags.WriteToken);
             Require(host.GetPrivateTagSnapshot().Snapshot!.TagsOf(target).Any(tag => tag.Name.Display == "undo-after-close"),
