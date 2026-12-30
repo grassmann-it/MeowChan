@@ -56,7 +56,11 @@
   do not work inside the search field (use **Enter** and **Shift+Enter**). With a
   medium focused in the large Reader, **Ctrl+E** opens the thread export. Some
   macOS menu commands do nothing without a matching key.
+
+### Platforms
+
 - `meowchan://` links have not been tested on Windows and macOS yet.
+  See the [1.2.2 release notes](docs/releases/v1.2.2.md).
 
 ## 1.2.1 – 2026-12-19
 

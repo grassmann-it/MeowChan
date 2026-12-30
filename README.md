@@ -9,8 +9,8 @@
         MeowChan
       </h1>
       <p>Desktop app for watching imageboard threads, boards, and Booru searches. Read saved threads, browse photos, and play videos offline.</p>
-      <p><code>v1.2.1</code> · Windows · macOS · Linux</p>
-      <p><a href="https://github.com/grassmann-it/MeowChan/releases/latest"><strong>⬇ Download latest →</strong></a> · <a href="#downloads">Packages</a> · <a href="docs/releases/v1.2.1.md">What’s new</a></p>
+      <p><code>v1.2.2</code> · Windows · macOS · Linux</p>
+      <p><a href="https://github.com/grassmann-it/MeowChan/releases/latest"><strong>⬇ Download latest →</strong></a> · <a href="#downloads">Packages</a> · <a href="docs/releases/v1.2.2.md">What’s new</a></p>
     </td>
     <td width="58%" align="center" valign="middle">
       <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-walkthrough.mp4">
@@ -39,20 +39,20 @@
 
 ## Downloads
 
-[**Latest release →**](https://github.com/grassmann-it/MeowChan/releases/latest) · [v1.2.1 packages & Linux archives](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.1) · [SHA256SUMS](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/SHA256SUMS) · [Release notes](docs/releases/v1.2.1.md) · [User guide](docs/Help.md) · [Quick start](#quick-start)
+[**Latest release →**](https://github.com/grassmann-it/MeowChan/releases/latest) · [v1.2.2 packages & Linux archives](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.2) · [SHA256SUMS](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.2/SHA256SUMS) · [Release notes](docs/releases/v1.2.2.md) · [User guide](docs/Help.md) · [Quick start](#quick-start)
 
-| Platform | Download (1.2.1) |
+| Platform | Download (1.2.2) |
 | --- | --- |
-| **Windows** | [x64 ZIP](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/01-MeowChan-1.2.1-win-x64.zip) |
-| **macOS** | [Apple Silicon DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/02-MeowChan-1.2.1-osx-arm64.dmg) · [Intel DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/03-MeowChan-1.2.1-osx-x64.dmg) |
-| **Linux** | [x64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/04-MeowChan-1.2.1-linux-x64.AppImage) · [ARM64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.1/05-MeowChan-1.2.1-linux-arm64.AppImage) · [All archives (tar.gz)](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.1) |
+| **Windows** | [x64 ZIP](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.2/01-MeowChan-1.2.2-win-x64.zip) |
+| **macOS** | [Apple Silicon DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.2/02-MeowChan-1.2.2-osx-arm64.dmg) · [Intel DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.2/03-MeowChan-1.2.2-osx-x64.dmg) |
+| **Linux** | [x64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.2/04-MeowChan-1.2.2-linux-x64.AppImage) · [ARM64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.2/05-MeowChan-1.2.2-linux-arm64.AppImage) · [All archives (tar.gz)](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.2) |
 
 <details>
 <summary>Platform requirements and upgrading from 1.1.x</summary>
 
 All desktop packages include .NET. Linux requires glibc, an X11 or XWayland session and native graphics and font libraries. AppImages and bundled-VLC archives include VLC. For a system-VLC archive, install LibVLC 3 (3.0.20 or newer) and its media and output plugins. The macOS app is ad-hoc signed and may need approval in Privacy & Security on first launch. [Platform requirements](docs/platform-support.md#upstream-requirements-checked-on-2026-10-10) · [Linux startup](docs/Help.md#linux-packages-and-startup) · [macOS first launch](docs/macos-signing.md)
 
-Before opening a 1.1.x profile in 1.2.1, close MeowChan and any other writers. Back up the complete profile and all media folders, including external folders. On first launch, 1.2.1 creates a working copy and a verified pre-upgrade snapshot beside the old profile. Downloaded media stays in place. Returning to 1.1.3 requires a pre-upgrade copy because 1.1.3 cannot open a profile used by 1.2.1. [1.2.0 upgrade notes](docs/releases/v1.2.0.md#upgrading-from-11x) · [Backup guide](docs/Help.md#upgrading-and-backups)
+Before opening a 1.1.x profile in 1.2.2, close MeowChan and any other writers. Back up the complete profile and all media folders, including external folders. On first launch, 1.2.2 creates a working copy and a verified pre-upgrade snapshot beside the old profile. Downloaded media stays in place. Returning to 1.1.3 requires a pre-upgrade copy because 1.1.3 cannot open a profile used by 1.2.2. [1.2.0 upgrade notes](docs/releases/v1.2.0.md#upgrading-from-11x) · [Backup guide](docs/Help.md#upgrading-and-backups)
 
 </details>
 
@@ -126,13 +126,14 @@ Before opening a 1.1.x profile in 1.2.1, close MeowChan and any other writers. B
 
 Moving from GChan? [Import your watches and saved files](docs/Help.md#moving-from-gchan) · [Deutsche Anleitung](docs/user-guide/gchan-umstieg.md)
 
-## New in 1.2.1
+## New in 1.2.2
 
-- **Open links from your browser.** Use `meow-open://` to open a thread or board and `meow-add://` to send it to Downloads. On Linux and Windows, [register your links](docs/url-activation.md) once after updating.
-- **AppImage repairs bundled plugins on first launch** if a changed mount path caused repeated repair prompts.
-- **Mila is the new app icon.** Video previews stay steady, Booru tiles resize without reloading and the mini reader remembers its divider position.
+- **F toggles fullscreen in the gallery.** Use **M** to add a favorite and **U** to remove it. In the Reader, Media, Archive and Tagging, **F** still toggles favorites.
+- **X and C change the video speed.** If you used `[` and `]` before, use **X** and **C** instead.
+- **Sidebars open on wide pages.** After the update they may reopen once; close one to keep it closed.
+- Fixes for the gallery, favorites and settings.
 
-[Full 1.2.1 changes](CHANGELOG.md#121--2026-12-19) · [Release notes](docs/releases/v1.2.1.md) · [Upgrading and backups](docs/Help.md#upgrading-and-backups)
+[Full 1.2.2 changes](CHANGELOG.md) · [Release notes](docs/releases/v1.2.2.md) · [Upgrading and backups](docs/Help.md#upgrading-and-backups)
 
 <details>
 <summary>All 1.2.0 highlights</summary>

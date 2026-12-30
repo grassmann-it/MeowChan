@@ -119,7 +119,7 @@ handlers. Custom schemes are unavailable. Imported custom entries are preserved
 for export. Apple documents that [handler capability depends on CFBundleURLTypes](https://developer.apple.com/documentation/coreservices/1447760-lssetdefaulthandlerforurlscheme).
 MeowChan leaves the signed bundle and Launch Services preferences unchanged.
 
-### 1.2.1 browser link checklist
+### 1.2.2 browser link checklist
 
 - [ ] Check the untouched three-scheme registration. Upgrade a single-scheme installation in one click.
 - [ ] Disable each standard individually. Save, register and check that only the disabled name is refused. Also check encoded links.

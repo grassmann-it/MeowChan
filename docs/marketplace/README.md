@@ -1,4 +1,4 @@
-> **Not part of 1.2.1.** The marketplace is hidden in 1.2.1 and arrives with 1.4.0. This page describes the planned design; saved marketplace settings in profiles are preserved.
+> **Not part of 1.2.2.** The marketplace is hidden in 1.2.2 and arrives with 1.4.0. This page describes the planned design; saved marketplace settings in profiles are preserved.
 
 # Marketplace-lite (planned for MeowChan 1.4.0)
 

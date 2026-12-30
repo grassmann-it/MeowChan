@@ -1,6 +1,6 @@
 # Limits: what MeowChan does not do
 
-MeowChan 1.2.1.
+MeowChan 1.2.2.
 
 ## Search and sources
 
@@ -12,7 +12,7 @@ MeowChan 1.2.1.
   narrow the tags, or choose **Watch** if the source supports watchers.
 - **Sources are read-only.** MeowChan does not post, edit or vote at the provider.
   Gelbooru.com requires an API key, numeric user ID and permission for searches
-  and single posts; Gelbooru.com watchers are withheld in 1.2.1 and account
+  and single posts; Gelbooru.com watchers are withheld in 1.2.2 and account
   approval does not unlock them. Some sources, including Danbooru, AIBooru and
   Derpibooru, accept an optional account. [Booru accounts](../Help.md#booru-accounts)
 - **Szurubooru** supports anonymous tag search, post lookup and available originals
