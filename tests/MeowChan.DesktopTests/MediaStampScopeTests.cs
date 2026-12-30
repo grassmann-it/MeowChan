@@ -857,6 +857,23 @@ public sealed class MediaStampScopeTests
         Assert.Equal((entries.Length, (string?)"g1"), writes[0]);
     });
 
+    // Neon S2: a panel switch right after a window resize first settles the resize (the page decides with the width it has now).
+    [Fact]
+    public void ThePanelSwitchSettlesAPendingWindowResizeFirst() => WithProfile(async (window, _, _) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        const System.Reflection.BindingFlags nonPublic = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object layout = typeof(MediaPage).GetField("_widePanelLayout", nonPublic)!.GetValue(page)!;
+        System.Reflection.FieldInfo resize = typeof(WideSidebarLayout).GetField("_resize", nonPublic)!;
+        BooruReviewTestPlatform.Resize(window, window.Width + 120);
+        Assert.NotNull(resize.GetValue(layout));
+        page.TogglePanelByShortcut();
+        Assert.Null(resize.GetValue(layout));
+    });
+
     [Fact]
     public void MatchQueueAndExportCannotCaptureThePreviousProjection() => WithProfile(async (window, _, _) =>
     {

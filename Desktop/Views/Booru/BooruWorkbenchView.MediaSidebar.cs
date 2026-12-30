@@ -496,7 +496,10 @@ internal sealed partial class BooruWorkbenchView
 
     private void ToggleMediaSidebar()
     {
-        if (_mediaToggle.IsEffectivelyVisible) SetMediaSidebarOpen(!_mediaSidebarOpen, _mediaSidebarColumn.IsKeyboardFocusWithin);
+        if (!_mediaToggle.IsEffectivelyVisible) return;
+        // A click right after a window resize decides with the width the page has now, not the one before the quiet timer fires.
+        _wideBooruSidebar?.FinishWindowResize();
+        SetMediaSidebarOpen(!_mediaSidebarOpen, _mediaSidebarColumn.IsKeyboardFocusWithin);
     }
 
     private void SetMediaSidebarOpen(bool open, bool returnFocus)

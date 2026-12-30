@@ -67,6 +67,8 @@ public sealed partial class MediaPage
     internal void TogglePanelByShortcut()
     {
         if (!CanTogglePanel) return;
+        // A click right after a window resize decides with the width the page has now, not the one before the quiet timer fires.
+        _widePanelLayout?.FinishWindowResize();
         if (PanelEnabled) ClosePanel();
         else ApplyLayout(WithPanelEnabled(true));
     }
