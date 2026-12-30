@@ -114,8 +114,8 @@ public sealed class VideoSpeedF1Tests
     {
         string tagging = Source("Desktop/Views/Tagging/TaggingPage.Commands.cs");
         Assert.Equal(2, tagging.Split("StageVideoKeys.TryRoute(e, _panelVideo, MediaPanelKeys.TaggingClaims)").Length - 1);
-        Assert.Contains("StageVideoKeys.TryRoute(e, InspectorMediaStageVideo)", Source("Desktop/Shell/MainWindow.InspectorMediaStage.cs"));
-        Assert.Contains("StageVideoKeys.TryRoute(e, _video)", Source("Desktop/Controls/DialogMediaStage.cs"));
+        Assert.Contains("StageVideoKeys.TryRoute(e, InspectorMediaStageVideo, InspectorStageOwnerClaims)", Source("Desktop/Shell/MainWindow.InspectorMediaStage.cs"));
+        Assert.Contains("StageVideoKeys.TryRoute(e, _video, OwnerClaims)", Source("Desktop/Controls/DialogMediaStage.cs"));
         Assert.Contains("_playback?.TryRouteSpeed(e)", Source("Desktop/Views/Booru/BooruMediaSidebar.cs"));
         Assert.Contains("_playback?.TryRouteSpeed(e)", Source("Desktop/Views/Booru/BooruGalleryPanel.cs"));
         // The result viewer window no longer swallows the speed keys before its composed viewer sees them.

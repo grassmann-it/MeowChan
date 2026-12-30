@@ -98,9 +98,23 @@ public sealed class BooruGalleryHitsDockTests
             copy.CopyFrom(config);
             Assert.Equal(Read(config), Read(copy));
 
+            // A Settings draft carries the values it was opened with: what the person changed takes over ...
             Config settingsCopy = new();
-            settingsCopy.CopySettingsFieldsFrom(config.Clone());
+            Config draft = settingsCopy.Clone();
+            draft.BooruGalleryDockHeight = height;
+            draft.BooruGalleryDockOpen = open;
+            draft.BooruGalleryDockView = view;
+            settingsCopy.CopySettingsFieldsFrom(draft);
             Assert.Equal(Read(config), Read(settingsCopy));
+
+            // ... and an untouched draft leaves the bar the Booru view changed in the meantime alone.
+            Config changedLive = new();
+            Config untouchedDraft = changedLive.Clone();
+            changedLive.BooruGalleryDockHeight = height;
+            changedLive.BooruGalleryDockOpen = open;
+            changedLive.BooruGalleryDockView = view;
+            changedLive.CopySettingsFieldsFrom(untouchedDraft);
+            Assert.Equal(Read(config), Read(changedLive));
 
             string json = JsonSerializer.Serialize(config, ConfigJsonContext.Default.Config);
             Assert.Equal(Read(config), Read(JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!));
