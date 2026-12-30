@@ -6,10 +6,13 @@ namespace MeowChan.DesktopTests;
 
 internal static class BooruTestSupport
 {
-    /// <summary>Ends a wait for something that never happens. It is no speed limit: tests with a time budget pass or assert their own.</summary>
-    internal const int HangLimitMilliseconds = 20_000;
+    /// <summary>
+    /// Longer wait for four tests that ran out of the default 5 s on slow CI machines (three video stage tests and the queued rating test).
+    /// Not for other tests: a longer wait also hides a hang of up to 20 s.
+    /// </summary>
+    internal const int SlowCiWaitMs = 20_000;
 
-    internal static async Task WaitAsync(Func<bool> condition, string what, int milliseconds = HangLimitMilliseconds)
+    internal static async Task WaitAsync(Func<bool> condition, string what, int milliseconds = 5000)
     {
         DateTime end = DateTime.UtcNow.AddMilliseconds(milliseconds);
         while (!condition())

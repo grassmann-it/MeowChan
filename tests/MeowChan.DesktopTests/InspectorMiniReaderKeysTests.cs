@@ -949,8 +949,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         return null;
     }
 
-    private static Task UntilAsync(DownloadWindowFixture downloads, Func<bool> condition, string what,
-        int milliseconds = BooruTestSupport.HangLimitMilliseconds) =>
+    private static Task UntilAsync(DownloadWindowFixture downloads, Func<bool> condition, string what, int milliseconds = 5000) =>
         BooruTestSupport.WaitAsync(() => { downloads.Layout(); return condition(); }, what, milliseconds);
 
     private static void Press(MainWindow window, Key key, KeyModifiers modifiers = KeyModifiers.None)
@@ -981,7 +980,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     [InlineData(ThreadPreviewPlacement.Right)]
     [InlineData(ThreadPreviewPlacement.Bottom)]
     public Task DownloadsDockRendersItsFirstPostAndMediaStageWithinBudget(ThreadPreviewPlacement placement) =>
-        TimingBudget.RunAsync(() => RunAsync(async (window, downloads, recent) =>
+        RunAsync(async (window, downloads, recent) =>
         {
             // 1920 DIP is a wide page: with the automatic opening on, the dock would already be open here. The budget measures the opening by hand.
             window.SessionHost.Config.WideSidebarAutoOpen = false;
@@ -1035,16 +1034,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 + $"click returned {toggleMs:F1} ms, arranged {postsArrangedMs:F1} ms); "
                 + $"thumbnail frame {thumbnailMs:F1} ms, warm restore {warmThumbnailMs:F1} ms (synchronous: {synchronous}); "
                 + $"Media items {mediaItemsMs:F1} ms; stage frame {stageMs:F1} ms (selection returned {selectMs:F1} ms)");
-            TimingBudget.Require(postsMs <= DockFirstDisplayBudgetMs, $"First Downloads post frame {postsMs:F1} ms > {DockFirstDisplayBudgetMs} ms.");
-            TimingBudget.Require(stageMs <= DockFirstDisplayBudgetMs, $"First Downloads Media stage frame {stageMs:F1} ms > {DockFirstDisplayBudgetMs} ms.");
+            Assert.True(postsMs <= DockFirstDisplayBudgetMs, $"First Downloads post frame {postsMs:F1} ms > {DockFirstDisplayBudgetMs} ms.");
+            Assert.True(stageMs <= DockFirstDisplayBudgetMs, $"First Downloads Media stage frame {stageMs:F1} ms > {DockFirstDisplayBudgetMs} ms.");
             Assert.True(synchronous, "Restoring the visible Posts thumbnail from memory should complete on the calling UI turn.");
-            TimingBudget.Require(warmThumbnailMs <= WarmThumbnailBudgetMs, $"Warm thumbnail restore {warmThumbnailMs:F1} ms > {WarmThumbnailBudgetMs} ms.");
+            Assert.True(warmThumbnailMs <= WarmThumbnailBudgetMs, $"Warm thumbnail restore {warmThumbnailMs:F1} ms > {WarmThumbnailBudgetMs} ms.");
         }, configure: config =>
         {
             config.ThreadPreviewPlacement = placement;
             config.WideSidebarAutoOpen = false; // also for the start, not only after the resize
             config.DownloadsDetailsDockSize = DetailsDockSize.Large;
-        }));
+        });
 
     private static async Task<long> RenderDownloadsFrameAsync(MainWindow window)
     {
@@ -1120,7 +1119,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     [InlineData(ThreadPreviewPlacement.Right)]
     [InlineData(ThreadPreviewPlacement.Bottom)]
     public Task LocalMediaStageDecodesWhileBothPostsPreviewSlotsAreOccupied(ThreadPreviewPlacement placement) =>
-        TimingBudget.RunAsync(() => RunAsync(async (window, downloads, _) =>
+        RunAsync(async (window, downloads, _) =>
         {
             window.PlatformImpl!.Resize(new Size(1920, 1040), WindowResizeReason.User);
             downloads.CallWindow("OpenWorkspaceDetails");
@@ -1137,16 +1136,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 var elapsed = Stopwatch.StartNew();
                 media.SelectAndReveal(1);
                 await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: not null, IsShowingStalePicture: false },
-                    "the selected local image while the Posts preview queue remains full");
+                    "the selected local image while the Posts preview queue remains full", milliseconds: 300);
                 _output.WriteLine($"{placement}: current Media picture {elapsed.Elapsed.TotalMilliseconds:F1} ms");
-                TimingBudget.Require(elapsed.ElapsedMilliseconds < 300, $"Clicked local file after {elapsed.ElapsedMilliseconds} ms");
+                Assert.True(elapsed.ElapsedMilliseconds < 300, $"Clicked local file after {elapsed.ElapsedMilliseconds} ms");
             }
             finally
             {
                 release.TrySetResult(true);
                 await Task.WhenAll(held);
             }
-        }, configure: config => config.ThreadPreviewPlacement = placement));
+        }, configure: config => config.ThreadPreviewPlacement = placement);
 
     private static MediaStageBar StageBarOf(Control stageHost)
     {
@@ -2174,13 +2173,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
         Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
         ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
-        await UntilAsync(downloads, () => media.ItemCount == 6, "the unselected media grid");
+        await UntilAsync(downloads, () => media.ItemCount == 6, "the unselected media grid", milliseconds: BooruTestSupport.SlowCiWaitMs);
         Assert.Null(window.InspectorMediaStage);
         GalleryEntry selected = Assert.Single(media.Items.OfType<GalleryEntry>(), entry => entry.Kind == SavedMediaKind.Video);
         media.SelectedItem = selected;
         await UntilAsync(downloads, () => window.InspectorMediaStageVideo?.Player is
             { IsPlaybackRequested: true, CanSeekNow: true, MinimalBar: { IsEffectivelyVisible: true, Bounds.Width: > 0 } },
-            "the autoplaying video and its transport");
+            "the autoplaying video and its transport", milliseconds: BooruTestSupport.SlowCiWaitMs);
         ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
         ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(window.InspectorMediaStageVideo);
         GalleryVideoPlayer player = Assert.IsType<GalleryVideoPlayer>(slot.Player);
@@ -2244,40 +2243,40 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         }
 
         await ClickStageControlAsync(window, downloads, bar.Play);
-        await UntilAsync(downloads, () => !player.IsPlaybackRequested, "pausing via the transport");
+        await UntilAsync(downloads, () => !player.IsPlaybackRequested, "pausing via the transport", milliseconds: BooruTestSupport.SlowCiWaitMs);
         Assert.False(gallery.IsVisible);
         Assert.True(stage.Focus());
         Press(window, Key.Space);
-        await UntilAsync(downloads, () => player.IsPlaybackRequested, "resuming with Space on the stage");
+        await UntilAsync(downloads, () => player.IsPlaybackRequested, "resuming with Space on the stage", milliseconds: BooruTestSupport.SlowCiWaitMs);
         Press(window, Key.Space);
-        await UntilAsync(downloads, () => !player.IsPlaybackRequested, "pausing with Space on the stage");
+        await UntilAsync(downloads, () => !player.IsPlaybackRequested, "pausing with Space on the stage", milliseconds: BooruTestSupport.SlowCiWaitMs);
         Assert.Same(selected, media.SelectedItem);
         Assert.False(gallery.IsVisible);
 
         Click(bar.Seek, 0.75);
-        await UntilAsync(downloads, () => player.PositionMs > 6_000 && !player.IsSeekInteracting, "the timeline jump");
+        await UntilAsync(downloads, () => player.PositionMs > 6_000 && !player.IsSeekInteracting, "the timeline jump", milliseconds: BooruTestSupport.SlowCiWaitMs);
         Assert.False(gallery.IsVisible);
 
         Assert.True(stage.Focus());
         Press(window, Key.Enter);
         await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == selected.EntryKey,
-            "the gallery at the staged video via Enter");
+            "the gallery at the staged video via Enter", milliseconds: BooruTestSupport.SlowCiWaitMs);
         Press(window, Key.Escape);
         await UntilAsync(downloads, () => !gallery.IsVisible && slot.Player?.TransportControl.IsEffectivelyVisible == true,
-            "the video and transport returning after Enter gallery close");
+            "the video and transport returning after Enter gallery close", milliseconds: BooruTestSupport.SlowCiWaitMs);
 
         Click(stage.Frame);
         await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == selected.EntryKey,
-            "the gallery at the clicked stage video");
+            "the gallery at the clicked stage video", milliseconds: BooruTestSupport.SlowCiWaitMs);
         Press(window, Key.Escape);
         await UntilAsync(downloads, () => !gallery.IsVisible && slot.Player?.TransportControl.IsEffectivelyVisible == true,
-            "the video and transport returning after gallery close");
+            "the video and transport returning after gallery close", milliseconds: BooruTestSupport.SlowCiWaitMs);
         media.SelectedItem = media.Items.OfType<GalleryEntry>().First(entry => entry.Kind == SavedMediaKind.Image);
-        await UntilAsync(downloads, () => slot.Player == null && !stage.VideoRow.IsEffectivelyVisible, "the image replacing the video and its transport");
+        await UntilAsync(downloads, () => slot.Player == null && !stage.VideoRow.IsEffectivelyVisible, "the image replacing the video and its transport", milliseconds: BooruTestSupport.SlowCiWaitMs);
         media.SelectedItem = selected;
-        await UntilAsync(downloads, () => slot.Player?.TransportControl.IsEffectivelyVisible == true, "the transport after reselecting the video");
+        await UntilAsync(downloads, () => slot.Player?.TransportControl.IsEffectivelyVisible == true, "the transport after reselecting the video", milliseconds: BooruTestSupport.SlowCiWaitMs);
         downloads.SelectInspectorTab("InspectorPostTab");
-        await UntilAsync(downloads, () => slot.Player == null && !slot.Below.IsEffectivelyVisible, "release on leaving Media");
+        await UntilAsync(downloads, () => slot.Player == null && !slot.Below.IsEffectivelyVisible, "release on leaving Media", milliseconds: BooruTestSupport.SlowCiWaitMs);
     }, videoOnNewestPost: true, configure: config =>
     {
         config.ThreadPreviewPlacement = placement;
@@ -4073,15 +4072,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             {
                 downloads.SelectInspectorTab("InspectorMediaTab");
                 InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
-                await UntilAsync(downloads, () => media.ItemCount == 6, "the Downloads media grid");
+                await UntilAsync(downloads, () => media.ItemCount == 6, "the Downloads media grid", milliseconds: BooruTestSupport.SlowCiWaitMs);
                 media.SelectedItem = Assert.Single(media.Items.OfType<GalleryEntry>(), entry => entry.Kind == SavedMediaKind.Video);
-                await UntilAsync(downloads, () => window.InspectorMediaStage?.Shown != null, "the Media stage poster");
+                await UntilAsync(downloads, () => window.InspectorMediaStage?.Shown != null, "the Media stage poster", milliseconds: BooruTestSupport.SlowCiWaitMs);
             }
             else
             {
-                await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the split post list");
+                await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the split post list", milliseconds: BooruTestSupport.SlowCiWaitMs);
                 Assert.True(recent.TryRevealPost("105"));
-                await UntilAsync(downloads, () => window.InspectorSplitMedia.Shown != null, "the Posts stage poster");
+                await UntilAsync(downloads, () => window.InspectorSplitMedia.Shown != null, "the Posts stage poster", milliseconds: BooruTestSupport.SlowCiWaitMs);
             }
             ReaderMediaSidebar stage = mediaTab ? window.InspectorMediaStage! : window.InspectorSplitMedia;
             ReaderInlineVideoSlot slot = mediaTab ? window.InspectorMediaStageVideo! : window.InspectorSplitVideo;
@@ -4090,15 +4089,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.Equal(Texts.T("detail.stageVideoHint"), AutomationProperties.GetHelpText(stage));
 
             await ClickStageControlAsync(window, downloads, slot.Activator);
-            await UntilAsync(downloads, () => slot.Player?.IsPlaybackRequested == true, "direct playback from the center button");
+            await UntilAsync(downloads, () => slot.Player?.IsPlaybackRequested == true, "direct playback from the center button", milliseconds: BooruTestSupport.SlowCiWaitMs);
             Assert.False(gallery.IsVisible);
             Assert.True(stage.Focus());
             Press(window, Key.Space);
-            await UntilAsync(downloads, () => slot.Player?.IsPlaybackRequested == false, "Space to pause the video");
+            await UntilAsync(downloads, () => slot.Player?.IsPlaybackRequested == false, "Space to pause the video", milliseconds: BooruTestSupport.SlowCiWaitMs);
             Press(window, Key.Enter);
             await AssertGalleryAndReturn();
 
-            await UntilAsync(downloads, () => stage.Shown != null && !stage.IsShowingStalePicture, "the restored stage picture");
+            await UntilAsync(downloads, () => stage.Shown != null && !stage.IsShowingStalePicture, "the restored stage picture", milliseconds: BooruTestSupport.SlowCiWaitMs);
             Control picture = slot.Player ?? (Control)stage.Picture;
             Point click = picture.TranslatePoint(new Point(picture.Bounds.Width * 0.25, picture.Bounds.Height * 0.5), window)!.Value;
             window.MouseDown(click, MouseButton.Left);
@@ -4108,9 +4107,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             async Task AssertGalleryAndReturn()
             {
                 await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer
-                    { CurrentEntry.Kind: SavedMediaKind.Video }, "the gallery at the stage video");
+                    { CurrentEntry.Kind: SavedMediaKind.Video }, "the gallery at the stage video", milliseconds: BooruTestSupport.SlowCiWaitMs);
                 Press(window, Key.Escape);
-                await UntilAsync(downloads, () => !gallery.IsVisible && stage.IsEffectivelyVisible, "return to the stage");
+                await UntilAsync(downloads, () => !gallery.IsVisible && stage.IsEffectivelyVisible, "return to the stage", milliseconds: BooruTestSupport.SlowCiWaitMs);
             }
         }, videoOnNewestPost: true, configure: config =>
         {
@@ -4605,7 +4604,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
                 ColumnDefinition rightDockColumn = downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2];
 
-                await UntilAsync(downloads, () => media.ItemCount == 6, "the Downloads media grid with a video");
+                await UntilAsync(downloads, () => media.ItemCount == 6, "the Downloads media grid with a video", milliseconds: BooruTestSupport.SlowCiWaitMs);
                 int videoIndex = media.Items.OfType<GalleryEntry>().ToList()
                     .FindIndex(entry => entry.Kind == SavedMediaKind.Video);
                 Assert.True(videoIndex >= 0);
@@ -4625,12 +4624,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                     downloads.CallWindow("UpdateWorkspaceLayout");
                     await UntilAsync(downloads, () => Grid.GetRow(inspector) == (expectBottom ? 2 : 0)
                         && ReferenceEquals(previewTabs.SelectedItem, mediaTab),
-                        $"the {width}x{height} Downloads Media dock");
+                        $"the {width}x{height} Downloads Media dock", milliseconds: BooruTestSupport.SlowCiWaitMs);
 
                     media.SelectAndReveal(videoIndex);
                     await UntilAsync(downloads, () => stageHost.IsEffectivelyVisible
                         && window.InspectorMediaStageVideo?.Player is { IsPlaybackRequested: true, CanSeekNow: true },
-                        $"the playing stage video at {width}x{height}");
+                        $"the playing stage video at {width}x{height}", milliseconds: BooruTestSupport.SlowCiWaitMs);
 
                     MediaStageBar bar = StageBarOf(stageHost);
                     Button more = Assert.IsType<Button>(bar.More);
@@ -4668,7 +4667,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                         && IsVisibleInPostViewport(recent, row)
                         && window.InspectorMediaStageVideo?.Player == null
                         && window.InspectorMediaStageVideo?.Below.IsEffectivelyVisible == false,
-                        $"switching to Posts and retiring stage video at {width}x{height}");
+                        $"switching to Posts and retiring stage video at {width}x{height}", milliseconds: BooruTestSupport.SlowCiWaitMs);
                     await controller.WhenReleasedAsync();
                     Assert.Equal(0, controller.LiveCount);
                     Assert.True(controller.Created >= createdBefore);
@@ -4679,7 +4678,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                     if (expectSplit)
                         await UntilAsync(downloads, () => window.InspectorSplitCurrent?.EntryKey == videoEntry.EntryKey
                             && window.InspectorSplitVideo.IsOffered,
-                            $"the split video offered without auto-leaking playback at {width}x{height}");
+                            $"the split video offered without auto-leaking playback at {width}x{height}", milliseconds: BooruTestSupport.SlowCiWaitMs);
 
                     downloads.CallWindow("RefreshWorkspaceInspector");
                     downloads.Layout();
@@ -4691,7 +4690,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                         && ReferenceEquals(media.PreviewSelection, videoEntry)
                         && window.InspectorMediaStage is { IsEffectivelyVisible: true, IsFocused: true }
                         && window.InspectorMediaStageVideo?.Player is { IsPlaybackRequested: true },
-                        $"Escape returning to the stage video and selection at {width}x{height}");
+                        $"Escape returning to the stage video and selection at {width}x{height}", milliseconds: BooruTestSupport.SlowCiWaitMs);
                     Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
                     Assert.True(inspector.IsEffectivelyVisible);
                     Assert.False(reader.IsVisible);

@@ -301,7 +301,7 @@ public sealed class TaggingPageShellTests
             && panel.FavoriteButton.IsEffectivelyEnabled
             && panel.StageBar?.VisibleControls().OfType<ToggleButton>()
                 .Any(star => star.Name == "TaggingStageBarRating3" && star.IsEffectivelyEnabled && star.IsEffectivelyVisible) == true,
-            "the sidebar decisions for the verified queued picture after recapture");
+            "the sidebar decisions for the verified queued picture after recapture", milliseconds: BooruTestSupport.SlowCiWaitMs);
         ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
         ToggleButton favorite = sidebar.FavoriteButton;
         ToggleButton thirdStar = Find<ToggleButton>(window, "TaggingStageBarRating3");
@@ -310,17 +310,17 @@ public sealed class TaggingPageShellTests
         Point starCenter = thirdStar.TranslatePoint(new Rect(thirdStar.Bounds.Size).Center, window)!.Value;
         window.MouseMove(starCenter);
         await ContextGestures.TraceCenterClickAsync(window, thirdStar, MouseButton.Left);
-        await WaitAsync(window, () => session.GetMediaRating(key) == 3 && thirdStar.IsChecked == true, "rating from the sidebar star");
+        await WaitAsync(window, () => session.GetMediaRating(key) == 3 && thirdStar.IsChecked == true, "rating from the sidebar star", milliseconds: BooruTestSupport.SlowCiWaitMs);
 
         Assert.True(Find<ListBoxItem>(window, "TaggingListEntry1").Focus());
         Press(window, PhysicalKey.Digit4);
         await WaitAsync(window, () => session.GetMediaRating(key) == 4
-            && sidebar.DecisionRow.StarButtons[3].IsChecked == true, "rating from digit 4");
+            && sidebar.DecisionRow.StarButtons[3].IsChecked == true, "rating from digit 4", milliseconds: BooruTestSupport.SlowCiWaitMs);
 
         Assert.True(Find<ListBoxItem>(window, "TaggingListEntry1").Focus());
         Press(window, PhysicalKey.F);
         await WaitAsync(window, () => session.GetFavorites().Any(entry => entry.Key == key) && favorite.IsChecked == true,
-            "favorite from F");
+            "favorite from F", milliseconds: BooruTestSupport.SlowCiWaitMs);
         AssertFavoriteHelp(favorite, "viewer.favorite.remove");
 
         static void AssertFavoriteHelp(ToggleButton favorite, string labelKey)
@@ -1395,11 +1395,11 @@ public sealed class TaggingPageShellTests
             (AutomationProperties.GetAutomationId(control) is { Length: > 0 } automationId
                 ? automationId : ControlAutomationPeer.CreatePeerForElement(control)?.GetAutomationId()) == id);
 
-    private static Task WaitAsync(Window window, Func<bool> condition, string expected) => BooruTestSupport.WaitAsync(() =>
+    private static Task WaitAsync(Window window, Func<bool> condition, string expected, int milliseconds = 5000) => BooruTestSupport.WaitAsync(() =>
     {
         window.UpdateLayout();
         return condition();
-    }, expected);
+    }, expected, milliseconds);
 
     private static void Press(Window window, PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
     {

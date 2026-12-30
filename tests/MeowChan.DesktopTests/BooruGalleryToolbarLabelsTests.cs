@@ -57,6 +57,8 @@ public sealed class BooruGalleryToolbarLabelsTests
             Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(), control =>
                 control.Name is "BooruGallerySplit" && control.IsEffectivelyVisible);
             Assert.Equal(1, VisibleDownloads());
+            // A click hits what was rendered last: draw the changed page first, as a person sees it before clicking.
+            ContextGestures.CommitRender(host);
             ContextGestures.Click(more);
             ContextMenu popup = Assert.IsType<ContextMenu>(more.ContextMenu);
             MenuItem[] items = popup.Items.OfType<MenuItem>().ToArray();
@@ -74,6 +76,7 @@ public sealed class BooruGalleryToolbarLabelsTests
             Assert.Contains(Texts.T("booru.ui.loadFor", "103"), AutomationProperties.GetHelpText(download));
 
             // Panel shown: the stage overlay is gone and the panel owns the download and post actions.
+            ContextGestures.CommitRender(host);
             ContextGestures.Click(SidePanelDesignTests.ById<ToggleButton>(page, "BooruMediaToggle"));
             ContextGestures.Settle(host);
             Assert.False(download.IsEffectivelyVisible);
@@ -84,6 +87,7 @@ public sealed class BooruGalleryToolbarLabelsTests
             Assert.Equal(1, VisibleDownloads());
             Button panelMore = SidePanelDesignTests.ById<Button>(page, "BooruPanelPostActions:103");
             Assert.True(panelMore.IsEffectivelyVisible && panelMore.IsTabStop);
+            ContextGestures.CommitRender(host);
             ContextGestures.Click(panelMore);
             ContextMenu panelPopup = Assert.IsType<ContextMenu>(panelMore.ContextMenu);
             MenuItem[] panelItems = panelPopup.Items.OfType<MenuItem>().ToArray();
@@ -97,6 +101,7 @@ public sealed class BooruGalleryToolbarLabelsTests
             Assert.False(panelPopup.IsOpen);
             Assert.False(panelItems[0].Command!.CanExecute(null));
             Button again = SidePanelDesignTests.ById<Button>(page, "BooruPanelPostActions:102");
+            ContextGestures.CommitRender(host);
             ContextGestures.Click(again);
             ContextMenu againPopup = Assert.IsType<ContextMenu>(again.ContextMenu);
             MenuItem[] againItems = againPopup.Items.OfType<MenuItem>().ToArray();
