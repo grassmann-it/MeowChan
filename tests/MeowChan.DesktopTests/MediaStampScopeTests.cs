@@ -985,8 +985,8 @@ public sealed class MediaStampScopeTests
         viewer.CloseTagPanel();
         Assert.False(viewer.IsTagPanelOpen);
         // The stamp makes the viewer read the medium's details again; while that read runs the key is ignored on purpose.
-        await viewer.MediaDetailsTask;
-        await ProcessDispatcherInputAsync();
+        // A later change notification replaces a running read, so the task seen now can end without presenting: wait for the state itself.
+        await BooruTestSupport.WaitAsync(() => !GalleryDetailsPending(viewer), "the details read after the stamp to be presented");
         OpenGalleryTags(window, viewer);
         undo = ById<Button>(viewer, "GalleryStampUndo");
         Assert.True(undo.IsEffectivelyVisible && undo.IsEnabled);
@@ -1867,6 +1867,9 @@ public sealed class MediaStampScopeTests
         Assert.Equal("cat", Assert.Single(restored.TagsOf(fixture.Subjects[0])).Name.Display);
         Assert.All(fixture.Subjects[1..], subject => Assert.Empty(restored.TagsOf(subject)));
     }
+
+    private static bool GalleryDetailsPending(GalleryViewer viewer) =>
+        (bool)typeof(GalleryViewer).GetField("_detailsPending", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(viewer)!;
 
     // Why a key that should open the panel did not (diagnosis only).
     private static string GalleryTagKeyState(GalleryViewer viewer)
