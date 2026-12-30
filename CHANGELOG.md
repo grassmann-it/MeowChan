@@ -67,6 +67,14 @@
   gallery rests behind the Reader.
 - Switching the Media panel or the Booru sidebar settles a pending window resize
   first.
+- **Stamp & next** in the tagging walk writes every tag of the stamp and then
+  finishes the medium. Before, it could stop after the first tag and leave the
+  medium open.
+- In the tagging walk, moving from the tag field to a medium that cannot be
+  tagged keeps the keys working in the gallery.
+- The start page of a new Booru tab no longer flips between two layouts, and the
+  view button fits its label after a language change.
+- On the **Rules** page, header, content and footer line up again.
 
 ### Platforms
 
