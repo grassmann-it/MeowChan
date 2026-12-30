@@ -32,16 +32,51 @@ public sealed class GalleryReaderPlaybackHandoffTests
         Assert.True(gate.GalleryOwnsPlayback);
     }
 
+    // Behavior, not source text: the state must stand before the release can start (image/GIF stops are done at once).
     [Fact]
-    public void SuspendReleasesAfterTheNativeStopAndReturnClaimsBeforeResuming()
+    public async Task AnAlreadyFinishedNativeStopStillReleasesThePlaybackToTheReader()
+    {
+        bool suspended = false;
+        int released = 0;
+        Task run = MainWindow.StartPlaybackReleaseAfterStop(Task.CompletedTask, () => suspended = true, () => suspended, () => released++);
+        await run;
+        Assert.True(suspended);
+        Assert.Equal(1, released);
+    }
+
+    [Fact]
+    public async Task ADelayedNativeStopReleasesOnlyAfterItHasFinished()
+    {
+        bool suspended = false;
+        int released = 0;
+        TaskCompletionSource stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task run = MainWindow.StartPlaybackReleaseAfterStop(stop.Task, () => suspended = true, () => suspended, () => released++);
+        Assert.True(suspended);
+        Assert.Equal(0, released);
+        stop.SetResult();
+        await run;
+        Assert.Equal(1, released);
+    }
+
+    [Fact]
+    public async Task AFailedStopOrAReturnBeforeTheReleaseKeepsTheGalleryClaim()
+    {
+        int released = 0;
+        TaskCompletionSource stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task failed = MainWindow.StartPlaybackReleaseAfterStop(Task.FromException(new InvalidOperationException()), () => { }, () => true, () => released++);
+        await failed;
+        bool returned = false;
+        Task back = MainWindow.StartPlaybackReleaseAfterStop(stop.Task, () => { }, () => !returned, () => released++);
+        returned = true;
+        stop.SetResult();
+        await back;
+        Assert.Equal(0, released);
+    }
+
+    [Fact]
+    public void ReturnClaimsBeforeResuming()
     {
         string gallery = Source("Desktop/Shell/MainWindow.Gallery.cs");
-        Assert.Contains("OpenActions.Start(() => ReleasePlaybackToReaderAfterAsync(nativeStop, suspended, claim), \"gallery.suspend.release-playback\");", gallery);
-        Assert.DoesNotContain("_ = ReleasePlaybackToReaderAfterAsync(", gallery);
-        // The claim is read before the native stop is awaited, in the same order as before.
-        Assert.True(gallery.IndexOf("TrackNativeGalleryCleanup(nativeStop);", StringComparison.Ordinal)
-            < gallery.IndexOf("OpenActions.Start(() => ReleasePlaybackToReaderAfterAsync", StringComparison.Ordinal));
-        Assert.Contains("_playbackGate.ExitGallery(claim);", gallery);
         Assert.Contains("TrackGalleryCleanup(ResumeGalleryMediaAfterClaimAsync(_gallery, readerRelease));", gallery);
         Assert.DoesNotContain("TrackGalleryCleanup(_gallery.ResumeMediaAfterReaderAsync());", gallery);
     }

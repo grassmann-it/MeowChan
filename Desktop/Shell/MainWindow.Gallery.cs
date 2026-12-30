@@ -196,6 +196,14 @@ public partial class MainWindow
         {
             // An existing viewer keeps playback. A superseding start has its own claim.
             if (_gallery == null && claim != 0) _playbackGate.ExitGallery(claim);
+            // A gallery that rests behind the reader does not play: an aborted new start must give the playback back to the reader
+            // (after the resting gallery's native stop), or the reader's videos stay locked until the gallery returns.
+            else if (_gallery is { } resting && _gallerySuspended && claim != 0)
+            {
+                long ownClaim = claim;
+                StartPlaybackReleaseAfterStop(_galleryNativeCleanupTask, () => { }, () => ReleaseStillWanted(resting),
+                    () => _playbackGate.ExitGallery(ownClaim));
+            }
         }
     }
 
@@ -791,8 +799,8 @@ public partial class MainWindow
         TrackNativeGalleryCleanup(nativeStop);
         GalleryViewer suspended = _gallery;
         long claim = _playbackGate.GalleryClaimVersion;
-        OpenActions.Start(() => ReleasePlaybackToReaderAfterAsync(nativeStop, suspended, claim), "gallery.suspend.release-playback");
-        _gallerySuspended = true;
+        StartPlaybackReleaseAfterStop(nativeStop, () => _gallerySuspended = true, () => ReleaseStillWanted(suspended),
+            () => _playbackGate.ExitGallery(claim));
         _galleryVisitedReader = true;
         GalleryHost.IsVisible = false;
         UpdateGalleryPresentation();
@@ -803,13 +811,22 @@ public partial class MainWindow
 
     // F2/R1: the suspended gallery no longer plays, so the reader gets the playback back once the native stop has finished (no double sound).
     // A return to the gallery before that claims again with a newer version and leaves this release without effect.
-    private async Task ReleasePlaybackToReaderAfterAsync(Task nativeStop, GalleryViewer viewer, long claim)
+    // The suspended state is set BEFORE the release can start: a stop that is already done (image, GIF) runs the release synchronously,
+    // and a release that still saw "not suspended" would drop out and leave the reader's videos locked.
+    internal static Task StartPlaybackReleaseAfterStop(Task nativeStop, Action markSuspended, Func<bool> stillWanted, Action release)
+    {
+        markSuspended();
+        return OpenActions.StartObserved(() => ReleasePlaybackAfterStopAsync(nativeStop, stillWanted, release), "gallery.suspend.release-playback");
+    }
+
+    internal static async Task ReleasePlaybackAfterStopAsync(Task nativeStop, Func<bool> stillWanted, Action release)
     {
         try { await nativeStop; }
         catch (Exception) { return; } // a failed stop keeps the gallery's claim: silence is safer than a second sound
-        if (_isClosing || !_gallerySuspended || !ReferenceEquals(_gallery, viewer)) return;
-        _playbackGate.ExitGallery(claim);
+        if (stillWanted()) release();
     }
+
+    private bool ReleaseStillWanted(GalleryViewer viewer) => !_isClosing && _gallerySuspended && ReferenceEquals(_gallery, viewer);
 
     // F2/R1: the gallery takes the playback back from the reader (which may be playing) before its own media resumes.
     private async Task ResumeGalleryMediaAfterClaimAsync(GalleryViewer viewer, Task release)
