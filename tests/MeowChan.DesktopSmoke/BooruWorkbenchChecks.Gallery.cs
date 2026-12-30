@@ -742,12 +742,19 @@ internal static partial class BooruWorkbenchChecks
             () => $"Expected tab {item.Tag}, page {pageNumber}. Selected={item.IsSelected}, focused={item.IsFocused}, "
                 + $"active tab={page.View.SearchTabs.ActiveId}, page={page.Model.Search.View.Page}, "
                 + $"cards=[{string.Join(", ", Cards(page, "BooruResult:").Select(card => card.Name))}], "
-                + $"markers (original, copy)=({Marker(original)}, {Marker(copy)}).");
+                + $"markers (original, copy)=({Marker(original)}, {Marker(copy)}), bars=({Bar(original)}; {Bar(copy)}).");
+
+        static string Bar(TabItem item) => string.Join("|", item.GetVisualDescendants().OfType<Border>()
+            .Where(border => border.Name == "PART_RootBorder").Select(border => border.BorderThickness + " " + border.BorderBrush));
 
         static bool Marker(TabItem item) => item.GetVisualDescendants().OfType<Border>()
             .Any(border => border.Name == "PART_RootBorder" && border.IsEffectivelyVisible
-                && border.BorderThickness.Bottom == 3 && border.BorderBrush is ISolidColorBrush brush && brush.Color.A == 255);
+                && HasSelectionBar(border) && border.BorderBrush is ISolidColorBrush brush && brush.Color.A == 255);
     }
+
+    // The selected tab carries the theme's selection bar, whatever width the theme gives it.
+    private static bool HasSelectionBar(Border border) => border.TryFindResource("Workspace.Accent.SelectionBar.BottomThickness",
+        border.ActualThemeVariant, out object? value) && value is Thickness bar && bar.Bottom > 0 && border.BorderThickness == bar;
 
     internal static async Task CaptureForDialogGalleryAsync(MainWindow owner)
     {
