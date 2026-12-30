@@ -66,7 +66,13 @@ public partial class SettingsEditor
         if (!ReferenceEquals(page, _mountedCategory))
         {
             if (_mountedCategory is { } previous)
+            {
                 previous.IsVisible = false;
+                // Every page left in the tree keeps its styled controls alive, together several hundred MiB. The page object keeps its
+                // editors and draft; a rejected raw text is put back by QueueInvalidFieldFocus after the page returns.
+                Panel left = previous == SettingsWorkViewsPage ? SettingsContentLayout : SettingsContent;
+                left.Children.Remove(previous);
+            }
             Panel host = showOverview ? SettingsContentLayout : SettingsContent;
             if (!host.Children.Contains(page))
                 host.Children.Insert(0, page);

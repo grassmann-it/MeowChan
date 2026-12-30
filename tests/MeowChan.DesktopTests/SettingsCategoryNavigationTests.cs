@@ -119,7 +119,8 @@ public sealed class SettingsCategoryNavigationTests
             ContextGestures.Click(CategoryButton(editor, "settings.interface"));
             Settle(window);
             Assert.False(limits.IsEffectivelyVisible);
-            Assert.Same(window, TopLevel.GetTopLevel(limits));
+            // A page that was left must not stay in the tree: together the visited pages held several hundred MiB.
+            Assert.Null(TopLevel.GetTopLevel(limits));
             ContextGestures.Click(CategoryButton(editor, "settings.worker-budgets"));
             Settle(window);
             Assert.True(workers.IsExpanded);
