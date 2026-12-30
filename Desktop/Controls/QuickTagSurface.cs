@@ -1921,6 +1921,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
     internal Action? ConfirmStamp { get; set; }
     internal Func<bool>? CanUseStamp { get; set; }
+    /// <summary>Runs a write of several tags while the owner keeps the target; null when the owner never replaces it by itself.</summary>
+    internal Func<Func<Task>, Task>? HoldTarget { get; set; }
 
     /// <summary>Gives the stamp set to the shown medium or selection (Ctrl+Shift+Enter, the footer button).</summary>
     internal async Task<QuickTagStampResult> ApplyStampAsync(bool reportAlreadyComplete = false)
@@ -1936,11 +1938,17 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         {
             if (CanUseStamp?.Invoke() == false) return;
             CancellationToken token = WriteToken;
-            result = await _session.ApplyStampWithOutcomeAsync(token);
-            // Report to the walk before Guard can await an Enter typed during the check.
-            if (!_disposed && !token.IsCancellationRequested && ReferenceEquals(result.Target, _session.Target)
-                && (result.Attempted || reportAlreadyComplete && result.Complete))
-                StampApplied?.Invoke(result);
+            if (HoldTarget is { } hold) await hold(StampAsync);
+            else await StampAsync();
+
+            async Task StampAsync()
+            {
+                result = await _session.ApplyStampWithOutcomeAsync(token);
+                // Report to the walk before Guard can await an Enter typed during the check.
+                if (!_disposed && !token.IsCancellationRequested && ReferenceEquals(result.Target, _session.Target)
+                    && (result.Attempted || reportAlreadyComplete && result.Complete))
+                    StampApplied?.Invoke(result);
+            }
         }, "tags.quick.stamp");
         return result;
     }

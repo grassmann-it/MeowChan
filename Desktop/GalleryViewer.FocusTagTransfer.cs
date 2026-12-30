@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -17,8 +18,8 @@ internal sealed partial class GalleryViewer
 {
     private FocusTagTransfer? _focusTagTransfer;
     private GalleryEntry? _focusTagSource;
-    private GalleryEntry? _copyingFocusTagsFor;
-    private bool _refreshAfterFocusCopy;
+    private GalleryEntry? _writingTagsFor;
+    private bool _refreshAfterTagWrite;
     private readonly Grid _previousTagsRow = new()
     {
         Name = "GalleryFocusPreviousTags", ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8, IsVisible = false
@@ -92,7 +93,7 @@ internal sealed partial class GalleryViewer
     private async Task CopyPreviousFocusTagsAsync()
     {
         if (_tagController is not { } controller || _taggingSurface is not { } surface
-            || _focusTagSource is not { } source || !TaggingActionsAvailable || _copyingFocusTagsFor != null) return;
+            || _focusTagSource is not { } source || !TaggingActionsAvailable || _writingTagsFor != null) return;
         // A notification from the preceding manual edit can still be refreshing this target.
         CancellationToken writeToken = controller.WriteToken;
         if (_detailsPending && !await WaitForTagTargetAsync()) return;
@@ -105,24 +106,32 @@ internal sealed partial class GalleryViewer
 
         GalleryEntryKey entry = controller.Entry.EntryKey;
         bool returnFocus = _copyPreviousTags.IsKeyboardFocusWithin;
-        _copyingFocusTagsFor = controller.Entry;
-        try
+        await HoldTagTargetAsync(async () =>
         {
             controller.Session.Target.Reload();
             await controller.Session.ApplyFocusTagsAsync(offer, writeToken);
-        }
-        finally
-        {
-            bool refresh = _refreshAfterFocusCopy && ReferenceEquals(_copyingFocusTagsFor, _entry);
-            _copyingFocusTagsFor = null;
-            _refreshAfterFocusCopy = false;
-            if (refresh) RefreshMediaDetails();
-        }
+        });
         if (writeToken.IsCancellationRequested || !ReferenceEquals(surface, _taggingSurface)
             || !ReferenceEquals(controller, _tagController) || _entry?.EntryKey != entry
             || AllowsMedia?.Invoke(controller.Entry) == false) return;
         if (returnFocus) surface.FocusField();
         RefreshFocusTagTransfer();
+    }
+
+    // One action can write several tags (copied tags, the stamp). Its own notifications must not replace the target in between:
+    // the rest would stay unwritten and the action would count as unfinished. The refresh runs once, after the action.
+    private async Task HoldTagTargetAsync(Func<Task> write)
+    {
+        if (_writingTagsFor != null || _entry is not { } entry) { await write(); return; }
+        _writingTagsFor = entry;
+        try { await write(); }
+        finally
+        {
+            bool refresh = _refreshAfterTagWrite && ReferenceEquals(entry, _entry);
+            _writingTagsFor = null;
+            _refreshAfterTagWrite = false;
+            if (refresh) RefreshMediaDetails();
+        }
     }
 
     private void ApplyFocusTagTransferLabels()

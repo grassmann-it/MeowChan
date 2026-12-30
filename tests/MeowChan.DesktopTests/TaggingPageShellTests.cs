@@ -1047,6 +1047,45 @@ public sealed class TaggingPageShellTests
             }
         }, includeSecondImage: true, extraDecidedState: TagQueueState.Done);
 
+    // The first written tag refreshes the medium's details. That must not replace the stamp's target before the rest is written.
+    [Fact]
+    public void StampAndNextWritesEveryStampTagAndFinishesTheImage() =>
+        WithTaggingPage(false, async (window, session, _) =>
+        {
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            page.Filter = TaggingQueueFilter.Open;
+            page.ShownList.SelectedIndex = 0;
+            Button start = Find<Button>(window, "TaggingStart");
+            Assert.True(start.Focus());
+            Press(window, PhysicalKey.Space);
+
+            ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
+            await WaitAsync(window, () => host.Content is GalleryViewer { IsTaggingMode: true, IsTagPanelOpen: true }, "the focus queue walk");
+            GalleryViewer viewer = Assert.IsType<GalleryViewer>(host.Content);
+            GalleryEntry source = Assert.IsType<GalleryEntry>(viewer.CurrentEntry);
+            QuickTagSurface panel = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+            await WaitAsync(window, () => panel.Session.Ready && panel.CanEditTarget!.Invoke(), "the editable source image");
+            await panel.Session.AddAsync("stamp-one stamp-two stamp-three");
+
+            viewer.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GalleryNext")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitAsync(window, () => viewer.CurrentEntry?.EntryKey != source.EntryKey
+                && panel.Session.Ready && panel.CanEditTarget!.Invoke(), "the editable next image");
+            GalleryEntry target = Assert.IsType<GalleryEntry>(viewer.CurrentEntry);
+            TagQueueKey key = TagQueueItem.From(target, DateTimeOffset.UnixEpoch)!.Key;
+            panel.Session.Stamp.Replace(new[] { "stamp-one", "stamp-two", "stamp-three" });
+
+            QuickTagStampResult result = await panel.ApplyStampAsync(reportAlreadyComplete: true);
+
+            Assert.Equal(3, result.Given);
+            Assert.True(result.Complete);
+            MediaTagSubject subject = Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(target));
+            Assert.Equal(new[] { "stamp-one", "stamp-three", "stamp-two" }, session.GetPublishedPrivateTagSnapshot().Snapshot!
+                .TagsOf(subject).Select(tag => tag.Name.Display).Order());
+            await WaitAsync(window, () => session.GetTagQueue()!.Items.Single(item => item.Key == key).State == TagQueueState.Done,
+                "the stamped image to be finished");
+        }, includeSecondImage: true, extraDecidedState: TagQueueState.Done);
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
