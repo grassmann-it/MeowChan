@@ -26,12 +26,13 @@ internal static class SettingsSectionChecks
             foreach (string language in new[] { "en", "de" })
             {
                 Texts.SetLanguage(language);
-                var timer = Find<NumericUpDown>("RecheckTimerInput");
-                var path = Find<TextBox>("DownloadPathInput");
                 window.Editor.OpenSectionNavigation();
                 Require(window.Editor.CanGoToSection("settings.downloads"), "Downloads section unavailable in active settings.");
                 window.Editor.GoToSection("settings.downloads");
                 await Wait(() => Find<TextBlock>("SettingsDownloadsHeading").IsFocused);
+                // Only the shown category is mounted, so the fields are looked up after the jump.
+                var timer = Find<NumericUpDown>("RecheckTimerInput");
+                var path = Find<TextBox>("DownloadPathInput");
                 timer.ApplyTemplate();
                 TextBox numericText = timer.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PART_TextBox");
                 numericText.Focus(); numericText.Text = "invalid section draft";

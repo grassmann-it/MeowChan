@@ -486,6 +486,10 @@ internal static class WindowChromeChecks
             await Program.WaitUntilAsync(() =>
             {
                 window.UpdateLayout();
+                if (name == "ThemeToggleButton" && ThemeMovesIntoAppMenu(window))
+                    return !button.IsEffectivelyVisible && button.IsEffectivelyEnabled
+                        && window.FindControl<MenuItem>("WorkspaceMenuItem")!.Items.OfType<MenuItem>()
+                            .Single(item => item.Name == "ThemeMenuItem").IsVisible;
                 Point? origin = button.TranslatePoint(default, window);
                 if (!button.IsEffectivelyVisible || !button.IsEffectivelyEnabled || button.Bounds.Width < 30
                     || button.Bounds.Height < 30 || origin is not Point p || p.X < 0 || p.Y < 0
@@ -497,6 +501,18 @@ internal static class WindowChromeChecks
             }, () => $"Unreachable window caption {name}: visible={button.IsEffectivelyVisible}, enabled={button.IsEffectivelyEnabled}, "
                 + $"bounds={button.Bounds}, origin={button.TranslatePoint(default, window)}, client={window.ClientSize}, scale={window.RenderScaling}.");
         }
+    }
+
+    // MainWindow.ApplyHeaderWorkView: a compact header (under 500 DIP) with less than 280 DIP, counting the room
+    // for the saved-reading pair when that pair is hidden, offers Theme in the app menu instead of the title bar.
+    private static bool ThemeMovesIntoAppMenu(MainWindow window)
+    {
+        Grid header = window.FindControl<Grid>("WorkspaceHeader")!;
+        double width = header.Bounds.Width + header.Margin.Left + header.Margin.Right;
+        double readingRoom = window.FindControl<StackPanel>("ContinueReadingGroup")!.IsVisible ? 0
+            : window.FindControl<Button>("ContinueReadingButton")!.Width
+                + window.FindControl<Button>("ContinueReadingHistoryButton")!.Width + WorkspaceMetrics.Space4;
+        return header.Bounds.Width > 0 && width < 500 && width + readingRoom < 280;
     }
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

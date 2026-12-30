@@ -262,9 +262,17 @@ internal static partial class BooruMediaChecks
         Require(status.Contains(Texts.Count("booru.media.statusCount", 3)), phase + ": the status must count the three downloaded posts: " + status);
     }
 
+    // The filter fields are mounted when the Filters drawer is first opened.
+    private static async Task<ComboBox> OpenSourceFilterAsync(MediaPage page)
+    {
+        C<ToggleButton>(page, "MediaFilters").IsChecked = true;
+        await UntilAsync(() => page.GetVisualDescendants().OfType<ComboBox>().Any(box => box.Name == "MediaSourceFilter"));
+        return C<ComboBox>(page, "MediaSourceFilter");
+    }
+
     private static async Task SourceFilterAsync(MediaPage page, string phase)
     {
-        ComboBox source = C<ComboBox>(page, "MediaSourceFilter");
+        ComboBox source = await OpenSourceFilterAsync(page);
         string label = Texts.T("booru.media.source");
         int index = Enumerable.Range(0, source.Items.Count).Single(i => source.Items[i]!.ToString() == label);
         source.SelectedIndex = index;
@@ -273,14 +281,15 @@ internal static partial class BooruMediaChecks
         Require(source.Items.Cast<object>().Any(item => item.ToString() == "booru-media-fixture"), phase + ": chan sources keep their identifier.");
         page.ResetFilters();
         Require(page.ShownEntries.Count == 3, phase + ": reset did not widen the page.");
-        await Task.CompletedTask;
+        C<ToggleButton>(page, "MediaFilters").IsChecked = false;
     }
 
     // A gallery over the Danbooru source filter holds provider posts only: it is named by its source.
     private static async Task ProviderOnlyGalleryAsync(MainWindow shell, MediaPage page, string phase)
     {
-        ComboBox source = C<ComboBox>(page, "MediaSourceFilter");
+        ComboBox source = await OpenSourceFilterAsync(page);
         source.SelectedIndex = Enumerable.Range(0, source.Items.Count).Single(i => source.Items[i]!.ToString() == Texts.T("booru.media.source"));
+        C<ToggleButton>(page, "MediaFilters").IsChecked = false;
         MediaLibraryTileRow first = Rows(page)[0];
         await SelectAsync(page, first);
         page.Grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
@@ -308,7 +317,8 @@ internal static partial class BooruMediaChecks
     {
         page.Grid.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
         await UntilAsync(() => page.MediaMenu?.IsOpen == true);
-        MenuItem[] items = page.MediaMenu!.Items.OfType<MenuItem>().ToArray();
+        // Commands of one family sit in a group submenu; look through the whole menu.
+        MenuItem[] items = MeowChan.Desktop.MediaActions.MediaMenuBuilder.MenuItems(page.MediaMenu!).ToArray();
         return items.SingleOrDefault(item => item.Tag as string == id)
             ?? throw new InvalidOperationException("Menu item " + id + " missing; the menu offers: " + string.Join(", ", items.Select(item => item.Tag)));
     }

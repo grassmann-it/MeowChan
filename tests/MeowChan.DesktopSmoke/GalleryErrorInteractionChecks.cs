@@ -267,8 +267,8 @@ internal static partial class GalleryPlaybackFeatureChecks
                     {
                         double footerRight = footer.TranslatePoint(new Point(footer.Bounds.Width, 0), viewer)!.Value.X;
                         double contextLeft = context.TranslatePoint(default, viewer)!.Value.X;
-                        Require(Math.Abs((contextLeft - footerRight) - WorkspaceMetrics.GalleryChromeGap) < 0.5,
-                            $"Docked full-height context must stay {WorkspaceMetrics.GalleryChromeGap} dip right of footer (footerRight={footerRight:0.##}, contextLeft={contextLeft:0.##}).");
+                        Require(Math.Abs((contextLeft - footerRight) - GalleryViewer.PanelSplitterWidth) < 0.5,
+                            $"Docked full-height context must stay {GalleryViewer.PanelSplitterWidth} dip right of footer (footerRight={footerRight:0.##}, contextLeft={contextLeft:0.##}).");
                     }
                     target = await RevealAsync();
                 }
@@ -704,9 +704,18 @@ internal static partial class GalleryPlaybackFeatureChecks
                 "Gallery More did not present the hidden preference action.");
         }
         layoutTrace.Record("before repeat");
-        ToggleButton repeat = Find<ToggleButton>(viewer, "GalleryVideoRepeatToggle");
-        await PresentForClickAsync(repeat);
-        Click(repeat);
+        // Repeat video is a switch of the shared View flyout.
+        Require(viewer.SetLayoutMenuOpen(true), "Gallery View could not be opened.");
+        await UntilAsync(() => viewer.GalleryView.IsOpen
+            && viewer.GalleryView.EditorOf("gallery.view.repeat") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true },
+            "Gallery View did not present Repeat video.");
+        ToggleSwitch repeat = (ToggleSwitch)viewer.GalleryView.EditorOf("gallery.view.repeat")!;
+        repeat.Focus(NavigationMethod.Tab);
+        repeat.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space, Source = repeat });
+        repeat.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Space, Source = repeat });
+        await UntilAsync(() => repeat.IsChecked == true, "Repeat video did not switch on.");
+        viewer.SetLayoutMenuOpen(false);
+        await UntilAsync(() => !viewer.GalleryView.IsOpen, "Gallery View did not close.");
         layoutTrace.Record("before context");
         Button context = Find<Button>(viewer, "GalleryToggleContext");
         await PresentForClickAsync(context);
@@ -762,12 +771,17 @@ internal static partial class GalleryPlaybackFeatureChecks
         await HoldAsync(TimeSpan.FromMilliseconds(600), () =>
         {
             Require(viewer.CaptureState() == intendedSelection
-                && Find<ToggleButton>(viewer, "GalleryVideoRepeatToggle").IsChecked == true
+                && ErrorField<GalleryPlaybackPreferences>(viewer, "_playbackPreferences").VideoRepeat
                 && Find<ToggleButton>(viewer, "GalleryOverlayToggle").IsChecked == true,
                 "Failure presentation reverted the actual gallery mode/context/layout.");
             RequireNoShellErrorPresentation(shell);
         });
         await RequireShellNativeIntentAsync(player, intent, expected, "failed settings publication");
+        Require(viewer.SetLayoutMenuOpen(true), "Gallery View could not be reopened.");
+        await UntilAsync(() => viewer.GalleryView.IsOpen && viewer.GalleryView.EditorOf("gallery.view.repeat") is ToggleSwitch { IsChecked: true },
+            "The failed save turned the shown Repeat video switch off.");
+        viewer.SetLayoutMenuOpen(false);
+        await UntilAsync(() => !viewer.GalleryView.IsOpen, "Gallery View did not close.");
         Directory.Delete(settings); // Remove only the owned empty directory; retry without replaying UI edits.
         await ((Task)ShellErrorCall(shell, "FlushGalleryPreferencesAsync")!).WaitAsync(Deadline);
         Task retriedRaw = ShellErrorField<Task>(shell, "_galleryPreferenceWrite");
@@ -834,7 +848,7 @@ internal static partial class GalleryPlaybackFeatureChecks
             Rect viewport = InViewer(Find<Grid>(viewer, "GalleryViewport"));
             Require(ReferenceEquals(context.Parent, body) && Grid.GetRowSpan(context) == 3
                 && Near(InViewer(body).Bottom - contextRect.Bottom, gap)
-                && Near(contextRect.Left - viewport.Right, gap)
+                && Near(contextRect.Left - viewport.Right, GalleryViewer.PanelSplitterWidth)
                 && footerRect.Right <= contextRect.Left + tolerance,
                 $"The docked context must span the body and clear the visible footer: context={contextRect}, "
                 + $"viewport={viewport}, footer={footerRect}, overlay={overlay}.");

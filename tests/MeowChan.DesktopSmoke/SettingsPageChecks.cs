@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using Avalonia.Controls.Platform;
 using Avalonia.Controls.Presenters;
 using Avalonia.Input;
@@ -666,7 +667,10 @@ internal static class SettingsPageChecks
             Require(editor.IsBusy, "Picker did not enter pending state.");
             Click(browse);
             Navigate(window, false);
-            Require(provider.PickerCalls == 1 && window.SettingsPageVisible
+            // The picker first resolves its start folder on the thread pool, then opens. Busy locks at once.
+            await Program.WaitUntilAsync(() => provider.PickerCalls >= 1);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Require(provider.PickerCalls == 1 && editor.IsBusy && window.SettingsPageVisible
                 && !window.FindControl<Button>("ThemeToggleButton")!.IsEnabled, "Picker allowed duplicate work or navigation.");
             window.Close();
             await Program.WaitUntilAsync(() => closed);

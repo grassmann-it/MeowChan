@@ -1288,8 +1288,9 @@ internal static class ReaderUxChecks
         Grid viewport = viewer.GetGalleryVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "GalleryViewport");
         Size originalSize = window.ClientSize;
         PixelPoint originalPosition = window.Position;
-        double ExpectedFit() => Math.Min(viewport.Bounds.Width * window.RenderScaling / 1800,
-            viewport.Bounds.Height * window.RenderScaling / 1000);
+        // Fit keeps a 16 DIP frame around the picture on every side.
+        double ExpectedFit() => Math.Min(Math.Max(0, viewport.Bounds.Width - 2 * WorkspaceMetrics.Space16) * window.RenderScaling / 1800,
+            Math.Max(0, viewport.Bounds.Height - 2 * WorkspaceMetrics.Space16) * window.RenderScaling / 1000);
         bool MatchesFit() => viewport.Bounds.Width > 0 && viewport.Bounds.Height > 0
             && Math.Abs(viewer.CaptureState().PhysicalZoom - ExpectedFit()) < 1e-8;
         void TraceZoom(string stage) => Console.WriteLine($"SMOKE gallery zoom {stage}: requested={window.Width}x{window.Height}; "
@@ -1416,8 +1417,9 @@ internal static class ReaderUxChecks
         TextBlock[] captions = viewer.GetGalleryVisualDescendants().OfType<Border>()
             .Single(value => value.Name == "GalleryOverlayInfo").GetVisualDescendants().OfType<TextBlock>().ToArray();
         string?[] captionText = captions.Select(value => value.Text).ToArray();
-        double limitX = Math.Max(0, (width - viewport.Bounds.Width) / 2);
-        double limitY = Math.Max(0, (height - viewport.Bounds.Height) / 2);
+        // The picture area is the viewport without its inset on each side, the same area Fit uses.
+        double limitX = Math.Max(0, (width - (viewport.Bounds.Width - 2 * WorkspaceMetrics.Space16)) / 2);
+        double limitY = Math.Max(0, (height - (viewport.Bounds.Height - 2 * WorkspaceMetrics.Space16)) / 2);
         Require(limitX > 20 && limitY > 20, "Drag fixture does not exceed the viewport on both axes.");
         Point start = viewport.TranslatePoint(new Point(viewport.Bounds.Width / 2, viewport.Bounds.Height / 2), window)!.Value;
         using MouseDevice mouse = new();
@@ -1479,11 +1481,12 @@ internal static class ReaderUxChecks
     private static Button GalleryButton(GalleryViewer viewer, string name) => viewer.GetGalleryVisualDescendants().OfType<Button>().Single(button => button.Name == name);
     private static void PressKey(Control control, Key key) { control.Focus(); control.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key }); }
     private static void Click(Control control) => control.RaiseEvent(new RoutedEventArgs(control is MenuItem ? MenuItem.ClickEvent : Button.ClickEvent));
-    // The large reader layout hosts the thread list beside the frame that owns the pane and media sidebar.
+    // The large reader layout owns the frame with the pane and media sidebar. It hosts the thread list beside it only while
+    // the large-reader list is switched on (off until requested).
     internal static bool HostsLargeReader(ContentControl reader, ArchivePage page) =>
         page.FindControl<Grid>("ArchiveReaderPane")!.Parent is Grid { Name: "ReaderLargeFrame", Parent: Grid { Name: "ReaderLargeLayout" } layout }
         && ReferenceEquals(reader.Content, layout)
-        && ReferenceEquals(page.FindControl<Grid>("ArchiveListPane")!.Parent, layout);
+        && ReferenceEquals(page.FindControl<Grid>("ArchiveListPane")!.Parent, layout) == page.ReaderLargeThreadListShownPreference;
 
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 }

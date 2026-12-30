@@ -54,8 +54,17 @@ internal static class ReaderReturnChecks
             await Program.WaitUntilAsync(() => opening.BacklinkCount == 35);
             await Flush(window);
             Button counter = list.GetVisualDescendants().OfType<Button>().Single(item => item.Classes.Contains("reader-reply-toggle") && ReferenceEquals(item.DataContext, opening));
+            // Reply expansion defaults to "focused post", so the focused opening post opens its first replies itself.
+            await Program.WaitUntilAsync(() => opening.RepliesExpanded && opening.Replies.Count == ReaderDisplayLimits.ReplyStepDefault
+                && !opening.RepliesLoading, () => $"Focused reply expansion: loaded={opening.Replies.Count}, expanded={opening.RepliesExpanded}");
+            // The counter still closes and reopens them.
             Click(counter);
-            await Program.WaitUntilAsync(() => opening.Replies.Count == ReaderDisplayLimits.ReplyStepDefault && !opening.RepliesLoading);
+            await Program.WaitUntilAsync(() => !opening.RepliesExpanded);
+            await Flush(window);
+            counter = list.GetVisualDescendants().OfType<Button>().Single(item => item.Classes.Contains("reader-reply-toggle") && ReferenceEquals(item.DataContext, opening));
+            Click(counter);
+            await Program.WaitUntilAsync(() => opening.RepliesExpanded && opening.Replies.Count == ReaderDisplayLimits.ReplyStepDefault
+                && !opening.RepliesLoading, () => $"Reply counter: loaded={opening.Replies.Count}, expanded={opening.RepliesExpanded}");
             while (opening.HasMoreReplies)
             {
                 Button? more = null;
