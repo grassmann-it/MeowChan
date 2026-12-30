@@ -29,8 +29,8 @@
   open Reader.
 - Muting a video by key or from the menu is now reported to the Reader like a
   click on the speaker button.
-- The Booru stage's own commands claim their keys before the default speed
-  keys do.
+- The own commands of the Booru, Downloads and dialog media stages claim their
+  keys before the default speed keys do.
 
 ### Fixed
 
@@ -62,6 +62,10 @@
   medium focused in the large Reader, **Ctrl+E** opens the thread export. Some
   macOS menu commands do nothing without a matching key.
 - `meowchan://` links have not been tested on Windows and macOS yet.
+- MeowChan 1.2.2 makes no automatic profile backup before the update. Create one
+  in **Settings → Profile backups** before you install.
+- The Linux packages with system VLC need VLC 3. With VLC 4 or none, use an
+  AppImage or a bundled-VLC package.
   See the [1.2.2 release notes](docs/releases/v1.2.2.md).
 
 ## 1.2.1 – 2026-12-19
