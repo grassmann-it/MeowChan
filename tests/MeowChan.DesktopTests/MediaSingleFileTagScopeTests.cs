@@ -102,6 +102,11 @@ public sealed class MediaSingleFileTagScopeTests
             else
             {
                 const string selectionTagId = "media.selection.tag";
+                await BooruTestSupport.WaitAsync(() =>
+                {
+                    window.UpdateLayout();
+                    return page.GetVisualDescendants().OfType<Button>().Any(button => WorkViewElement.GetId(button) == selectionTagId);
+                }, "the selection toolbar with its tag action");
                 Button toolbarTag = Assert.Single(page.GetVisualDescendants().OfType<Button>(),
                     button => WorkViewElement.GetId(button) == selectionTagId);
                 if (action == "selection-overflow")

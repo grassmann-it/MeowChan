@@ -75,7 +75,7 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void WarmIndexStaysInteractiveDuringHeldRefresh(bool enforceFrameBudget) => BooruComponentDispatcher.Run(async () =>
+    public void WarmIndexStaysInteractiveDuringHeldRefresh(bool enforceFrameBudget) => TimingBudget.Run(() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temp = new();
@@ -247,9 +247,10 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
             WriteResponsiveness(output, probeStart, uiThread, probe.Samples, responsiveness, diagnostics.Snapshot(), page.ToolbarWidthProbes);
             Assert.True(responsiveness.HardStalls == 0,
                 $"The Media UI watchdog recorded {responsiveness.HardStalls} stalls. The longest gap was {responsiveness.MaxGapMilliseconds:F1} ms.");
-            Assert.InRange(Math.Max(firstLayout, firstImage), 0, FirstTileBudgetMs);
+            TimingBudget.Require(Math.Max(firstLayout, firstImage) <= FirstTileBudgetMs,
+                $"First Media tile {Math.Max(firstLayout, firstImage):F1} ms > {FirstTileBudgetMs} ms.");
             if (enforceFrameBudget)
-                Assert.True(responsiveness.MaxGapMilliseconds <= MaxUiGapMs,
+                TimingBudget.Require(responsiveness.MaxGapMilliseconds <= MaxUiGapMs,
                     $"UI thread max gap during Media activation, interaction and index update was {responsiveness.MaxGapMilliseconds:F1} ms (> {MaxUiGapMs} ms).");
         }
         finally
@@ -261,7 +262,7 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
             try { await index.DrainAsync().WaitAsync(TimeSpan.FromSeconds(5)); }
             catch (OperationCanceledException) { }
         }
-    });
+    }));
 
     private static void WriteResponsiveness(ITestOutputHelper output, long startedAt, int uiThread,
         IReadOnlyList<UiPingSample> samples, UiResponsivenessSummary summary, PerformanceSnapshot diagnostics, int toolbarWidthProbes)

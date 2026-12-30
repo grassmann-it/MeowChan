@@ -205,9 +205,11 @@ public sealed class FirstRunEmptyStateTests : IDisposable
                 Button cancel = window.FindControl<Button>("SetupCancelCheckButton")!;
                 TextBlock error = window.FindControl<TextBlock>("SetupPathError")!;
                 path.Text = folder.Path;
-                check.Focus(NavigationMethod.Tab);
+                ContextGestures.Settle(window); // the dialog's own activation comes before the user's focus
+                Assert.True(check.Focus(NavigationMethod.Tab) && check.IsFocused);
                 check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await BooruTestSupport.WaitAsync(() => probe.Entered, "the check started");
+                Assert.True(cancel.IsFocused);
 
                 cancel.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
                 await BooruTestSupport.WaitAsync(() => !window.IsWorking && error.IsVisible, "Escape cancelled the check");

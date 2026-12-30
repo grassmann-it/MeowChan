@@ -25,7 +25,7 @@ public sealed class MediaMenuLayoutTests
     [InlineData((int)MediaMenuSurface.GalleryFilmstrip)]
     [InlineData((int)MediaMenuSurface.NativeVideoOverlay)]
     [InlineData((int)MediaMenuSurface.Watcher)]
-    public void EverySharedSurfaceUsesDeclaredOrderAndRetainsItsCommands(int surfaceNumber)
+    public void EverySharedSurfaceUsesDeclaredOrderAndRetainsItsCommands(int surfaceNumber) => Run(() =>
     {
         var surface = (MediaMenuSurface)surfaceNumber;
         MenuItem[] commands =
@@ -41,10 +41,10 @@ public sealed class MediaMenuLayoutTests
             ["gallery.open", "favorites.toggle", "media.rating.edit", "media.queue.add", "|", "media.export-original",
              "media.show-in-folder", "media.open-external", "media.details", "|", "booru.media.openPost",
              "|", "media.menu.group.copy", "media.menu.group.search"]);
-    }
+    });
 
     [Fact]
-    public void TaggingStartsWithTheWorkflowAndEndsWithRemoval()
+    public void TaggingStartsWithTheWorkflowAndEndsWithRemoval() => Run(() =>
     {
         MenuItem[] rows = ("tagging.remove media.copy-file-name media.copy-path media.copy-file " +
             "media.details media.export-original media.show-in-folder media.open-external booru.media.openPost " +
@@ -55,10 +55,10 @@ public sealed class MediaMenuLayoutTests
             ["tagging.continue-here", "gallery.open", "media.rating.edit", "tags.quick.stamp-apply", "|",
              "tagging.mark-done", "tagging.mark-open", "tagging.mark-skipped", "|", "favorites.toggle", "gallery.show-in-thread",
              "tagging.show-in-media", "|", "tagging.menu.group.order", "media.fact.file", "media.menu.group.copy", "|", "tagging.remove"]);
-    }
+    });
 
     [Fact]
-    public void BooruKeepsThePostActionsAheadOfTheSavedFile()
+    public void BooruKeepsThePostActionsAheadOfTheSavedFile() => Run(() =>
     {
         MenuItem[] rows = ("booru.menu.load booru.menu.show-in-media gallery.open booru.media.openPost booru.media.copyPost " +
             "media.copy-booru-tags media.menu.reverseSearch.saucenao media.menu.reverseSearch.iqdb " +
@@ -72,10 +72,10 @@ public sealed class MediaMenuLayoutTests
         Layout(saved, MediaMenuSurface.Booru, MediaMenuVariant.SavedBooru,
             ["gallery.open", "booru.menu.show-in-media", "booru.media.openPost", "|", "media.menu.group.copy",
              "media.menu.group.search", "|", "favorites.toggle", "media.rating.edit", "media.export-original", "|", "booru.menu.fold-tags"]);
-    }
+    });
 
     [Fact]
-    public void StageKeepsVideoFirstAndCloseLastWhileViewGroupsThreeActions()
+    public void StageKeepsVideoFirstAndCloseLastWhileViewGroupsThreeActions() => Run(() =>
     {
         MenuItem video = Row("media.stage.video");
         video.ItemsSource = new[] { Row("video.play-pause"), Row("video.mute"), Row("video.loop") };
@@ -86,10 +86,10 @@ public sealed class MediaMenuLayoutTests
         ];
         Layout(rows, MediaMenuSurface.Inspector, MediaMenuVariant.Stage,
             ["media.stage.video", "|", "gallery.open", "|", "media.details", "|", "view.name", "|", "detail.stageClose"]);
-    }
+    });
 
     [Fact]
-    public void MediaSelectionStartsWithItsCountAndEndsWithTrash()
+    public void MediaSelectionStartsWithItsCountAndEndsWithTrash() => Run(() =>
     {
         MenuItem[] rows = ("media.menu.note media.copy-file-name media.selection.compare media.selection.gallery media.queue.add " +
             "media.rating.edit favorites.toggle media.export-original booru.md5.batch.selected media.trash").Split().Select(Row).ToArray();
@@ -97,14 +97,14 @@ public sealed class MediaMenuLayoutTests
             ["media.menu.note", "|", "media.selection.gallery", "favorites.toggle", "media.rating.edit", "media.queue.add",
              "media.selection.compare", "|", "media.export-original", "media.copy-file-name", "|", "booru.md5.batch.selected",
              "|", "media.trash"]);
-    }
+    });
 
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
-    public void NamedChoicesAppearDirectlyUntilThereAreThreeTargets(int count)
+    public void NamedChoicesAppearDirectlyUntilThereAreThreeTargets(int count) => Run(() =>
     {
         ContextMenuBuilder children = new();
         for (int i = 0; i < count; i++)
@@ -124,10 +124,10 @@ public sealed class MediaMenuLayoutTests
         }
         else
             Assert.Equal(new[] { "choice.0", "choice.1", "choice.2" }, Values(Assert.Single(level).Items));
-    }
+    });
 
     [Fact]
-    public void HiddenRowsDoNotCreateASubmenuAndUnknownRowsRemainDirect()
+    public void HiddenRowsDoNotCreateASubmenuAndUnknownRowsRemainDirect() => Run(() =>
     {
         MenuItem hidden = Row(MediaSourceMenu.CopyMd5Id);
         hidden.IsVisible = false;
@@ -136,7 +136,14 @@ public sealed class MediaMenuLayoutTests
         var layout = MediaMenuLayout.Arrange([Row("media.copy-path"), unknown, Row("media.copy-file-name"), hidden],
             MediaMenuSurface.MediaPage, MediaMenuVariant.Standard);
         Assert.Equal(new[] { "custom-action", "|", "media.copy-path", "media.copy-file-name", MediaSourceMenu.CopyMd5Id }, Values(layout));
-    }
+    });
+
+    /// <summary>Menu icons are application assets and menu items belong to the UI thread.</summary>
+    private static void Run(Action test) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        test();
+    });
 
     private static void Layout(MenuItem[] input, MediaMenuSurface surface, MediaMenuVariant variant, string[] expected)
     {

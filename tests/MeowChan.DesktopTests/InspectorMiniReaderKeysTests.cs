@@ -949,7 +949,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         return null;
     }
 
-    private static Task UntilAsync(DownloadWindowFixture downloads, Func<bool> condition, string what, int milliseconds = 5000) =>
+    private static Task UntilAsync(DownloadWindowFixture downloads, Func<bool> condition, string what,
+        int milliseconds = BooruTestSupport.HangLimitMilliseconds) =>
         BooruTestSupport.WaitAsync(() => { downloads.Layout(); return condition(); }, what, milliseconds);
 
     private static void Press(MainWindow window, Key key, KeyModifiers modifiers = KeyModifiers.None)
@@ -980,7 +981,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     [InlineData(ThreadPreviewPlacement.Right)]
     [InlineData(ThreadPreviewPlacement.Bottom)]
     public Task DownloadsDockRendersItsFirstPostAndMediaStageWithinBudget(ThreadPreviewPlacement placement) =>
-        RunAsync(async (window, downloads, recent) =>
+        TimingBudget.RunAsync(() => RunAsync(async (window, downloads, recent) =>
         {
             // 1920 DIP is a wide page: with the automatic opening on, the dock would already be open here. The budget measures the opening by hand.
             window.SessionHost.Config.WideSidebarAutoOpen = false;
@@ -1034,15 +1035,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 + $"click returned {toggleMs:F1} ms, arranged {postsArrangedMs:F1} ms); "
                 + $"thumbnail frame {thumbnailMs:F1} ms, warm restore {warmThumbnailMs:F1} ms (synchronous: {synchronous}); "
                 + $"Media items {mediaItemsMs:F1} ms; stage frame {stageMs:F1} ms (selection returned {selectMs:F1} ms)");
-            Assert.True(postsMs <= DockFirstDisplayBudgetMs, $"First Downloads post frame {postsMs:F1} ms > {DockFirstDisplayBudgetMs} ms.");
-            Assert.True(stageMs <= DockFirstDisplayBudgetMs, $"First Downloads Media stage frame {stageMs:F1} ms > {DockFirstDisplayBudgetMs} ms.");
+            TimingBudget.Require(postsMs <= DockFirstDisplayBudgetMs, $"First Downloads post frame {postsMs:F1} ms > {DockFirstDisplayBudgetMs} ms.");
+            TimingBudget.Require(stageMs <= DockFirstDisplayBudgetMs, $"First Downloads Media stage frame {stageMs:F1} ms > {DockFirstDisplayBudgetMs} ms.");
             Assert.True(synchronous, "Restoring the visible Posts thumbnail from memory should complete on the calling UI turn.");
-            Assert.True(warmThumbnailMs <= WarmThumbnailBudgetMs, $"Warm thumbnail restore {warmThumbnailMs:F1} ms > {WarmThumbnailBudgetMs} ms.");
+            TimingBudget.Require(warmThumbnailMs <= WarmThumbnailBudgetMs, $"Warm thumbnail restore {warmThumbnailMs:F1} ms > {WarmThumbnailBudgetMs} ms.");
         }, configure: config =>
         {
             config.ThreadPreviewPlacement = placement;
+            config.WideSidebarAutoOpen = false; // also for the start, not only after the resize
             config.DownloadsDetailsDockSize = DetailsDockSize.Large;
-        });
+        }));
 
     private static async Task<long> RenderDownloadsFrameAsync(MainWindow window)
     {
@@ -1118,7 +1120,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     [InlineData(ThreadPreviewPlacement.Right)]
     [InlineData(ThreadPreviewPlacement.Bottom)]
     public Task LocalMediaStageDecodesWhileBothPostsPreviewSlotsAreOccupied(ThreadPreviewPlacement placement) =>
-        RunAsync(async (window, downloads, _) =>
+        TimingBudget.RunAsync(() => RunAsync(async (window, downloads, _) =>
         {
             window.PlatformImpl!.Resize(new Size(1920, 1040), WindowResizeReason.User);
             downloads.CallWindow("OpenWorkspaceDetails");
@@ -1135,16 +1137,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 var elapsed = Stopwatch.StartNew();
                 media.SelectAndReveal(1);
                 await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: not null, IsShowingStalePicture: false },
-                    "the selected local image while the Posts preview queue remains full", milliseconds: 300);
+                    "the selected local image while the Posts preview queue remains full");
                 _output.WriteLine($"{placement}: current Media picture {elapsed.Elapsed.TotalMilliseconds:F1} ms");
-                Assert.True(elapsed.ElapsedMilliseconds < 300, $"Clicked local file after {elapsed.ElapsedMilliseconds} ms");
+                TimingBudget.Require(elapsed.ElapsedMilliseconds < 300, $"Clicked local file after {elapsed.ElapsedMilliseconds} ms");
             }
             finally
             {
                 release.TrySetResult(true);
                 await Task.WhenAll(held);
             }
-        }, configure: config => config.ThreadPreviewPlacement = placement);
+        }, configure: config => config.ThreadPreviewPlacement = placement));
 
     private static MediaStageBar StageBarOf(Control stageHost)
     {
@@ -2870,7 +2872,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
             ListBoxItem tile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(1));
             var tilePicture = Assert.Single(tile.GetVisualDescendants().OfType<Image>(), image => image.Source is Bitmap);
-            MediaPictureHoverTests.AssertPictureSurvivesHover(window, tilePicture);
+            // On a slow machine the delayed large preview can already cover the tile. This check is about the tile itself.
+            MediaPictureHoverTests.AssertPictureSurvivesHover(window, tilePicture, dismissPreview: media.DismissLargePreview);
             media.DismissLargePreview();
             Assert.True(tile.Focus());
             Canvas? PreviewOverlay() => OverlayLayer.GetOverlayLayer(tile)?.Children.OfType<Canvas>()

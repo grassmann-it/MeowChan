@@ -227,6 +227,8 @@ public sealed class ToolbarVisualIconAuditTests
             Audit(Bar(window, "AddUrlButton"), "AddUrlButton");
         }, () =>
         {
+            // This test is about icons. Let the session start finish, so closing does not measure an interrupted start.
+            BooruComponentDispatcher.Wait(window.StartupTimingRestoreTask);
             window.Close();
             try { BooruComponentDispatcher.Wait(closed.Task.WaitAsync(TimeSpan.FromSeconds(10))); }
             catch (TimeoutException error)

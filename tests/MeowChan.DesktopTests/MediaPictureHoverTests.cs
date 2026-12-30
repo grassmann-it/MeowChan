@@ -208,18 +208,38 @@ public sealed class MediaPictureHoverTests
         finally { comparison.Close(); }
     });
 
-    internal static void AssertPictureSurvivesHover(Window window, Control picture, SKColor? expected = null)
+    internal static void AssertPictureSurvivesHover(Window window, Control picture, SKColor? expected = null, Action? dismissPreview = null)
     {
         window.MouseMove(new Point(window.ClientSize.Width - 2, window.ClientSize.Height - 2));
         ContextGestures.Settle(window);
+        WaitForUnchangedPicture(window, picture);
         Rect drawn = picture is SlotImage slot ? slot.PictureBounds : new Rect(picture.Bounds.Size);
         Assert.True(picture.IsEffectivelyVisible && drawn.Width > 6 && drawn.Height > 6);
         Point center = picture.TranslatePoint(drawn.Center, window)!.Value;
         SKColor[] normal = ReadCenter(window, center);
         if (expected is { } color) Assert.All(normal, pixel => Assert.Equal(color, pixel));
         window.MouseMove(center);
+        dismissPreview?.Invoke();
         Assert.Equal(normal, ReadCenter(window, center));
         Assert.Contains(picture.GetSelfAndVisualAncestors().OfType<Control>(), control => control != window && control.IsPointerOver);
+    }
+
+    /// <summary>A background decode can still replace the preview or move the picture. Compare only a finished picture with its hovered state.</summary>
+    private static void WaitForUnchangedPicture(Window window, Control picture)
+    {
+        (Rect, Point?, string)? previous = null;
+        int unchanged = 0;
+        BooruComponentDispatcher.WaitUntil(() =>
+        {
+            ContextGestures.Settle(window);
+            Rect drawn = picture is SlotImage slot ? slot.PictureBounds : new Rect(picture.Bounds.Size);
+            Point? center = picture.TranslatePoint(drawn.Center, window);
+            if (center is not { } point || drawn.Width <= 6 || drawn.Height <= 6) return false;
+            (Rect, Point?, string) current = (drawn, center, string.Join(',', ReadCenter(window, point)));
+            unchanged = current.Equals(previous) ? unchanged + 1 : 0;
+            previous = current;
+            return unchanged >= 3;
+        }, "the finished picture before the pointer enters it");
     }
 
     private static SKColor[] ReadCenter(Window window, Point center)

@@ -1266,7 +1266,14 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                     revision = profile.Revision,
                     settings = new { maximumRating = "general", globalBlacklist = "", sourceBlacklists = Array.Empty<object>() }
                 }));
-                File.Move(replacement, path, overwrite: true);
+                // Windows refuses the replacement while the app is reading the file; an editor tries again.
+                DateTime end = DateTime.UtcNow.AddSeconds(10);
+                while (true)
+                {
+                    try { File.Move(replacement, path, overwrite: true); break; }
+                    catch (Exception error) when (OperatingSystem.IsWindows() && error is IOException or UnauthorizedAccessException
+                        && DateTime.UtcNow < end) { Thread.Sleep(10); }
+                }
             });
         });
 
