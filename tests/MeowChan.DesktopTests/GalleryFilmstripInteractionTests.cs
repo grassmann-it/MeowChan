@@ -458,6 +458,23 @@ public sealed class GalleryFilmstripInteractionTests
         return found!;
     }
 
+    // V12: a volume set in the gallery is written to the profile and must reach the reader's players, which start the next video from their options.
+    [Fact]
+    public void AGalleryVolumeChangeReachesTheReadersVideoOptions() => WithShell(1440, 900, async main =>
+    {
+        Click(main.FindControl<Button>("ArchiveNavigationButton")!);
+        ArchivePage page = main.ArchivePage;
+        System.Reflection.FieldInfo configField = typeof(MainWindow).GetField("_config",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        Config config = (Config)configField.GetValue(main)!;
+        int quieter = config.VideoVolume > 30 ? config.VideoVolume - 25 : config.VideoVolume + 25;
+        Assert.NotEqual(quieter, page.InlineVideo.Options.Volume);
+        config.VideoVolume = quieter;
+        await (Task)typeof(MainWindow).GetMethod("ObserveGalleryPreferenceWriteAsync",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(main, [Task.CompletedTask])!;
+        Assert.Equal(quieter, page.InlineVideo.Options.Volume);
+    });
+
     private static void WithGalleryShell(int width, int height,
         Func<MainWindow, DesktopSessionHost, GalleryViewer, Task> exercise) =>
         WithShell(width, height, async (main, session) =>

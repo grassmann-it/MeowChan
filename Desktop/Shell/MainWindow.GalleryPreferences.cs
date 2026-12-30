@@ -223,6 +223,8 @@ public partial class MainWindow
             await write;
             // The gallery's volume reaches the Media page's panel (its next player) now, not only after the settings were saved.
             if (!_isClosing) ConfigureMediaPanel();
+            // The same for the reader's players (an open reader would otherwise start its next video at the old level, V12).
+            if (!_isClosing) _archivePage?.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(_config));
             if (_pendingGalleryContext == null && _desiredGalleryContext == _config.GalleryContextOpen)
                 _desiredGalleryContext = null;
             if (_pendingGalleryThreadDock == null && _desiredGalleryThreadDock == _config.GalleryThreadDockExpanded)
