@@ -497,6 +497,22 @@ public sealed class GalleryFilmstripInteractionTests
         return Task.CompletedTask;
     });
 
+    // Neon S1: after "Show in thread" (T) the gallery rests behind the large reader; "Show board in Media" leaves that reader instead of doing nothing.
+    [Fact]
+    public void ShowBoardInMediaLeavesTheReaderAGalleryRestsBehind() => WithGalleryShell(1280, 800, (main, _, viewer) =>
+    {
+        const System.Reflection.BindingFlags nonPublic = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        typeof(MainWindow).GetMethod("OpenGalleryReader", nonPublic)!.Invoke(main, null);
+        Assert.True((bool)typeof(MainWindow).GetField("_largeReaderOpen", nonPublic)!.GetValue(main)!);
+        typeof(MainWindow).GetMethod("SuspendGallery", nonPublic)!.Invoke(main, null);
+        Assert.True((bool)typeof(MainWindow).GetField("_gallerySuspended", nonPublic)!.GetValue(main)!);
+        main.ShowBoardInMedia(new ResourceId("4chan", "g"));
+        Settle(main);
+        Assert.Equal(MainWindow.WorkspacePage.Media, main.SelectedPage);
+        Assert.False((bool)typeof(MainWindow).GetField("_largeReaderOpen", nonPublic)!.GetValue(main)!);
+        return Task.CompletedTask;
+    });
+
     private static void WithGalleryShell(int width, int height,
         Func<MainWindow, DesktopSessionHost, GalleryViewer, Task> exercise) =>
         WithShell(width, height, async (main, session) =>

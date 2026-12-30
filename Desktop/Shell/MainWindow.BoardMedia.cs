@@ -10,7 +10,7 @@ public partial class MainWindow
     internal void ShowBoardInMedia(ResourceId board)
     {
         if (_isClosing || !_restoreCompleted || WorkspaceCommandBusy) return;
-        if (_largeReaderOpen && _gallery == null) CloseLargeReader(restoreOrigin: false);
+        LeaveReaderForMedia(); // also the reader a gallery rests behind (after "Show in thread", T)
         if (_largeReaderOpen || !NavigateWorkspace(WorkspacePage.Media) || _mediaPage is not { } page) return;
         page.FilterToBoard(board.Source, board.Board);
     }

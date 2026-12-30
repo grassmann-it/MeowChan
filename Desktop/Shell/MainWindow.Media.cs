@@ -70,7 +70,7 @@ public partial class MainWindow
                 ShowNotification(CommandCatalog.Label(id), hint, NotificationType.Information, operation: id);
         }
         _shortcutRouter.RegisterOwned(new CommandRegistration(id, readerPane,
-            () => _gallery == null && !HasBlockingPageDecision() && (_largeReaderOpen || _selectedPage == WorkspacePage.Archive),
+            () => GalleryAllowsReader && !HasBlockingPageDecision() && (_largeReaderOpen || _selectedPage == WorkspacePage.Archive),
             () => archive.CanToggleMediaSidebar,
             () => Report(archive.ToggleSidebarFacts()), Priority: 100));
     }
