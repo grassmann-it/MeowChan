@@ -322,9 +322,20 @@ internal static class ClipboardChecks
 
             Click(window.FindControl<Button>("SettingsNavigationButton")!);
             await WaitUntilAsync(() => window.SettingsPageVisible && !settings.IsBusy);
-            settingsToggle.IsChecked = false;
-            Click(settings.FindControl<Button>("SaveSettingsButton")!);
+            // Only the active settings page is attached. Edit the same option the
+            // Downloads menu changed through the live Behavior page.
+            await SettingsSectionChecks.OpenAsync(settings, "settings.behavior");
+            settingsToggle.BringIntoView();
+            if (!settingsToggle.IsEffectivelyVisible || !settingsToggle.IsEffectivelyEnabled
+                || settingsToggle.IsChecked != true || !settings.SubmitUrlsOnPaste || !settingsToggle.Focus(NavigationMethod.Tab))
+                throw new InvalidOperationException("The saved paste option is not reachable and checked on the Behavior page.");
+            RawKeyboardInput.Press(window, Key.Space);
+            Button save = settings.FindControl<Button>("SaveSettingsButton")!;
+            await WaitUntilAsync(() => settingsToggle.IsChecked == false && !settings.SubmitUrlsOnPaste && save.IsEffectivelyEnabled);
+            Click(save);
             await WaitUntilAsync(() => !settings.IsBusy && !config.SubmitUrlsOnPaste && !option.IsChecked);
+            if (settings.HasError || Config.LoadConfig(window.SessionHost.ProfileDirectory).SubmitUrlsOnPaste)
+                throw new InvalidOperationException("Settings did not persist the unchecked paste option.");
             Click(window.FindControl<Button>("DownloadsNavigationButton")!);
             await WaitUntilAsync(() => anchor.IsEffectivelyVisible && option.IsEnabled);
             if (!Equals(ToolTip.GetTip(window.FindControl<Button>("AddUrlButton")!), Texts.T("downloads.addHint")))
