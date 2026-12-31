@@ -573,6 +573,10 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private bool ThumbnailMetadataExposed => LocalPreviewPolicy.Get(this)?.IsActive != true
         || _localThumbnail?.IsPictureExposed == true;
 
+    // A data refresh can reuse the same row, so a language change need not
+    // trigger a new DataContext. Keep the current thumbnail and its lease.
+    internal void RefreshLanguage() => Present();
+
     private void Present()
     {
         MediaLibraryTileRow? row = DataContext as MediaLibraryTileRow;

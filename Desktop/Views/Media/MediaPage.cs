@@ -2584,6 +2584,8 @@ public sealed partial class MediaPage : UserControl
             LocalizeFilterSurface();
             LocalizeSelection();
             _sizeOverviewTool.Content = Texts.T("media.sizes.title");
+            foreach (Control container in _grid.GetRealizedContainers())
+                if (container is ContentControl { Presenter.Child: MediaLibraryTileView tile }) tile.RefreshLanguage();
         }
         finally
         {
