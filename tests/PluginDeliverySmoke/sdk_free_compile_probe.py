@@ -18,6 +18,7 @@ from sdk_free_worker_probe import envelope, send
 SOURCE_PLUGIN_IDS = {
     'Dvach.cs': 'meowchan.source.2ch',
     'JschanFamily.cs': 'meowchan.source.jschan',
+    'ExperimentalImageboards.cs': 'meowchan.source.experimentalimageboards',
 
     'VichanFamily.cs': 'meowchan.source.vichan',
     'Kohlchan.cs': 'meowchan.source.kohlchan',

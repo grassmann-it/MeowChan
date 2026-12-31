@@ -92,6 +92,12 @@ public sealed class SourceOnboardingTests : IDisposable
             Assert.False(kohlchan.CanEnableInBulk);
             Assert.Contains(sources, source => source.SourceId == "zzzchan");
             Assert.Contains(sources, source => source.SourceId == "konachan");
+            foreach (string id in ChanSourceFamilies.NewProfileOnlySources)
+            {
+                BundledSourceInfo site = Assert.Single(sources, source => source.SourceId == id);
+                Assert.Equal((ChanSourceFamilies.ExperimentalImageboards, BundledSourceKind.Chan, true, true, true),
+                    (site.PluginId, site.Kind, site.IsEnabledNow, site.HasSiteSwitch, site.IsExperimental));
+            }
             BundledSourceInfo dobrochan = Assert.Single(sources, source => source.SourceId == "dobrochan");
             Assert.Equal((ChanSourceFamilies.Vichan, BundledSourceKind.Chan, true, true),
                 (dobrochan.PluginId, dobrochan.Kind, dobrochan.IsEnabledNow, dobrochan.HasSiteSwitch));

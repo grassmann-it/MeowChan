@@ -140,6 +140,7 @@ def main():
                     'MeowChan.PngMetadataFilter': 'meowchan.filter.png-metadata',
                     'MeowChan.Plugin.Dvach': 'meowchan.source.2ch',
                     'MeowChan.Plugin.JschanFamily': 'meowchan.source.jschan',
+                    'MeowChan.Plugin.ExperimentalImageboards': 'meowchan.source.experimentalimageboards',
                     'MeowChan.Plugin.SevenChan': 'meowchan.source.sevenchan',
                     'MeowChan.Plugin.BbwChan': 'meowchan.source.bbwchan',
                     'MeowChan.Plugin.CapybaraChan': 'meowchan.source.capybarachan',

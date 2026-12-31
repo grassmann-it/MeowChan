@@ -60,7 +60,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
     public void EngineFamilyPluginsAreOnByDefaultAndGateOnlyTheirExperimentalSites()
     {
         // The family plugin is the master switch (on by default); each experimental site has its own switch.
-        foreach (string family in new[] { ChanSourceFamilies.Vichan, ChanSourceFamilies.Jschan })
+        foreach (string family in new[] { ChanSourceFamilies.Vichan, ChanSourceFamilies.Jschan, ChanSourceFamilies.ExperimentalImageboards })
         {
             Assert.False(ExperimentalSourceActivationPolicy.IsDisabledByDefault(family));
             Assert.True(ExperimentalSourceActivationPolicy.InitiallyEnabled(family));
@@ -84,6 +84,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         // Strict provider-hash policy is a property of the source and follows it into the family.
         foreach ((string owner, string source, bool strict) in new[] { (ChanSourceFamilies.Vichan, "uboachan", true),
             (ChanSourceFamilies.Vichan, "sushichan", true), (ChanSourceFamilies.Vichan, "dobrochan", true), (ChanSourceFamilies.Jschan, "zzzchan", true),
+            (ChanSourceFamilies.ExperimentalImageboards, "kissu", true), (ChanSourceFamilies.ExperimentalImageboards, "tvchan", true),
             (ChanSourceFamilies.Vichan, "wizchan", false), (ChanSourceFamilies.Vichan, "leftypol", false) })
         {
             Assert.Equal(strict, ExperimentalSourceActivationPolicy.IsStrictExperimentalSource(owner, source));
@@ -534,11 +535,11 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         string[] manifests = Directory.GetFiles(Path.Combine(app, "plugins"), "*.plugin.json");
         // Danbooru, the e621/e926 family, Gelbooru 0.2, Moebooru and Philomena are official post-search bundles.
         // The vichan and jschan family bundles replace the six single-site bundles of 1.0.x.
-        Assert.Equal(22, manifests.Length);
+        Assert.Equal(23, manifests.Length);
         foreach (string name in new[] { "Lainchan", "Leftypol", "SushiChan", "Uboachan", "Wizchan", "Dobrochan", "Zzzchan", "AnonImageboards", "GuroCx" })
             Assert.DoesNotContain(manifests, path => Path.GetFileName(path) == "MeowChan.Plugin." + name + ".plugin.json");
         foreach (string name in new[] { "SevenChan", "BbwChan", "EightchanMoe", "Fchan", "CapybaraChan", "Danbooru", "E621",
-            "Gelbooru02", "Moebooru", "Philomena", "VichanFamily", "JschanFamily" })
+            "Gelbooru02", "Moebooru", "Philomena", "VichanFamily", "JschanFamily", "ExperimentalImageboards" })
             Assert.Contains(manifests, path => Path.GetFileName(path) == "MeowChan.Plugin." + name + ".plugin.json");
         string cache = Path.Combine(host.ProfileDirectory, "plugin-cache", "artifacts");
         int priorArtifacts = Directory.Exists(cache) ? Directory.GetDirectories(cache).Length : 0;
@@ -554,7 +555,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.NotNull(host.Plugins);
         Assert.Empty(host.Plugins.Warnings);
         // A booru post-search source is served by the booru host services, never as a chan board adapter.
-        Assert.Equal("2ch,4chan,8kun,bbwchan,capybarachan,dobrochan,eightchanmoe,endchan,fchan,kohlchan,lainchan,leftypol,magrathea,sevenchan,sushichan,uboachan,wizchan,zzzchan", string.Join(",", host.Plugins.Sources.Select(source => source.Name).Order()));
+        Assert.Equal("2ch,39chan,4chan,8kun,alogs,anthro,arisuchan,averi,bandada,bbwchan,capybarachan,cuatrochan,diochan,dobrochan,eightchanmoe,endchan,erischan,fchan,fourchonme,gnfos,heolkek,induschan,junkuchan,kissu,kohlchan,lainchan,leftypol,magrathea,marzichan,mintboard,netherchan,nichan,ourchan,ponyville,qa2triots,rainchan,sevenchan,smuglo,sportschan,sushichan,thesquarty,tvchan,uboachan,wapchan,wired7,wizchan,ziemniachan,zzzchan", string.Join(",", host.Plugins.Sources.Select(source => source.Name).Order()));
         AssertNewSourceRouting(host);
         Assert.Empty(fixture.Requests);
         Assert.Equal(0, fixture.Unexpected);
@@ -601,6 +602,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
                 "8kun" => "meowchan.official.8kun",
                 "lainchan" or "wizchan" or "leftypol" or "uboachan" or "sushichan" or "dobrochan" => ChanSourceFamilies.Vichan,
                 "zzzchan" => ChanSourceFamilies.Jschan,
+                _ when ChanSourceFamilies.NewProfileOnlySources.Contains(source.Name) => ChanSourceFamilies.ExperimentalImageboards,
                 "kohlchan" => "meowchan.source.kohlchan",
                 "endchan" or "magrathea" => "meowchan.source.endchan",
                 "2ch" => "meowchan.source.2ch",
@@ -624,6 +626,10 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         // Routing itself remains passive and must not need metadata or a production worker.
         foreach (var route in new[]
         {
+            (Source: "kissu", Input: "https://original.kissu.moe/demo/", Kind: SourceResourceKind.Board, Canonical: "https://original.kissu.moe/demo/"),
+            (Source: "kissu", Input: "https://original.kissu.moe/demo/res/123.html#123", Kind: SourceResourceKind.Thread, Canonical: "https://original.kissu.moe/demo/res/123.html"),
+            (Source: "tvchan", Input: "https://tvch.moe/demo/", Kind: SourceResourceKind.Board, Canonical: "https://tvch.moe/demo/"),
+            (Source: "tvchan", Input: "https://tvch.moe/demo/res/123.html", Kind: SourceResourceKind.Thread, Canonical: "https://tvch.moe/demo/res/123.html"),
             (Source: "kohlchan", Input: "https://kohlchan.net/demo/", Kind: SourceResourceKind.Board, Canonical: "https://kohlchan.net/demo/"),
             (Source: "kohlchan", Input: "https://kohlchan.net/demo/res/123.html", Kind: SourceResourceKind.Thread, Canonical: "https://kohlchan.net/demo/res/123.html"),
             (Source: "wizchan", Input: "https://wizchan.org/demo/", Kind: SourceResourceKind.Board, Canonical: "https://wizchan.org/demo/"),

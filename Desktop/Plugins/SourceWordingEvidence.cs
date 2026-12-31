@@ -97,6 +97,10 @@ internal static class SourceWordingEvidence
                     ("uboachan", new(SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Beta, "sources.maturityHint.uboachan")),
                     ("wizchan", new(SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Experimental)),
                     ("dobrochan", new(SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Beta, "sources.maturityHint.dobrochan")))),
+            ["meowchan.source.experimentalimageboards"] = new("MeowChan.Plugin.ExperimentalImageboards.plugin.json",
+                "447224248eaaf11098436a1f63cd2494d1f3569f86641df94589a6b1fb3bdbdb",
+                Rules(ChanSourceFamilies.NewProfileOnlySources.Select(id => (id,
+                    new BundledSourceRule(SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Experimental))).ToArray())),
             ["meowchan.source.jschan"] = new("MeowChan.Plugin.JschanFamily.plugin.json",
                 "416abd0aba5887efbe7886172ec9e06672757ab16939d4480a49a76d1866cf69",
                 Rules(

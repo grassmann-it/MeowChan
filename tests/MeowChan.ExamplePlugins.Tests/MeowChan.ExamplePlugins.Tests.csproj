@@ -19,6 +19,7 @@
     <ProjectReference Include="../../plugins/Examples/AnimationFormatFilter/MeowChan.AnimationFormatFilter.csproj" />
     <ProjectReference Include="../../plugins/Examples/PngMetadataFilter/MeowChan.PngMetadataFilter.csproj" />
     <ProjectReference Include="../../plugins/Examples/Dvach/MeowChan.Plugin.Dvach.csproj" />
+    <ProjectReference Include="../../plugins/Examples/ExperimentalImageboards/MeowChan.Plugin.ExperimentalImageboards.csproj" />
     <ProjectReference Include="../../plugins/Examples/JschanFamily/MeowChan.Plugin.JschanFamily.csproj" />
     <ProjectReference Include="../../plugins/Examples/SevenChan/MeowChan.Plugin.SevenChan.csproj" />
     <ProjectReference Include="../../plugins/Examples/BbwChan/MeowChan.Plugin.BbwChan.csproj" />

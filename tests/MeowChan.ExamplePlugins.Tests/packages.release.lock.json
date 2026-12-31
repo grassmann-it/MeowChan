@@ -129,6 +129,12 @@
           "MeowChan.PluginSdk": "[1.2.2, )"
         }
       },
+      "meowchan.plugin.experimentalimageboards": {
+        "type": "Project",
+        "dependencies": {
+          "MeowChan.PluginSdk": "[1.2.2, )"
+        }
+      },
       "meowchan.plugin.fchan": {
         "type": "Project",
         "dependencies": {

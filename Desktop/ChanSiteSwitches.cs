@@ -58,9 +58,18 @@ internal sealed class ChanSiteSwitches
             Load();
             if (IsUnreadable) return false;
             if (_bundledDefaults) return true;
+            // Older profiles already carry BundledDefaults. Record the new sites only on profile creation.
+            Dictionary<string, bool> next = new(_enabled, StringComparer.Ordinal);
+            foreach (string sourceId in ChanSourceFamilies.NewProfileOnlySources)
+                next.TryAdd(SiteKey(ChanSourceFamilies.ExperimentalImageboards, sourceId), true);
             _bundledDefaults = true;
-            if (!Write(_enabled, _migrated)) _bundledDefaults = false;
-            return _bundledDefaults;
+            if (!Write(next, _migrated))
+            {
+                _bundledDefaults = false;
+                return false;
+            }
+            _enabled = next;
+            return true;
         }
     }
 
@@ -72,7 +81,7 @@ internal sealed class ChanSiteSwitches
     {
         if (!ChanSourceFamilies.IsFamily(pluginId)) return true;
         if (requiresOptIn) return IsEnabled(UpgradeKey(pluginId, sourceId), defaultEnabled: false);
-        return IsEnabled(sourceId, ChanSourceFamilies.DefaultEnabled(pluginId, sourceId, UsesBundledDefaults));
+        return IsEnabled(SiteKey(pluginId, sourceId), ChanSourceFamilies.DefaultEnabled(pluginId, sourceId, UsesBundledDefaults));
     }
 
     internal static bool HasBooruSwitch(string sourceId) =>
@@ -83,6 +92,10 @@ internal sealed class ChanSiteSwitches
     internal bool IsBooruEnabled(string sourceId, string? upgradeOwner = null) => upgradeOwner is not null
         ? IsEnabled(UpgradeKey(upgradeOwner, sourceId), defaultEnabled: false)
         : !HasBooruSwitch(sourceId) || IsEnabled(sourceId, DefaultBooruEnabled(sourceId, UsesBundledDefaults));
+
+    // Keep an unrelated local family's site of the same name independent of the bundled choice.
+    private static string SiteKey(string owner, string sourceId) =>
+        owner == ChanSourceFamilies.ExperimentalImageboards ? owner + ":" + sourceId : sourceId;
 
     private static string UpgradeKey(string owner, string sourceId) => "bundled-opt-in:" + owner + ":" + sourceId;
 
@@ -106,7 +119,7 @@ internal sealed class ChanSiteSwitches
 
     /// <summary>Stores the user's choice for one site of a family plugin. False for other plugins, an unreadable file or a write failure.</summary>
     internal bool SetEnabled(string pluginId, string sourceId, bool enabled, bool requiresOptIn = false) =>
-        ChanSourceFamilies.IsFamily(pluginId) && SetEnabled(requiresOptIn ? UpgradeKey(pluginId, sourceId) : sourceId, enabled);
+        ChanSourceFamilies.IsFamily(pluginId) && SetEnabled(requiresOptIn ? UpgradeKey(pluginId, sourceId) : SiteKey(pluginId, sourceId), enabled);
 
     internal bool SetBooruEnabled(string sourceId, bool enabled, string? upgradeOwner = null) =>
         HasBooruSwitch(sourceId) && SetEnabled(upgradeOwner is null ? sourceId : UpgradeKey(upgradeOwner, sourceId), enabled);

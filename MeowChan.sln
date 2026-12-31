@@ -77,6 +77,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.Dvach", "pl
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.MetadataFilters.Tests", "tests/MeowChan.MetadataFilters.Tests/MeowChan.MetadataFilters.Tests.csproj", "{BFFD6CC9-7931-57EB-9461-CD672E079471}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.ExperimentalImageboards", "plugins/Examples/ExperimentalImageboards/MeowChan.Plugin.ExperimentalImageboards.csproj", "{833748F9-B1E8-4218-923A-05963718315B}"
+EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.JschanFamily", "plugins/Examples/JschanFamily/MeowChan.Plugin.JschanFamily.csproj", "{8B32E333-E62E-5C1B-AE0A-049126FF8383}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.ImageHeader.Tests", "tests/MeowChan.ImageHeader.Tests/MeowChan.ImageHeader.Tests.csproj", "{07D8E546-C44E-5DDE-AC7D-AD290F90B6AD}"
@@ -120,9 +122,13 @@ Global
 		{07D8E546-C44E-5DDE-AC7D-AD290F90B6AD}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{07D8E546-C44E-5DDE-AC7D-AD290F90B6AD}.Release|Any CPU.Build.0 = Release|Any CPU
 		{8B32E333-E62E-5C1B-AE0A-049126FF8383}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{833748F9-B1E8-4218-923A-05963718315B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{8B32E333-E62E-5C1B-AE0A-049126FF8383}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{833748F9-B1E8-4218-923A-05963718315B}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{8B32E333-E62E-5C1B-AE0A-049126FF8383}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{833748F9-B1E8-4218-923A-05963718315B}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{8B32E333-E62E-5C1B-AE0A-049126FF8383}.Release|Any CPU.Build.0 = Release|Any CPU
+		{833748F9-B1E8-4218-923A-05963718315B}.Release|Any CPU.Build.0 = Release|Any CPU
 		{A4E81481-F30D-5BED-9981-C802BAC2ACE2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{A4E81481-F30D-5BED-9981-C802BAC2ACE2}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A4E81481-F30D-5BED-9981-C802BAC2ACE2}.Release|Any CPU.ActiveCfg = Release|Any CPU

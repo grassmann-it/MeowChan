@@ -31,12 +31,14 @@ internal static class ExperimentalSourceActivationPolicy
     private static readonly IReadOnlyDictionary<string, string[]> FamilySources = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
         [ChanSourceFamilies.Vichan] = ["leftypol", "sushichan", "uboachan", "wizchan", "dobrochan"],
-        [ChanSourceFamilies.Jschan] = ["zzzchan"]
+        [ChanSourceFamilies.Jschan] = ["zzzchan"],
+        [ChanSourceFamilies.ExperimentalImageboards] = [.. ChanSourceFamilies.NewProfileOnlySources]
     };
 
     // Strict provider-integrity checks are configured per source independently of maturity.
     internal static bool IsStrictExperimentalSource(string pluginOwnerId, string sourceId) =>
-        IsEligible(pluginOwnerId, sourceId) && sourceId is "2ch" or "uboachan" or "zzzchan" or "sushichan" or "dobrochan";
+        IsEligible(pluginOwnerId, sourceId) && (pluginOwnerId == ChanSourceFamilies.ExperimentalImageboards
+            || sourceId is "2ch" or "uboachan" or "zzzchan" or "sushichan" or "dobrochan");
 
     internal static bool RequestsMismatchPermission(string pluginOwnerId, string sourceId) =>
         IsEligible(pluginOwnerId, sourceId) && !IsStrictExperimentalSource(pluginOwnerId, sourceId);

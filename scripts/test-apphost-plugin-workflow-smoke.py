@@ -66,7 +66,7 @@ class PluginWorkflowRunnerTests(unittest.TestCase):
         probe = ast.parse((repository / 'tests/PluginDeliverySmoke/sdk_free_worker_probe.py').read_text())
         expected = next(ast.literal_eval(node.value) for node in ast.walk(probe)
                         if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'expected_ids' for target in node.targets))
-        self.assertEqual(22, len(expected))
+        self.assertEqual(23, len(expected))
         self.assertEqual(set(expected.values()), runner.PLUGIN_IDS)
         # The probe and apphost can agree while the packaging graph delivers a different set.
         delivery = ET.parse(repository / 'packaging/PluginDelivery.targets')
@@ -111,11 +111,11 @@ class PluginWorkflowRunnerTests(unittest.TestCase):
         self.assertEqual(booru, documented)
         chan = runner.PLUGIN_IDS - filters - booru.keys()
         self.assertEqual(5, len(filters))
-        self.assertEqual(12, len(chan))
+        self.assertEqual(13, len(chan))
         sources = {site for value in chan for site in runner.FAMILY_SITES.get(value, (value.rsplit('.', 1)[1],))}
-        self.assertEqual(17, len(sources))
+        self.assertEqual(48, len(sources))
         self.assertEqual(sources, cs_array('ApphostChanSourceIds'))
-        self.assertEqual(16, len(runner.FIXTURE_ENABLED_PLUGIN_IDS))
+        self.assertEqual(17, len(runner.FIXTURE_ENABLED_PLUGIN_IDS))
         self.assertTrue(booru.keys() <= runner.FIXTURE_ENABLED_PLUGIN_IDS)
 
     def test_packed_apphost_binds_all_delivered_manifests_via_shared_inventory(self):

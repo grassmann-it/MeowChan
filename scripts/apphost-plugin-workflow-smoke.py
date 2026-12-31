@@ -41,12 +41,20 @@ PLUGIN_IDS = {
     'meowchan.source.vichan', 'meowchan.source.kohlchan',
     'meowchan.source.endchan', 'meowchan.example.image-dimensions', 'meowchan.filter.file-rules',
     'meowchan.filter.hash-blocklist', 'meowchan.filter.animation-format', 'meowchan.filter.png-metadata',
-    'meowchan.source.2ch', 'meowchan.source.jschan', 'meowchan.source.sevenchan',
+    'meowchan.source.2ch', 'meowchan.source.jschan', 'meowchan.source.experimentalimageboards', 'meowchan.source.sevenchan',
     'meowchan.source.bbwchan', 'meowchan.source.capybarachan', 'meowchan.source.eightchanmoe', 'meowchan.source.fchan',
 }
 # Sites of the engine-family plugins; every other chan plugin serves the source named by its ID.
-FAMILY_SITES = {'meowchan.source.vichan': ('lainchan', 'leftypol', 'sushichan', 'uboachan', 'wizchan', 'dobrochan'),
-                'meowchan.source.jschan': ('zzzchan',)}
+FAMILY_SITES = {'meowchan.source.endchan': ('endchan', 'magrathea'),
+                'meowchan.source.vichan': ('lainchan', 'leftypol', 'sushichan', 'uboachan', 'wizchan', 'dobrochan'),
+                'meowchan.source.jschan': ('zzzchan',),
+                'meowchan.source.experimentalimageboards': (
+                    'kissu', 'tvchan', 'fourchonme', 'cuatrochan', 'wired7',
+                    'nichan', 'diochan', 'netherchan', 'rainchan', 'gnfos',
+                    'ponyville', 'thesquarty', 'arisuchan', 'qa2triots', 'alogs',
+                    'bandada', 'induschan', 'junkuchan', 'marzichan', 'smuglo',
+                    'ziemniachan', 'sportschan', 'ourchan', 'erischan', 'anthro',
+                    'heolkek', 'averi', 'mintboard', '39chan', 'wapchan')}
 
 
 def source_owner(source):

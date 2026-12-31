@@ -12,8 +12,8 @@ namespace MeowChan.Desktop;
 // Shared test oracles: compiled into the Debug apphost or the external test executables, never Release MeowChan.
 internal static class ApphostAcceptanceAssertions
 {
-    // Exact delivery inventory: 12 chan plugins serving 17 chan sources
-    // (two engine families with several sites each), five post-search bundles serving nine Booru sites, and five filters.
+    // Exact delivery inventory: 13 chan plugins serving 48 chan sources,
+    // five post-search bundles serving nine Booru sites, and five filters.
     internal static readonly string[] ApphostBundledPluginIds =
     {
         "meowchan.official.4chan", "meowchan.official.8kun", "meowchan.official.danbooru",
@@ -21,16 +21,26 @@ internal static class ApphostAcceptanceAssertions
         "meowchan.source.vichan", "meowchan.source.kohlchan",
         "meowchan.source.endchan", "meowchan.example.image-dimensions", "meowchan.filter.file-rules",
         "meowchan.filter.hash-blocklist", "meowchan.filter.animation-format", "meowchan.filter.png-metadata",
-        "meowchan.source.2ch", "meowchan.source.jschan", "meowchan.source.sevenchan",
+        "meowchan.source.2ch", "meowchan.source.jschan", "meowchan.source.experimentalimageboards", "meowchan.source.sevenchan",
         "meowchan.source.bbwchan", "meowchan.source.capybarachan", "meowchan.source.eightchanmoe", "meowchan.source.fchan",
     };
-    // Family plugins are on by default; their experimental sites start off behind their own site switch.
+    // Family plugins are on by default. Per-site choices depend on the profile.
     internal static readonly string[] ApphostDefaultOffPluginIds =
     {
         "meowchan.source.kohlchan", "meowchan.source.endchan", "meowchan.source.2ch", "meowchan.source.sevenchan",
         "meowchan.source.bbwchan", "meowchan.source.eightchanmoe", "meowchan.source.fchan", "meowchan.source.capybarachan",
     };
-    internal static readonly string[] ApphostChanSourceIds = { "2ch", "4chan", "8kun", "bbwchan", "capybarachan", "dobrochan", "eightchanmoe", "endchan", "fchan", "kohlchan", "lainchan", "leftypol", "magrathea", "sevenchan", "sushichan", "uboachan", "wizchan", "zzzchan" };
+    internal static readonly string[] ApphostChanSourceIds =
+    {
+        "2ch", "39chan", "4chan", "8kun", "alogs", "anthro",
+        "arisuchan", "averi", "bandada", "bbwchan", "capybarachan", "cuatrochan",
+        "diochan", "dobrochan", "eightchanmoe", "endchan", "erischan", "fchan",
+        "fourchonme", "gnfos", "heolkek", "induschan", "junkuchan", "kissu",
+        "kohlchan", "lainchan", "leftypol", "magrathea", "marzichan", "mintboard",
+        "netherchan", "nichan", "ourchan", "ponyville", "qa2triots", "rainchan",
+        "sevenchan", "smuglo", "sportschan", "sushichan", "thesquarty", "tvchan",
+        "uboachan", "wapchan", "wired7", "wizchan", "ziemniachan", "zzzchan"
+    };
 
     private static readonly IReadOnlyDictionary<string, string[]> ApphostBooruSources = new Dictionary<string, string[]>
     {
@@ -47,6 +57,7 @@ internal static class ApphostAcceptanceAssertions
 
     /// <summary>The plugin that serves a delivered chan source: its family for a family site, else its own plugin.</summary>
     internal static string ApphostSourceOwner(string sourceId) => sourceId == "dobrochan" ? ChanSourceFamilies.Vichan
+        : ChanSourceFamilies.NewProfileOnlySources.Contains(sourceId) ? ChanSourceFamilies.ExperimentalImageboards
         : sourceId == "magrathea" ? "meowchan.source.endchan"
         : ChanSourceFamilies.Replaced.FirstOrDefault(pair => pair.Value.SourceId == sourceId).Value.Family ?? "meowchan.source." + sourceId;
 

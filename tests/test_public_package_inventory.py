@@ -27,8 +27,8 @@ class PublicPackageInventoryTests(unittest.TestCase):
                        for value in node.attrib['Include'].split(';')]
 
     def test_build_allowlist_is_explicit_and_matches_project_identities(self):
-        self.assertEqual(len(package.PLUGINS), 22)
-        self.assertEqual(len(package.SOURCES), 16)
+        self.assertEqual(len(package.PLUGINS), 23)
+        self.assertEqual(len(package.SOURCES), 17)
         self.assertEqual(set(package.PLUGINS), set(self.properties['_ShippedPluginAssemblies'].split(';')))
         self.assertEqual(set(package.SOURCES), set(self.properties['_PluginExampleSourceNames'].split(';')))
         self.assertEqual(len(self.projects), len(package.PLUGINS))
@@ -44,7 +44,7 @@ class PublicPackageInventoryTests(unittest.TestCase):
         self.assertCountEqual([Path(path).name for path in self.sources], package.SOURCES)
         source_paths = [path.removeprefix('$(_PluginRepositoryRoot)') for path in self.sources]
         examples = [path for path in source_paths if path.startswith('plugins/Examples/')]
-        self.assertEqual(len(examples), 15)
+        self.assertEqual(len(examples), 16)
         self.assertEqual([path for path in source_paths if path not in examples],
                          ['plugins/Official/Szurubooru/Szurubooru.cs'])
 

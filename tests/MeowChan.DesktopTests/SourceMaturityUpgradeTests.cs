@@ -61,16 +61,16 @@ public sealed class SourceMaturityUpgradeTests
         "4chan", "8kun", "lainchan", "danbooru", "e926"
     ];
 
-    private static readonly string[] AllTwentySevenBundledSources =
+    private static readonly string[] AllBundledSources =
     [
         // Stable (4 newly promoted Boorus + 3 already unlabeled Chans)
         "danbooru", "aibooru", "e621", "e926", "4chan", "8kun", "lainchan",
         // Beta (5 Boorus + 6 Chans)
         "konachan", "yandere", "safebooruorg", "gelbooru", "derpibooru",
         "sushichan", "uboachan", "dobrochan", "zzzchan", "bbwchan", "capybarachan",
-        // Experimental (9 Chans)
+        // Experimental (39 Chans)
         "2ch", "kohlchan", "leftypol", "wizchan", "endchan", "magrathea",
-        "sevenchan", "eightchanmoe", "fchan"
+        "sevenchan", "eightchanmoe", "fchan", .. ChanSourceFamilies.NewProfileOnlySources
     ];
 
     private static readonly (string Owner, string SourceId, string Url)[] StrictSources =
@@ -79,6 +79,8 @@ public sealed class SourceMaturityUpgradeTests
         (ChanSourceFamilies.Vichan, "uboachan", "https://uboachan.net/demo/res/123.html"),
         (ChanSourceFamilies.Vichan, "dobrochan", "https://rf.dobrochan.net/vichan/demo/res/123.html"),
         (ChanSourceFamilies.Jschan, "zzzchan", "https://zzzchan.xyz/demo/thread/123.html"),
+        (ChanSourceFamilies.ExperimentalImageboards, "kissu", "https://original.kissu.moe/demo/res/123.html"),
+        (ChanSourceFamilies.ExperimentalImageboards, "tvchan", "https://tvch.moe/demo/res/123.html"),
         (DvachPluginId, "2ch", "https://2ch.su/demo/res/123.html")
     ];
 
@@ -245,7 +247,7 @@ public sealed class SourceMaturityUpgradeTests
             Assert.True(host.Plugins!.SiteSwitches.UsesBundledDefaults);
 
             IReadOnlyList<BundledSourceInfo> sources = host.GetBundledSources();
-            Assert.Equal(AllTwentySevenBundledSources.Order(StringComparer.Ordinal),
+            Assert.Equal(AllBundledSources.Order(StringComparer.Ordinal),
                 sources.Select(item => item.SourceId).Order(StringComparer.Ordinal));
             Assert.False(Assert.Single(sources, item => item.SourceId == "gelbooru").IsEnabledNow);
             Assert.All(sources.Where(item => item.SourceId != "gelbooru"),
@@ -276,7 +278,7 @@ public sealed class SourceMaturityUpgradeTests
             Assert.True(host.Plugins!.SiteSwitches.UsesBundledDefaults);
 
             IReadOnlyList<BundledSourceInfo> sources = host.GetBundledSources();
-            Assert.Equal(AllTwentySevenBundledSources.Length, sources.Count);
+            Assert.Equal(AllBundledSources.Length, sources.Count);
             foreach (BundledSourceInfo source in sources)
             {
                 bool expected = source.SourceId != "gelbooru" && !optedOut.Contains(source.SourceId, StringComparer.Ordinal);
@@ -438,7 +440,7 @@ public sealed class SourceMaturityUpgradeTests
     }
 
     // -------------------------------------------------------------------------
-    // 4. All 5 strict sources ignore stale saved grants and refuse new grants
+    // 4. All 7 strict sources ignore stale saved grants and refuse new grants
     //    across restarts, Promotion and Demotion.
     // -------------------------------------------------------------------------
     [Fact]
@@ -448,7 +450,7 @@ public sealed class SourceMaturityUpgradeTests
         string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
         string downloads = Directory.CreateDirectory(Path.Combine(root.Path, "downloads")).FullName;
 
-        // Seed hand-edited/stale mismatch grants for all 5 strict sources.
+        // Seed hand-edited/stale mismatch grants for all 7 strict sources.
         SourceMediaIntegrityPermission[] stalePermissions = StrictSources
             .Select(item => new SourceMediaIntegrityPermission(item.Owner, item.SourceId, true, 1))
             .ToArray();
@@ -504,7 +506,7 @@ public sealed class SourceMaturityUpgradeTests
 
             foreach (var (owner, sourceId, _) in StrictSources)
             {
-                bool expectedActive = sourceId != "dobrochan";
+                bool expectedActive = sourceId is not ("dobrochan" or "kissu" or "tvchan");
                 AssertPolicyState(host, owner, sourceId, isActive: expectedActive, isGranted: false, effectiveMismatch: false);
                 Assert.True(ExperimentalSourceActivationPolicy.IsStrictExperimentalSource(owner, sourceId));
                 Assert.False(ExperimentalSourceActivationPolicy.RequestsMismatchPermission(owner, sourceId));
@@ -533,6 +535,7 @@ public sealed class SourceMaturityUpgradeTests
         [
             (ChanSourceFamilies.Vichan, "MeowChan.Plugin.VichanFamily.plugin.json", true),
             (ChanSourceFamilies.Jschan, "MeowChan.Plugin.JschanFamily.plugin.json", true),
+            (ChanSourceFamilies.ExperimentalImageboards, "MeowChan.Plugin.ExperimentalImageboards.plugin.json", true),
             (DvachPluginId, "MeowChan.Plugin.Dvach.plugin.json", true)
         ];
 
@@ -1752,7 +1755,7 @@ public sealed class SourceMaturityUpgradeTests
     private static void AssertExistingProfileDefaults(DesktopSessionHost host)
     {
         IReadOnlyList<BundledSourceInfo> sources = host.GetBundledSources();
-        Assert.Equal(AllTwentySevenBundledSources.Order(StringComparer.Ordinal),
+        Assert.Equal(AllBundledSources.Order(StringComparer.Ordinal),
             sources.Select(item => item.SourceId).Order(StringComparer.Ordinal));
         foreach (BundledSourceInfo source in sources)
         {

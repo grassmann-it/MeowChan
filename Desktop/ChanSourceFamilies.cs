@@ -13,12 +13,22 @@ internal static class ChanSourceFamilies
 {
     internal const string Vichan = "meowchan.source.vichan";
     internal const string Jschan = "meowchan.source.jschan";
+    internal const string ExperimentalImageboards = "meowchan.source.experimentalimageboards";
+    internal static IReadOnlyList<string> NewProfileOnlySources { get; } = Array.AsReadOnly(new[]
+    {
+        "kissu", "tvchan", "fourchonme", "cuatrochan", "wired7", "nichan",
+        "diochan", "netherchan", "rainchan", "gnfos", "ponyville", "thesquarty",
+        "arisuchan", "qa2triots", "alogs", "bandada", "induschan", "junkuchan",
+        "marzichan", "smuglo", "ziemniachan", "sportschan", "ourchan", "erischan",
+        "anthro", "heolkek", "averi", "mintboard", "39chan", "wapchan"
+    });
 
     /// <summary>Known sites per family. A site that a (local, edited) family build adds beyond this list starts off.</summary>
     private static readonly IReadOnlyDictionary<string, string[]> Sites = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
         [Vichan] = ["lainchan", "leftypol", "sushichan", "uboachan", "wizchan", "dobrochan"],
-        [Jschan] = ["zzzchan"]
+        [Jschan] = ["zzzchan"],
+        [ExperimentalImageboards] = [.. NewProfileOnlySources]
     };
 
     /// <summary>The single-site bundles of 1.0.x that a family replaced: old plugin ID → (family, unchanged source ID).</summary>
@@ -41,6 +51,6 @@ internal static class ChanSourceFamilies
 
     /// <summary>Known bundled sites are enabled for new profiles. Existing profiles retain their previous defaults.</summary>
     internal static bool DefaultEnabled(string pluginId, string sourceId, bool bundledDefaults = false) =>
-        Sites.TryGetValue(pluginId, out string[]? sites) && sites.Contains(sourceId, StringComparer.Ordinal)
+        pluginId != ExperimentalImageboards && Sites.TryGetValue(pluginId, out string[]? sites) && sites.Contains(sourceId, StringComparer.Ordinal)
         && (bundledDefaults || !ExperimentalSourceActivationPolicy.IsEligible(pluginId, sourceId));
 }

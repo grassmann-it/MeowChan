@@ -46,6 +46,8 @@ public sealed class BundledSourceWordingEvidenceTests : IDisposable
         { "meowchan.source.endchan", "MeowChan.Plugin.Endchan", "magrathea" },
         { "meowchan.source.sevenchan", "MeowChan.Plugin.SevenChan", "sevenchan" },
         { "meowchan.source.eightchanmoe", "MeowChan.Plugin.EightchanMoe", "eightchanmoe" },
+        { "meowchan.source.experimentalimageboards", "MeowChan.Plugin.ExperimentalImageboards", "kissu" },
+        { "meowchan.source.experimentalimageboards", "MeowChan.Plugin.ExperimentalImageboards", "tvchan" },
         { "meowchan.source.fchan", "MeowChan.Plugin.Fchan", "fchan" }
     };
 
@@ -101,6 +103,8 @@ public sealed class BundledSourceWordingEvidenceTests : IDisposable
                  ("uboachan", SourceWordingMaturity.Beta, "sources.maturityHint.uboachan"),
                  ("wizchan", SourceWordingMaturity.Experimental, null),
                  ("dobrochan", SourceWordingMaturity.Beta, "sources.maturityHint.dobrochan")]),
+            ("meowchan.source.experimentalimageboards", "MeowChan.Plugin.ExperimentalImageboards", false, true,
+                ChanSourceFamilies.NewProfileOnlySources.Select(id => (id, SourceWordingMaturity.Experimental, (string?)null)).ToArray()),
             ("meowchan.source.jschan", "MeowChan.Plugin.JschanFamily", true, false,
                 [("zzzchan", SourceWordingMaturity.Beta, "sources.maturityHint.zzzchan")]),
             ("meowchan.source.2ch", "MeowChan.Plugin.Dvach", false, true,
@@ -175,11 +179,11 @@ public sealed class BundledSourceWordingEvidenceTests : IDisposable
             }
         }
 
-        Assert.Equal(27, total);
+        Assert.Equal(57, total);
         Assert.Equal(4, stable);
         Assert.Equal(3, unclassified);
         Assert.Equal(11, beta);
-        Assert.Equal(9, experimental);
+        Assert.Equal(39, experimental);
     }
 
     [Theory]

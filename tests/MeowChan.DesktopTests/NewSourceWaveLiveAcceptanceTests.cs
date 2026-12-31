@@ -83,7 +83,7 @@ public sealed class NewSourceWaveLiveAcceptanceTests(ITestOutputHelper output)
             result.PluginCount = installed.Plugins.Count;
             result.SourceCount = plugins.Sources.Count;
             result.EditableSourceCount = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "plugins"), "*.cs", SearchOption.AllDirectories).Length;
-            Assert.Equal(22, result.PluginCount); Assert.Equal(18, result.SourceCount); Assert.Equal(16, result.EditableSourceCount);
+            Assert.Equal(23, result.PluginCount); Assert.Equal(48, result.SourceCount); Assert.Equal(17, result.EditableSourceCount);
             foreach (string id in NewSourceWaveLiveSelection.SourceIds)
             {
                 string pluginId = NewSourceWaveLiveSelection.ExpectedPluginId(id);

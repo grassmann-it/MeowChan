@@ -212,8 +212,8 @@ class PluginPackagingTests(unittest.TestCase):
                 try:
                     self.fixture(runtime)
                     report = PACKAGE.verify(self.root, runtime)
-                    self.assertEqual(22, report['plugins'])
-                    self.assertEqual(16, report['editable_sources'])
+                    self.assertEqual(23, report['plugins'])
+                    self.assertEqual(17, report['editable_sources'])
                 finally:
                     self.root = outer
 
@@ -226,12 +226,12 @@ class PluginPackagingTests(unittest.TestCase):
     def test_exact_bundled_inventory_includes_filters(self):
         self.assertEqual({'MeowChan.Plugin.FourChan', 'MeowChan.Plugin.EightKun', 'MeowChan.Plugin.Danbooru', 'MeowChan.Plugin.VichanFamily',
                           'MeowChan.Plugin.Kohlchan', 'MeowChan.ImageDimensionsFilter', 'MeowChan.Plugin.Endchan',
-                          'MeowChan.FileRulesFilter', 'MeowChan.HashBlocklistFilter', 'MeowChan.AnimationFormatFilter', 'MeowChan.PngMetadataFilter', 'MeowChan.Plugin.Dvach', 'MeowChan.Plugin.JschanFamily',
+                          'MeowChan.FileRulesFilter', 'MeowChan.HashBlocklistFilter', 'MeowChan.AnimationFormatFilter', 'MeowChan.PngMetadataFilter', 'MeowChan.Plugin.Dvach', 'MeowChan.Plugin.JschanFamily', 'MeowChan.Plugin.ExperimentalImageboards',
                           'MeowChan.Plugin.SevenChan', 'MeowChan.Plugin.BbwChan',
                           'MeowChan.Plugin.CapybaraChan', 'MeowChan.Plugin.EightchanMoe', 'MeowChan.Plugin.Fchan',
                           'MeowChan.Plugin.Gelbooru02', 'MeowChan.Plugin.Moebooru', 'MeowChan.Plugin.E621', 'MeowChan.Plugin.Philomena'}, set(PACKAGE.PLUGINS))
         self.assertEqual({'VichanFamily.cs', 'Kohlchan.cs', 'ImageDimensionsFilter.cs', 'Endchan.cs',
-                          'FileRulesFilter.cs', 'HashBlocklistFilter.cs', 'AnimationFormatFilter.cs', 'PngMetadataFilter.cs', 'Dvach.cs', 'JschanFamily.cs',
+                          'FileRulesFilter.cs', 'HashBlocklistFilter.cs', 'AnimationFormatFilter.cs', 'PngMetadataFilter.cs', 'Dvach.cs', 'JschanFamily.cs', 'ExperimentalImageboards.cs',
                           'SevenChan.cs', 'BbwChan.cs', 'CapybaraChan.cs', 'EightchanMoe.cs',
                           'Fchan.cs', 'Szurubooru.cs'}, set(PACKAGE.SOURCES))
         self.assertEqual(5, len(PACKAGE.RUNTIMES))
@@ -242,7 +242,7 @@ class PluginPackagingTests(unittest.TestCase):
         for assembly_name, source in ([('MeowChan.Plugin.Danbooru', 'Danbooru'), ('MeowChan.Plugin.E621', 'E621'), ('MeowChan.Plugin.Moebooru', 'Moebooru'), ('MeowChan.Plugin.Gelbooru02', 'Gelbooru02'),
                                       ('MeowChan.Plugin.Philomena', 'Philomena'), ('MeowChan.Plugin.VichanFamily', 'VichanFamily'), ('MeowChan.Plugin.Endchan', 'Endchan')] +
                 [('MeowChan.FileRulesFilter', 'FileRulesFilter'), ('MeowChan.HashBlocklistFilter', 'HashBlocklistFilter'), ('MeowChan.AnimationFormatFilter', 'AnimationFormatFilter'), ('MeowChan.PngMetadataFilter', 'PngMetadataFilter'),
-                 ('MeowChan.Plugin.Dvach', 'Dvach'), ('MeowChan.Plugin.JschanFamily', 'JschanFamily'),
+                 ('MeowChan.Plugin.Dvach', 'Dvach'), ('MeowChan.Plugin.JschanFamily', 'JschanFamily'), ('MeowChan.Plugin.ExperimentalImageboards', 'ExperimentalImageboards'),
                  ('MeowChan.Plugin.SevenChan', 'SevenChan'), ('MeowChan.Plugin.BbwChan', 'BbwChan'),
                  ('MeowChan.Plugin.CapybaraChan', 'CapybaraChan'), ('MeowChan.Plugin.EightchanMoe', 'EightchanMoe'), ('MeowChan.Plugin.Fchan', 'Fchan')]):
             with self.subTest(source=source):
