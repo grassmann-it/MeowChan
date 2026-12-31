@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
@@ -64,15 +65,23 @@ internal static partial class MediaPageChecks
             await UntilAsync(() => page.ShownEntries.Count == 3 && page.FilterRevision == page.PublishedFilterRevision);
             MediaCollectionSnapshot beforeCheck = await session.MediaCollections.ReadAsync();
             page.Grid.SelectedIndex = page.ShownEntries.ToList().FindIndex(entry => entry.PostId == "100");
-            Button check = C<Button>(page, "MediaCheckCollection");
-            await UntilAsync(() => check.IsEnabled);
-            if (check.IsEffectivelyVisible) SmokeActionClick.Execute(check);
+            const string checkId = "media.selection.collection-check";
+            Button? InlineCheck() => page.GetVisualDescendants().OfType<Button>()
+                .SingleOrDefault(b => b.Name == "MediaCheckCollection" && b.IsEffectivelyVisible);
+            await UntilAsync(() => InlineCheck()?.IsEffectivelyEnabled == true || page.SelectionMoreIds.Contains(checkId));
+            if (InlineCheck() is { } check)
+            {
+                Require(!page.SelectionMoreIds.Contains(checkId), "Check collection must be offered only once.");
+                SmokeActionClick.Execute(check);
+            }
             else
             {
                 Button more = C<Button>(page, "MediaSelectionMore");
                 MenuFlyout menu = (MenuFlyout)more.Flyout!;
                 menu.ShowAt(more);
-                SmokeActionClick.Execute(menu.Items.OfType<MenuItem>().Single(item => item.Name == check.Name));
+                await UntilAsync(() => menu.IsOpen && menu.Items.OfType<MenuItem>().Any(item =>
+                    item.Name == "MediaCheckCollection" && item.IsEffectivelyEnabled && item.IsEffectivelyVisible));
+                SmokeActionClick.Execute(menu.Items.OfType<MenuItem>().Single(item => item.Name == "MediaCheckCollection"));
             }
             await UntilAsync(() => shell.OwnedWindows.OfType<MediaCollectionsDialog>().Any(item => item.IsVisible));
             MediaCollectionsDialog picker = shell.OwnedWindows.OfType<MediaCollectionsDialog>().Single(item => item.IsVisible);
@@ -118,6 +127,8 @@ internal static partial class MediaPageChecks
             await UntilAsync(() => navigation.IsEffectivelyVisible && navigation.IsEffectivelyEnabled);
             SmokeActionClick.Execute(navigation);
             await UntilAsync(() => shell.MediaPageForTests is { IsEffectivelyVisible: true, Snapshot.Complete: true });
+            await WaitForMediaIndexAsync(shell.MediaPageForTests!);
+            Require(shell.MediaPageForTests!.ShownEntries.Count == 3, "The collection fixture must start with all three saved files.");
             await journey(shell, shell.MediaPageForTests!, session);
         }
 

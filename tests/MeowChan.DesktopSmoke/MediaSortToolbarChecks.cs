@@ -14,10 +14,10 @@ using MeowChan.Ratings;
 
 namespace MeowChan.DesktopSmoke;
 
-// MEOWCHAN_MEDIA_PAGE_ONLY, S3: the media toolbar is one row in two groups (search and filters left, the order right), the chosen order is
+// MEOWCHAN_MEDIA_PAGE_ONLY, S3: the media toolbar keeps search, filters, order and the view tools in one row. The chosen order is
 // handed to the shell for saving (and a saved one is restored without saving again), the random order is not kept, "show missing files"
-// is a filter (field of the section, chip in the chip row), the less important tools move under More on a narrow page while the order
-// stays, and the tag count / rating keys are made for the presentation off the UI thread. Behaviour of the real controls (the pure
+// is a filter (field of the section, chip in the chip row), Sort moves under More at the narrowest width,
+// and the tag count / rating keys are made for the presentation off the UI thread. Behaviour of the real controls (the pure
 // parts are unit tests: MediaSortToolbarContractTests). Private host window and profile; managed input only.
 internal static partial class MediaPageChecks
 {
@@ -32,7 +32,8 @@ internal static partial class MediaPageChecks
         List<(MediaLibrarySort Sort, MediaLibrarySortDirection Direction)> saved = new();
         MediaPage page = new(host.OpenArchiveReaderAsync) { SaveSortAsync = (sort, direction) => { saved.Add((sort, direction)); return Task.CompletedTask; } };
         // This fixture sweeps the toolbar's own width. The page journey covers the default open media panel.
-        page.ApplyLayout(page.PageLayout with { Panel = false }, save: false);
+        page.ApplyLayout(page.PageLayout with { Panel = false, TagList = false,
+            PanelClosedWide = page.PageLayout.PanelClosedWide.Set(page.CurrentWorkView, true) }, save: false);
         Window window = new() { Width = 1100, Height = 800, Content = page, Title = "Media sort toolbar — diagnostic", ShowInTaskbar = false };
         try
         {
@@ -58,15 +59,15 @@ internal static partial class MediaPageChecks
             // Layout: search, filters and the order in one group on the left, the view tools on the right, in one row.
             double X(Control control) => control.TranslatePoint(default, page.ToolbarRow)!.Value.X;
             double Y(Control control) => control.TranslatePoint(default, page.ToolbarRow)!.Value.Y;
-            // N6: every tool the stage still shows (the last one is More) lies inside the row; nothing is cut off at its right edge.
+            // N6: every visible tool must lie inside the row, including the joined sidebar switches.
             void RequireToolbarFits(string stage)
             {
                 page.UpdateLayout();
                 foreach (Control tool in new Control[] { search, filters, sort, direction, more })
-                    Require(!tool.IsVisible || X(tool) + tool.Bounds.Width <= page.ToolbarRow.Bounds.Width + 0.5,
+                    Require(!tool.IsEffectivelyVisible || X(tool) >= -0.5 && X(tool) + tool.Bounds.Width <= page.ToolbarRow.Bounds.Width + 0.5,
                         "The " + stage + " toolbar must show " + tool.Name + " completely: right edge " + (X(tool) + tool.Bounds.Width) + " of " + page.ToolbarRow.Bounds.Width);
                 foreach (Control tool in new Control[] { C<ToggleButton>(page, "MediaBooruMode"), C<ToggleButton>(page, "MediaPanelToggle"), layout, focus, refresh })
-                    Require(!tool.IsVisible || X(tool) + tool.Bounds.Width <= page.ToolbarRow.Bounds.Width + 0.5,
+                    Require(!tool.IsEffectivelyVisible || X(tool) >= -0.5 && X(tool) + tool.Bounds.Width <= page.ToolbarRow.Bounds.Width + 0.5,
                         "The " + stage + " toolbar must show " + tool.Name + " completely.");
             }
             async Task CheckAdaptiveActionsAsync(string stage)
@@ -94,7 +95,9 @@ internal static partial class MediaPageChecks
                     await UntilAsync(() => menu.IsOpen && menu.Items.OfType<MenuItem>()
                         .Any(item => item.IsEffectivelyVisible && item.Bounds.Width > 0 && item.Bounds.Height > 0));
                     MenuItem[] visible = menu.Items.OfType<MenuItem>().Where(item => item.IsEffectivelyVisible && item.Name != "MediaMenuSection").ToArray();
-                    Require(visible.Length == overflow.Count, $"The {stage} More popup must show every overflow action exactly once.");
+                    Require(visible.Length == overflow.Count
+                        && visible.Count(item => item.Name == "MediaSortSubmenu") == (sort.IsEffectivelyVisible ? 0 : 1),
+                        $"The {stage} More popup must show every overflow action exactly once: {string.Join(",", overflow)}.");
                     int previousIndex = -1;
                     foreach (var (button, id, matches) in adaptive)
                     {
@@ -111,14 +114,17 @@ internal static partial class MediaPageChecks
             }
 
             Control tags = C<Control>(page, "MediaBooruMode"), panel = C<Control>(page, "MediaPanelToggle");
-            Control[] inline = [search, filters, tags, panel, layout, sort, direction];
-            Require(inline.Zip(inline.Skip(1)).All(pair => X(pair.First) + pair.First.Bounds.Width <= X(pair.Second) + 0.5)
-                && Math.Abs(X(direction) + direction.Bounds.Width - page.ToolbarRow.Bounds.Width) < 0.5,
-                "The toolbar must read search, filters, tags, panel, layout, criterion and direction at the grid edge.");
-            Require(inline.Select(Y).Max() - inline.Select(Y).Min() <= 8 && Y(more) < Y(search),
-                "The toolbar must be one row below the page menu at 1100 wide.");
-            Require(X(tags) - (X(filters) + filters.Bounds.Width) >= MediaToolbarLayout.GroupGap - 0.5,
-                "The filter toggle and the view group must retain their group gap.");
+            await UntilAsync(() => !page.IsPanelShown && !page.TagSidebar.IsEffectivelyVisible && Same(page.ToolbarRow.Bounds.Width, 1076));
+            Control[] inline = [search, filters, sort, direction, more, layout, tags, panel];
+            double Gap(Control first, Control second) => X(second) - X(first) - first.Bounds.Width;
+            Require(inline.All(control => control.IsEffectivelyVisible && control.Bounds.Width > 0)
+                && inline.Take(7).Zip(inline.Skip(1)).All(pair => Same(Gap(pair.First, pair.Second),
+                    pair.Second == panel ? -1 : pair.Second == more ? PageHeader.DefaultSpacing + ActionToolBarPanel.ItemGap : ActionToolBarPanel.ItemGap))
+                && Same(X(panel) + panel.Bounds.Width, page.ToolbarRow.Bounds.Width),
+                "The row must show Search, Filters, criterion, direction, More, View and joined sidebar switches: "
+                + string.Join(", ", inline.Select(tool => $"{tool.Name}={X(tool)}+{tool.Bounds.Width}")));
+            Require(inline.Select(Y).Max() - inline.Select(Y).Min() <= 8,
+                "The page menu must share one row with the toolbar at 1100 wide.");
             Require(new Control[] { sort, direction, more }.All(control => Math.Abs(control.Bounds.Height - 32) < 0.6),
                 "The toolbar and menu opener are 32 dip high.");
             string[] fixedMenu = ["media.toolbar.export-all", "media.toolbar.refresh", "media.toolbar.size-overview", "media.toolbar.focus"];
@@ -160,10 +166,13 @@ internal static partial class MediaPageChecks
                 foreach (MediaLibrarySortDirection orderDirection in Enum.GetValues<MediaLibrarySortDirection>())
                 {
                     page.RestoreSort(restored, orderDirection);
-                    page.RefreshUserData();
+                    // This fixture has no user data provider. Reapply the empty query to
+                    // present the restored order without simulating another sort choice.
+                    page.ResetFilters();
                     await page.PresentTask.WaitAsync(Deadline);
                     Require(Order().SequenceEqual(orderDirection == MediaLibrarySortDirection.Reversed ? captured.Reverse() : captured)
-                        && saved.Count == before, "Both capture preferences must restore the same sequence without a save.");
+                        && page.Sort == restored && page.SortDirection == orderDirection && saved.Count == before,
+                        $"Restoring {restored}/{orderDirection} gave {string.Join(",", Order())} and {saved.Count - before} writes.");
                 }
             page.RestoreSort(MediaLibrarySort.ByThread, MediaLibrarySortDirection.Default);
 
@@ -187,24 +196,29 @@ internal static partial class MediaPageChecks
             page.ResetFilters();
             Require(missing.IsChecked != true && page.ShownEntries.Count == 3 && page.ActiveFilterCount == 0, "Reset must switch the missing files off.");
 
-            // A narrow page moves the focus-mode tool (M4, first entry) and Refresh (and the shuffle) under More; the order, direction,
-            // search and filters stay.
+            // At 640 DIP Sort and its two directions move under More. At the supported
+            // minimum of 760 DIP the inline sort group returns in compact form.
             page.BackgroundPresentEntries = 0;
             window.Width = 640;
-            await UntilAsync(() => page.ToolbarLevel == MediaToolbarLayout.Level.Compact);
-            Require(sort.IsEffectivelyVisible && direction.IsEffectivelyVisible && search.IsEffectivelyVisible
-                && filters.IsEffectivelyVisible && more.IsEffectivelyVisible && !refresh.IsVisible,
-                "At 640 DIP the finding and sorting controls must remain reachable.");
-            Require(sort.MinWidth == MediaToolbarLayout.NarrowSortMinWidth && search is { MinWidth: MediaToolbarLayout.SearchMinWidth }
-                && X(sort) + sort.Bounds.Width <= page.ToolbarRow.Bounds.Width + 0.5, "The compact row must fit and keep the search at its minimum and shrink the order to its narrow minimum.");
-            Require(!((PrefixedComboBox)sort).ShowsPrefix && !((PrefixedComboBox)sort).PrefixDrawn && C<ToggleButton>(page, "MediaBooruMode").IsVisible
-                && C<ToggleButton>(page, "MediaPanelToggle").IsVisible && !page.SidebarLabelsShown,
-                "The compact row must drop the Sort prefix and keep both sidebar icons.");
+            await UntilAsync(() => page.ToolbarLevel == MediaToolbarLayout.Level.Compact && Same(page.ToolbarRow.Bounds.Width, 616));
+            Require(!sort.IsEffectivelyVisible && !direction.IsEffectivelyVisible && search.IsEffectivelyVisible
+                && filters.IsEffectivelyVisible && more.IsEffectivelyVisible && !refresh.IsVisible && search.Bounds.Width >= MediaToolbarLayout.SearchMinWidth
+                && tags.IsEffectivelyVisible && panel.IsEffectivelyVisible && !page.SidebarLabelsShown && page.HeaderMoreIds.Contains("media.sort"),
+                "At 640 DIP Search, Filters and the sidebar icons must fit and More must carry Sort.");
             await CheckAdaptiveActionsAsync("compact (640)");
+            window.Width = 760;
+            await UntilAsync(() => Same(page.ToolbarRow.Bounds.Width, 736) && sort.IsEffectivelyVisible && direction.IsEffectivelyVisible);
+            Require(sort.MinWidth == MediaToolbarLayout.NarrowSortMinWidth && search.Bounds.Width >= MediaToolbarLayout.SearchMinWidth
+                && X(direction) + direction.Bounds.Width <= X(more) && !page.HeaderMoreIds.Contains("media.sort")
+                && !((PrefixedComboBox)sort).ShowsPrefix && !((PrefixedComboBox)sort).PrefixDrawn
+                && tags.IsEffectivelyVisible && panel.IsEffectivelyVisible && !page.SidebarLabelsShown,
+                "At 760 DIP the compact row must restore both sorting controls without a prefix and keep both sidebar icons.");
             Select(MediaLibrarySort.Random);
+            window.Width = 640;
             // The page presents in the background here (BackgroundPresentEntries = 0); the view re-applies the tools after that.
-            await Program.WaitUntilAsync(() => page.HeaderMoreIds.LastOrDefault() == "media.toolbar.shuffle",
-                () => "The compact Page menu must end with Shuffle again: " + string.Join(",", page.HeaderMoreIds));
+            await Program.WaitUntilAsync(() => Same(page.ToolbarRow.Bounds.Width, 616) && page.HeaderMoreIds.Contains("media.sort")
+                && page.HeaderMoreIds.Where(id => id != "media.sort").SequenceEqual(fixedMenu.Append("media.toolbar.shuffle")),
+                () => "The compact Page menu must offer Sort alongside the fixed actions and Shuffle: " + string.Join(",", page.HeaderMoreIds));
             window.Width = 760;
             await UntilAsync(() => Math.Abs(page.Bounds.Width - 760) < 0.5);
             await page.PresentTask;

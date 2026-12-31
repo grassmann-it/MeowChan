@@ -200,18 +200,25 @@ internal static partial class MediaPageChecks
             page = new(host.OpenArchiveReaderAsync, async (directory, cancellationToken) =>
             {
                 entered.TrySetResult();
-                await release.Task;
+                await release.Task.WaitAsync(cancellationToken);
                 return await MediaAssetReader.OpenAsync(directory, cancellationToken);
             });
             MethodInfo start = typeof(MediaPage).GetMethod("StartAudioProbe", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            start.Invoke(page, [snapshot]);
+            void StartScan() => start.Invoke(page, [snapshot, false]);
+            // A snapshot from a different page is stale until this page publishes it.
+            Task initial = page.AudioScanTask;
+            StartScan();
+            Require(ReferenceEquals(initial, page.AudioScanTask) && !entered.Task.IsCompleted,
+                "The audio scan must reject a snapshot the page does not own.");
+            typeof(MediaPage).GetMethod("SetSnapshot", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, [snapshot, null]);
+            StartScan();
             Task first = page.AudioScanTask;
             await entered.Task.WaitAsync(Deadline);
             Require(!first.IsCompleted, "The first scan must still be in its manifest boundary.");
-            start.Invoke(page, [snapshot]);
+            StartScan();
             Task second = page.AudioScanTask;
             await first.WaitAsync(Deadline);
-            Require(!second.IsCompleted, "Cancelling the old scan must not cancel its replacement.");
+            Require(!ReferenceEquals(first, second) && !second.IsCompleted, "Cancelling the old scan must not cancel its replacement.");
             release.TrySetResult();
             await second.WaitAsync(Deadline);
             await UntilAsync(() => page.AudioResults.Count == 3);
@@ -220,7 +227,7 @@ internal static partial class MediaPageChecks
             Require(page.AudioResults.Get(sound) == MediaAudio.HasSound && page.AudioResults.Get(silent) == MediaAudio.Silent,
                 "The replacement scan must publish the real current audio results.");
             // A completed replacement is safely followed by another scan and lifetime cancellation.
-            start.Invoke(page, [snapshot]);
+            StartScan();
             await page.AudioScanTask.WaitAsync(Deadline);
             page.EndLifetime();
             Console.WriteLine("SMOKE CX-03 audio: completed scan restart and held old-scan cancellation/replacement passed.");

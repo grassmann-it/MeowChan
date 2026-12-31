@@ -133,11 +133,14 @@ internal static partial class MediaPageChecks
             await UntilAsync(() => page.PresentRunCount == run + 1);
             await held.Reached(run + 1);
             page.Grid.Focus();
-            page.Grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.A, KeyModifiers = PrimaryModifier });
-            Require(page.Grid.Selection.Count == 1, "Select All during the run selects what is shown: " + page.Grid.Selection.Count);
+            KeyEventArgs selectAll = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.A, KeyModifiers = PrimaryModifier };
+            page.Grid.RaiseEvent(selectAll);
+            Require(selectAll.Handled && page.ShownEntries.Count == 1 && page.Grid.Selection.Count == 0,
+                "Select All must queue the command without selecting stale rows: " + page.Grid.Selection.Count);
             held.Release(run + 1);
             await page.PresentTask.WaitAsync(Deadline);
-            Require(page.ShownEntries.Count == 3 && page.SelectedTiles.Count == 3,
+            Require(page.ShownEntries.Count == 3 && page.SelectedTiles.Count == 3
+                && page.Grid.Selection.SelectedIndexes.Order().SequenceEqual(new[] { 0, 1, 2 }),
                 "Select All during a run must select all new tiles: " + page.ShownEntries.Count + "/" + page.SelectedTiles.Count);
             page.Grid.Selection.Clear();
 

@@ -25,7 +25,9 @@ internal static partial class MediaPageChecks
         string state = $"focus {theme}/{code}";
         window.RequestedThemeVariant = theme;
         Texts.SetLanguage(code);
-        window.Width = 1400; window.Height = 900;
+        // Keep the standard automatic sidebar open. The toolbar needs a wide centre
+        // column for this part of the focus-mode journey.
+        window.Width = 1520; window.Height = 900;
         window.UpdateLayout();
         // The page localizes after the language change on the UI thread (Texts.Changed is posted), so wait for the new name too.
         await UntilAsync(() => page.ToolbarLevel == MediaToolbarLayout.Level.Wide && page.HeaderMoreIds.Contains("media.toolbar.focus") && page.ActiveFilterCount == 1 && page.Tiles.Count == SurfaceTagged + 1
@@ -137,7 +139,8 @@ internal static partial class MediaPageChecks
             window.UpdateLayout();
             await UntilAsync(() => page.ToolbarLevel != MediaToolbarLayout.Level.Wide);
             window.UpdateLayout();
-            Require(!focus.IsVisible && page.HeaderMoreIds.Last() == "media.toolbar.focus",
+            Require(!focus.IsVisible && page.HeaderMoreIds.Count(id => id == "media.sort") == 1
+                && page.HeaderMoreIds.Where(id => id != "media.sort").Last() == "media.toolbar.focus",
                 state + ": Focus mode belongs in the View section of the title menu: " + string.Join(", ", page.HeaderMoreIds));
             page.SetFocusMode(true);
             window.UpdateLayout();
@@ -145,7 +148,7 @@ internal static partial class MediaPageChecks
                 && exit.Bounds.X < 1.5, state + ": the focus row must fit the narrow page with the exit at the left.");
             Program.CaptureWindow(window, $"smoke-media-focus-narrow-{theme.ToString().ToLowerInvariant()}.png");
             page.SetFocusMode(false);
-            window.Width = 1400; window.Height = 900;
+            window.Width = 1520; window.Height = 900;
             window.UpdateLayout();
             await UntilAsync(() => page.ToolbarLevel == MediaToolbarLayout.Level.Wide && page.HeaderMoreIds.Contains("media.toolbar.focus"));
         }

@@ -30,11 +30,13 @@ internal static partial class MediaPageChecks
         void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         int Failures() => feedback.Entries.Where(entry => entry.Operation == "media.gallery").Sum(entry => entry.Count);
         int Request() => (int)request.GetValue(shell)!;
-        void RePresent()
+        void RePresent(bool keepView = true)
         {
             object? rows = page.Grid.ItemsSource;
             MediaLibraryEntry[] shown = page.ShownEntries.ToArray();
-            present.Invoke(page, [false, false]); // a query presentation (keepView: false, boundaryChanged: false)
+            // A data refresh keeps the current query. An explicit new query must
+            // revoke the old request even if it happens to produce the same rows.
+            present.Invoke(page, [keepView, false, false]);
             Require(!ReferenceEquals(rows, page.Grid.ItemsSource) && shown.SequenceEqual(page.ShownEntries),
                 "CX-06 must replace the rows without changing the frozen logical presentation.");
         }
@@ -71,7 +73,7 @@ internal static partial class MediaPageChecks
 
         // The indexer supplies the chosen tile immediately. The resolver enumerates the frozen
         // window only after opening its local reader; navigate there, before success/missing/error.
-        foreach (string outcome in new[] { "success", "missing", "error", "roundtrip", "presentation", "presentation-roundtrip", "valid-presentation" })
+        foreach (string outcome in new[] { "success", "missing", "error", "roundtrip", "presentation", "presentation-roundtrip", "new-query", "valid-presentation" })
         {
             await OnMediaAsync();
             int failures = Failures(), entered = 0;
@@ -83,6 +85,7 @@ internal static partial class MediaPageChecks
             {
                 entered++;
                 if (outcome == "valid-presentation") RePresent();
+                else if (outcome == "new-query") RePresent(keepView: false);
                 else if (outcome is "presentation" or "presentation-roundtrip")
                 {
                     MediaLibrarySort order = page.Sort;
@@ -113,6 +116,7 @@ internal static partial class MediaPageChecks
             {
                 NoGallery(failures, "resolver " + outcome);
                 if (outcome == "presentation") sort.SelectedIndex = oldSort;
+                else if (outcome == "new-query") Require(mediaHost.IsVisible, "A new query must keep the media page open.");
                 else if (outcome is not ("roundtrip" or "presentation-roundtrip"))
                     Require(downloads.IsVisible, "CX-06 completion changed the destination page.");
             }

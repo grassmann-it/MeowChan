@@ -11,6 +11,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -112,6 +113,7 @@ internal static partial class MediaPageChecks
         MediaPage page = new(host.OpenArchiveReaderAsync)
         {
             ReadUserData = () => UserData(host),
+            ShowInThread = _ => Task.CompletedTask,
             OpenGallery = (window, start) => { opened.Add((window, start)); return Task.CompletedTask; }
         };
         Window window = new() { Width = 1400, Height = 900, Content = page, Title = "Synthetic media panel", ShowInTaskbar = false };
@@ -149,6 +151,9 @@ internal static partial class MediaPageChecks
             // The position counter belongs to the stage's navigation group.
             async Task CheckPositionAsync(int number, int count, string how)
             {
+                // During a re-presentation the old image cannot carry the new counter.
+                await PanelUntilAsync(() => page.PanelTask.IsCompleted && panel.IsLocalPictureExposed && !panel.IsShowingStalePicture,
+                    () => how + ": the selected picture was not exposed.");
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                 string expected = $"{number} / {count}";
                 Require(position.IsEffectivelyVisible && position.Bounds.Width > 0 && position.Text == expected,
@@ -197,33 +202,37 @@ internal static partial class MediaPageChecks
             await ClickTileAsync(page, window, 0);
             Require(page.Grid.SelectedIndex == 0 && opened.Count == 0, "A single click must select the tile and not open the gallery: " + page.Grid.SelectedIndex + "/" + opened.Count);
             Bitmap? first = await ShowsAsync(0, "click", picture: true);
-            // UX-LEDGER-27 / 1.9e supersedes alignment to the neighbouring grid card:
-            // the panel/divider fill their host, with title/actions inside the panel's top line.
+            // The divider spans both rows. The panel fills the work area between the page insets.
             Control panelHost = (Control)panel.Parent!;
-            await PanelUntilAsync(() => Math.Abs(panel.Bounds.Height - panelHost.Bounds.Height) <= 1,
-                () => "the media sidebar does not fill its host: " + panel.Bounds.Height + "/" + panelHost.Bounds.Height);
+            double bottomInset = DesignTokenRuntime.Current(page.ActualThemeVariant).Layout.PageInset.Bottom;
+            const double topInset = WorkspacePageGrid.TopInset;
+            await PanelUntilAsync(() => Math.Abs(panel.Bounds.Height + topInset + bottomInset - panelHost.Bounds.Height) <= 1,
+                () => $"the media sidebar does not fill the work area: {panel.Bounds}, host {panelHost.Bounds}, insets {topInset}/{bottomInset}");
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             double TopOf(Control control) => control.TranslatePoint(default, page)!.Value.Y;
             double panelTop = TopOf(panel), hostTop = TopOf(panelHost);
-            Require(Math.Abs(panelTop - hostTop) <= 1 && Math.Abs(panel.Bounds.Bottom - panelHost.Bounds.Height) <= 1,
-                "The media sidebar divider must reach both host edges.");
+            Require(Math.Abs(panelTop - hostTop - topInset) <= 1 && Math.Abs(panel.Bounds.Bottom + bottomInset - panelHost.Bounds.Height) <= 1
+                && Math.Abs(TopOf(page.PanelHandle) - hostTop) <= 1 && Math.Abs(page.PanelHandle.Bounds.Height - panelHost.Bounds.Height) <= 1
+                && Grid.GetRowSpan(panel) == 2 && Grid.GetRowSpan(page.PanelHandle) == 2,
+                "The divider must reach both host edges and the panel must respect both page insets.");
             // The detail head keeps the filename and origin on separate lines, with the favorite in the stage bar.
             Rect titleBounds = InHeader(title), locationBounds = InHeader(location);
             double headerInset = TopOf(headerRow) - panelTop;
             Require(Math.Abs(headerRow.Bounds.Height - 48) <= 1 && headerInset >= 0
                 && titleBounds.Bottom <= locationBounds.Top + 1 && title.Text == rows[0].Name
                 && location.Children.OfType<InlineLinkText>().Where(link => link.IsVisible).Select(link => link.Text)
-                    .SequenceEqual(new[] { "/" + rows[0].Entry.Thread.Board + "/", rows[0].Entry.ThreadTitle })
+                    .SequenceEqual(new[] { "#" + rows[0].Entry.PostId, "/" + rows[0].Entry.Thread.Board + "/", rows[0].Entry.ThreadTitle })
                 && ToolTip.GetTip(title)?.ToString() == rows[0].Name,
-                $"Expected a 48 DIP detail head with the filename and origin on separate lines ({titleBounds}, {locationBounds}).");
+                $"Expected a 48 DIP detail head with the filename and origin on separate lines ({titleBounds}, {locationBounds}): "
+                + $"{title.Text}, {string.Join(", ", location.Children.OfType<InlineLinkText>().Where(link => link.IsVisible).Select(link => link.Text))}.");
             Rect closeBounds = InHeader(FindPanel<Button>("ReaderMediaSidebarClose"));
             Require(Math.Abs(titleBounds.Left) <= 1 && Math.Abs(closeBounds.Right - headerRow.Bounds.Width) <= 1
                 && FindPanel<Button>("ReaderMediaSidebarFavorite").GetVisualAncestors().Contains(page.PostDock!.StageBar),
                 "The close action stays on the right, and favorite is in the stage bar.");
-            Require(TopOf(panel.Card) >= TopOf(headerRow) + headerRow.Bounds.Height - 1,
-                "The card must begin below the Media header.");
-            Require(TopOf(page.PostDock!) + page.PostDock!.Bounds.Height <= hostTop + panelHost.Bounds.Height + 1,
-                "The stage and post must fit within the sidebar.");
+            Require(Math.Abs(headerInset) <= 1 && Math.Abs(TopOf(panel.Card) - panelTop) <= 1
+                && Math.Abs(panel.Card.Bounds.Height - panel.Bounds.Height) <= 1
+                && Math.Abs(TopOf(page.PostDock!) + page.PostDock!.Bounds.Height - panelTop - panel.Bounds.Height) <= 1,
+                "The stage must fill the sidebar with its header overlaid at the top and the post dock flush at the bottom.");
             // A fit change refreshes the current medium without announcing it again.
             TextBlock live = panel.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Name == "ReaderMediaSidebarLive");
             await PanelUntilAsync(() => live.Text?.Contains(rows[0].Name, StringComparison.Ordinal) == true,
@@ -283,8 +292,10 @@ internal static partial class MediaPageChecks
             await VerifyPanelKeysAsync(window, page, panel, rows[0]);
             Texts.SetLanguage("de");
             await PanelUntilAsync(() => page.PanelRow?.Entry == rows[0].Entry && title.IsEffectivelyVisible && title.Text == rows[0].Name
-                    && Equals(ToolTip.GetTip(page.PostDock!.Disclosure), Texts.T("media.sections.disclosure")),
-                () => "The media post command did not follow the language change.");
+                    && AutomationProperties.GetName(page.PostDock!.Disclosure) == Texts.T("media.sections.post")
+                    && Equals(page.PostDock.Read.Content, Texts.T("media.post.read"))
+                    && AutomationProperties.GetName(position) == Texts.T("tags.quick.gallery.position", 1, 3),
+                () => "The post tab, read command or position did not follow the language change.");
             await CheckPositionAsync(1, 3, "German header");
             Console.WriteLine("SMOKE media panel [en]: on by default right of the grid with its handle; sidebar/divider fill the host independently of the grid, title/actions at the top inside the sidebar; empty without a selection; follows a click (which only selects) and the grid's selection; header names the selected medium (post number, file name), picture named after it and changed with the tile; no overlay arrows or counter; Open in gallery starts at the panel's medium.");
         }
@@ -297,13 +308,16 @@ internal static partial class MediaPageChecks
         int saved = 0;
         Config config = new();
         page.SavePanelSetting = update => { update(config); ++saved; };
-        page.RestorePanelPost(expanded: false);
+        page.RestorePanelSections(new() { InfoVisible = true, AutoExpand = false, OpenSection = MediaInfoSectionKind.None });
         page.Grid.SelectedIndex = 1;
         await PanelUntilAsync(() => page.PanelRow?.Entry == rows[1].Entry && dock.Disclosure.IsEffectivelyVisible
-            && AutomationProperties.GetName(dock.Disclosure)?.Contains("1 reply", StringComparison.Ordinal) == true,
-            () => "The collapsed summary did not show the post and its count.");
-        Require(!dock.IsExpanded && dock.Disclosure.Bounds.Height == DockStageMetrics.SectionHeaderHeight && dock.Replies.Opening == null
-            && dock.Replies.LoadTask == null, "The closed post should only use its summary row.");
+            && AutomationProperties.GetName(dock.Disclosure) == Texts.T("media.sections.post")
+            && dock.AutomaticCapture?.Post.PostId == "100",
+            () => "The collapsed Post tab did not load the summary for #100.");
+        Require(!dock.IsExpanded && dock.Disclosure.Bounds.Height == DockStageMetrics.TabHeight && dock.Replies.Opening == null
+            && dock.Replies.LoadTask == null, "The closed post must use only its compact tab without loading the reply list.");
+        bool SavedPost(bool expanded) => config.MediaSections is { InfoVisible: true, AutoExpand: false }
+            && config.MediaSections.OpenSection == (expanded ? MediaInfoSectionKind.Post : MediaInfoSectionKind.None);
 
         void Press(Control source, Key key) =>
             source.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
@@ -311,21 +325,27 @@ internal static partial class MediaPageChecks
         Press(page.NameFilter, Key.P);
         Require(!dock.IsExpanded && saved == 0, "A P typed in the media filter must stay there.");
         Press(page.Grid, Key.P);
-        Require(dock.IsExpanded && config.MediaSidebarPostExpanded == true, "P should open the post and save the layout preference.");
+        Require(dock.IsExpanded && saved == 1 && SavedPost(true), "P should open the post and save the layout preference.");
         await PanelUntilAsync(() => dock.Replies.Opening?.Post.PostId == "100", () => "Post 100 did not load.");
         InspectorRecentPostList replies = dock.Replies.Children.OfType<InspectorRecentPostList>().Single();
+        // The compact tab names the section. The opening post carries the reply count.
+        await PanelUntilAsync(() => dock.Replies.VisibleReplies == 1 && replies.GetVisualDescendants().OfType<TextBlock>()
+                .Any(label => label.IsEffectivelyVisible && label.Text == Texts.Count("media.post.replyCount", 1)),
+            () => $"The opening post did not show its one reply: {replies.ReplyHeading}.");
         Require(replies.Items.OfType<InspectorRecentPost>().Select(post => post.ReplyNumber).SequenceEqual(new[] { "#100", "#101" }),
             "The post should show only incoming replies, in addition to its own text.");
         Require(replies.TryRevealPost("0"), "The incoming reply should expand in place.");
         Press(replies, Key.Escape);
         Require(dock.IsExpanded && replies.OpenPostId == "opening", "The first Escape should close the reply.");
         Press(dock.Disclosure, Key.Escape);
-        Require(!dock.IsExpanded && saved == 2 && config.MediaSidebarPostExpanded == false, "The second Escape should close the post.");
-        Press(dock.Disclosure, Key.Escape);
-        Require(page.Grid.IsKeyboardFocusWithin, "The third Escape should focus the grid.");
+        Require(!dock.IsExpanded && saved == 2 && SavedPost(false), "The second Escape should close the post.");
+        Require(dock.StageBar.More!.IsFocused, "Closing the post should hand focus back to More.");
+        Press(dock.StageBar.More, Key.Escape);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Require(page.Grid.IsKeyboardFocusWithin && page.Grid.SelectedIndex == 1, "The third Escape should focus the same grid tile.");
 
         dock.Disclosure.IsChecked = dock.Disclosure.IsChecked != true;
-        Require(dock.IsExpanded && saved == 3, "Clicking the disclosure should open it.");
+        Require(dock.IsExpanded && saved == 3 && SavedPost(true), "Clicking the disclosure should open it.");
         for (int i = 0; i < 20; i++)
         {
             page.Grid.SelectedIndex = i % 2;
@@ -341,16 +361,37 @@ internal static partial class MediaPageChecks
         await PanelUntilAsync(() => dock.Replies.Opening?.Post.PostId == "100", () => "The fixture reply did not come back.");
         foreach (int width in new[] { 320, 360, 420 })
         {
-            page.ApplyLayout(page.PageLayout with { PanelWidth = width }, save: false);
+            page.ApplyLayout(page.PageLayout with { PanelWidth = width, ManualPanelWidth = true }, save: false);
             window.UpdateLayout();
-            Require(Math.Abs(dock.Bounds.Width - width) <= 32 && dock.Disclosure.Bounds.Height == DockStageMetrics.SectionHeaderHeight
+            Require(Math.Abs(dock.Bounds.Width - width) <= 1 && dock.Disclosure.Bounds.Height == DockStageMetrics.TabHeight
                 && dock.Replies.Bounds.Width > 0 && dock.Replies.Bounds.Height > 0,
                 $"The post and stage must fit at {width} DIP.");
         }
         page.ApplyLayoutChoice(new MediaPageLayoutChoice(page.PageLayout, MediaSidebarPlacement.Bottom, 280), save: false);
-        await PanelUntilAsync(() => page.IsPanelAtBottom && dock.Replies.Bounds.Width >= 316
-            && dock.StageBar.TranslatePoint(new Point(0, dock.StageBar.Bounds.Height), dock)!.Value.Y
-                <= dock.Replies.TranslatePoint(default, dock)!.Value.Y, () => "The post is not below the actions beside the bottom stage.");
+        Rect InDock(Control element) => new(element.TranslatePoint(default, dock)!.Value, element.Bounds.Size);
+        await PanelUntilAsync(() => page.IsPanelAtBottom && dock.Child is MediaStageLayout { Sections.Horizontal: false }
+            && dock.Replies.IsEffectivelyVisible && dock.Replies.Bounds is { Width: >= 316, Height: > 0 }
+            && Same(InDock(dock.Disclosure).Bottom, InDock(dock.StageBar).Top),
+            () => $"The bottom drawer must fit above its tab and actions: {InDock(dock.Replies)}, {InDock(dock.Disclosure)}, {InDock(dock.StageBar)}.");
+        ScrollViewer drawer = dock.Replies.GetVisualAncestors().OfType<ScrollViewer>().First();
+        Rect tab = InDock(dock.Disclosure);
+        Require(drawer.ClipToBounds && drawer.Viewport.Height > 0 && InDock(drawer).Bottom <= tab.Top + 1
+            && InDock(dock.Replies).Top >= InDock(drawer).Top - 1 && InDock(dock.Replies).Top < tab.Top,
+            $"The first reply row must be visible inside the clipped drawer: {InDock(drawer)}, replies {InDock(dock.Replies)}.");
+        drawer.Offset = new Vector(0, Math.Max(0, drawer.Extent.Height - drawer.Viewport.Height));
+        window.UpdateLayout();
+        Require(InDock(dock.Replies).Bottom <= tab.Top + 1 && InDock(dock.Replies).Bottom > InDock(drawer).Top
+            && InDock(dock.Disclosure) == tab, "Scrolling must expose the end of the replies without displacing the post tab.");
+        drawer.Offset = default;
+        // The default switches from a drawer to columns at 1600 DIP. The wide
+        // window leaves the post reader at least 316 DIP beside the other columns.
+        await SetHeaderWindowWidthAsync(window, page, 1920);
+        await PanelUntilAsync(() => page.IsPanelAtBottom && dock.Replies.IsEffectivelyVisible && dock.Replies.Bounds.Width >= 316
+            && dock.Replies.Bounds.Height > 0 && dock.Child is MediaStageLayout { Sections.Horizontal: true } stage
+            && InDock(stage.Sections).Left > InDock(page.Panel!.Card).Right
+            && InDock(drawer).Bottom <= InDock(dock.StageBar).Top,
+            () => $"Post must fit beside the bottom stage and above its action bar. Replies {dock.Replies.Bounds}, bar {dock.StageBar.Bounds}.");
+        await SetHeaderWindowWidthAsync(window, page, 1400);
         page.ApplyLayoutChoice(new MediaPageLayoutChoice(page.PageLayout with { PanelWidth = 480 }, MediaSidebarPlacement.Right, 280), save: false);
         dock.Disclosure.IsChecked = dock.Disclosure.IsChecked != true;
         Require(!dock.IsExpanded && dock.Replies.Opening == null, "Closing by click must release the current post.");

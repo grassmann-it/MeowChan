@@ -46,7 +46,7 @@ internal static partial class MediaPageChecks
             ContentControl galleryHost = shell.FindControl<ContentControl>("GalleryHost")!;
             await UntilAsync(() => mediaHost.IsVisible && mediaHost.Content is MediaPage);
             MediaPage page = (MediaPage)mediaHost.Content!;
-            await page.BuildTask.WaitAsync(Deadline);
+            await WaitForMediaIndexAsync(page);
             Require(page.Tiles.Count == ReturnThreads + 2, "The return fixture must give " + (ReturnThreads + 2) + " tiles: " + page.Tiles.Count);
             // The page is the durable origin contract, not the identity of a control that may be detached or replaced while
             // the gallery is being retired. A reader-origin request still wins even if it carries a stale media control.

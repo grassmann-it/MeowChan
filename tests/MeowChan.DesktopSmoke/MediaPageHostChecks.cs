@@ -39,7 +39,7 @@ internal static partial class MediaPageChecks
             await UntilAsync(() => host.IsVisible && host.Content is MediaPage);
             MediaPage page = (MediaPage)host.Content!;
             Require(ReferenceEquals(page, shell.MediaPageForTests), "The shell's media page is not the page on screen.");
-            await page.BuildTask.WaitAsync(Deadline);
+            await WaitForMediaIndexAsync(page);
             if (colorLabels)
             {
                 await ColorLabelJourneyAsync(shell, page, session);
@@ -90,9 +90,11 @@ internal static partial class MediaPageChecks
             Require(Tags("100") == string.Empty, "The bound tile must start without media tags.");
             await OpenMenuAndEditTagsAsync();
             // TP3 (E5): "Tag…" opens the quick tag popover on the tile; "Advanced…" in it opens the dialog for the same file.
-            await UntilAsync(() => shell.MediaPageTagPopover is { IsOpen: true, Surface: not null });
+            await UntilAsync(() => shell.MediaPageTagPopover is { IsOpen: true, Surface: { } surface }
+                && surface.AdvancedButton.IsEffectivelyEnabled && surface.AdvancedButton.IsEffectivelyVisible
+                && surface.AdvancedButton.Bounds.Width > 0 && surface.CanEditTarget?.Invoke() != false);
             Require(shell.MediaPageTagWindow == null, "The right-click entry opened the dialog instead of the popover.");
-            shell.MediaPageTagPopover!.Surface!.AdvancedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            SmokeActionClick.Execute(shell.MediaPageTagPopover!.Surface!.AdvancedButton);
             await UntilAsync(() => shell.MediaPageTagWindow?.IsVisible == true);
             MediaTagDialog dialog = shell.MediaPageTagWindow!;
             PrivateMediaTagTarget target = MediaLibraryFilterEngine.TagTarget(Row("100").Entry)!;
@@ -160,16 +162,24 @@ internal static partial class MediaPageChecks
             GalleryViewer viewer = (GalleryViewer)galleryHost.Content!;
             await UntilAsync(() => viewer.CaptureState().PostId == "100");
             Button favorite = viewer.GetGalleryVisualDescendants().OfType<Button>().First(button => button.Name == "GalleryFavorite");
-            await UntilAsync(() => favorite.IsEffectivelyEnabled);
+            await UntilAsync(() => favorite.IsEffectivelyEnabled && viewer.MediaDetailsTask.IsCompletedSuccessfully
+                && viewer.RatingIndicatorRow?.View is { Available: true, Rating: null }
+                && GalleryViewer.FavoriteBadgeState(viewer.FavoriteIndicator) == (false, false));
             favorite.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await UntilAsync(() => session.GetFavorites().Count == 1);
-            // Review 15.11.: no rating button or dialog; Shift+3 rates the shown medium through the viewer's own key router.
-            await UntilAsync(() => viewer.CaptureState().Key != null);
+            // The session publishes before the gallery has finished refreshing
+            // this medium. Its rating keys require the current details.
+            await UntilAsync(() => session.GetFavorites().Count == 1
+                && GalleryViewer.FavoriteBadgeState(viewer.FavoriteIndicator) == (true, false)
+                && viewer.CaptureState() is { Key: not null, PostId: "100" }
+                && viewer.MediaDetailsTask.IsCompletedSuccessfully
+                && viewer.RatingIndicatorRow?.View is { Available: true, Rating: null });
             KeyGesture three = CommandBindings.Gesture("media.rating.set-3")!;
             KeyEventArgs rate = new() { RoutedEvent = InputElement.KeyDownEvent, Key = three.Key, KeyModifiers = three.KeyModifiers, Source = viewer };
             viewer.RaiseEvent(rate);
             Require(rate.Handled, "The rating key was not routed by the gallery.");
-            await UntilAsync(() => session.GetMediaRatings().Count == 1 && session.GetMediaRatings()[0].Value == 3);
+            await UntilAsync(() => session.GetMediaRatings().Count == 1 && session.GetMediaRatings()[0].Value == 3
+                && viewer.MediaDetailsTask.IsCompletedSuccessfully && viewer.CaptureState().PostId == "100"
+                && viewer.RatingIndicatorRow?.View is { Available: true, Rating: 3 });
             // The gallery is an overlay: until it closes, the page still shows what it read before.
             Require(Row("100").State!.Favorite == MediaLibraryFlag.No && Row("100").State!.UserRating == null,
                 "The page must not change under the open gallery (the refresh belongs to the close).");

@@ -17,8 +17,14 @@ internal static partial class MediaPageChecks
         await UntilAsync(() => host.State == DesktopSessionState.Ready && shell.FindControl<Button>("AddUrlButton")!.IsEnabled);
         SmokeNavigation.GoTo(shell, MainWindow.WorkspacePage.Archive);
         ArchivePage page = shell.ArchivePage;
-        await UntilAsync(() => page.IsEffectivelyVisible && page.FindControl<Button>("ArchiveTagManage")?.IsEnabled == true);
-        Task tagsClosed = page.OpenTagManagerAsync();
+        await UntilAsync(() => page.IsEffectivelyVisible && !page.IsBusy && page.FindControl<ListBox>("ArchiveThreads")?.ItemCount == 2
+            && page.FindControl<Button>("ArchiveTagManage")?.IsEffectivelyEnabled == true);
+        Button origin = page.FindControl<Button>("ArchiveTagManage")!;
+        Require(ReferenceEquals(page.ResolveTagManagerOwner(origin), shell) && !shell.OwnedWindows.Any(child => child.IsVisible),
+            "The archive must own the tag manager without another dialog in front: "
+            + string.Join(", ", shell.OwnedWindows.Where(child => child.IsVisible).Select(child => child.GetType().Name)));
+        Task tagsClosed = page.OpenTagManagerAsync(origin);
+        Require(!tagsClosed.IsCompleted, "The ready archive refused to open the tag manager.");
         string before = Texts.Language;
         try
         {
@@ -38,7 +44,8 @@ internal static partial class MediaPageChecks
             {
                 Require(ReferenceEquals(ratings.Owner, tags) && tags.IsVisible,
                     "Saved ratings must open over the tag manager.");
-                Require(ratings.Title == CommandCatalog.Label("media.rating.manage"), "The ratings dialog kept its previous language.");
+                string title = CommandCatalog.Label("media.rating.manage").TrimEnd('…', '.');
+                Require(ratings.Title == title, $"The ratings dialog must show '{title}', got '{ratings.Title}'.");
             }
             finally { ratings.Close(); }
             await UntilAsync(() => manage.IsFocused);

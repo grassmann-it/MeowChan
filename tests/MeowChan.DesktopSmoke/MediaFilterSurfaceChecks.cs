@@ -162,12 +162,23 @@ internal static partial class MediaPageChecks
         Remove(1).Execute(null);
         Require(name.Text == string.Empty && page.ActiveFilterCount == 1 && page.Tiles.Count == SurfaceTagged + 1, state + ": the name chip must clear the name.");
 
-        // Nothing matches: the empty grid offers the reset; it and "Reset all" clear every filter, the toggle loses its count.
+        // A text miss offers Clear search, preserving the tag. A miss without a
+        // text query offers Reset filters and clears the whole set.
         name.Text = "no-such-file";
         await UntilAsync(() => page.Tiles.Count == 0 && emptyReset.IsEffectivelyVisible);
-        Require(!C<Button>(page, "MediaGoDownloads").IsVisible && emptyReset.Content as string == Texts.T("media.filter.reset"), state + ": empty filter result must offer reset, not navigation.");
+        Require(!C<Button>(page, "MediaGoDownloads").IsVisible && emptyReset.Content as string == Texts.T("viewer.favorites.clearSearch"),
+            state + ": empty text results must offer Clear search.");
         window.UpdateLayout();
         if (code == "en") Program.CaptureWindow(window, $"smoke-media-filter-empty-{theme.ToString().ToLowerInvariant()}.png");
+        emptyReset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await UntilAsync(() => name.Text == string.Empty && page.Tiles.Count == SurfaceTagged + 1);
+        Require(page.ActiveFilterCount == 1 && filters.Count == 1
+            && Labels().SequenceEqual(new[] { Texts.T("tags.filter.includeChip", "surface") }),
+            state + ": clearing a text search must preserve the tag.");
+        C<CheckBox>(page, "MediaFavoritesOnly").IsChecked = true;
+        await UntilAsync(() => page.Tiles.Count == 0 && emptyReset.IsEffectivelyVisible);
+        Require(!C<Button>(page, "MediaGoDownloads").IsVisible && emptyReset.Content as string == Texts.T("media.filter.reset"),
+            state + ": an empty filter result must offer Reset filters.");
         emptyReset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(page.ActiveFilterCount == 0 && !resetAll.IsVisible && !page.FilterChips.IsVisible && name.Text == string.Empty
             && filters.Count == 0 && !filters.IsBadgeVisible, state + ": the empty-state reset must clear every filter.");
@@ -190,8 +201,12 @@ internal static partial class MediaPageChecks
         // (chip-exclude), the type combo shows "3 types", and the grid holds the tagged media that are no images. Switching the chip
         // (as its body click does) shows exactly the other part; an excluded source summarizes in its combo; removing restores.
         FilterTermPicker add = page.FilterAdd;
-        Require(add.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(add) == Texts.T("media.filter.add") && add.Classes.Contains("chip-available"),
-            state + ": + Filter must follow the chips.");
+        window.UpdateLayout();
+        Require(add.IsEffectivelyVisible && add.IsEffectivelyEnabled && add.Classes.Contains("subtle")
+            && Avalonia.Automation.AutomationProperties.GetName(add) == Texts.T("media.filter.add")
+            && add.GetVisualDescendants().OfType<TextBlock>().Any(label => label.IsEffectivelyVisible && label.Text == Texts.T("media.filter.addChip"))
+            && WindowBounds(add, window).Left >= WindowBounds(page.FilterChips.Children.Last(), window).Right - 0.5,
+            $"{state}: + Filter must follow the chips: {WindowBounds(add, window)} after {WindowBounds(page.FilterChips.Children.Last(), window)}.");
         void Pick(string text, KeyModifiers modifiers = KeyModifiers.None)
         {
             add.Search.Text = text; add.Search.FlushQuery();
@@ -310,13 +325,17 @@ internal static partial class MediaPageChecks
         ToggleButton toggle = filters; // S2: the toggle is the ToggleButton itself
         Require(Bounds(filters).Height <= 48, state + ": the collapsed filter toggle still reserves field height: " + Bounds(filters));
         // S2: same look as the neighbouring combo: the same height, a count badge while a filter is active.
-        Require(Math.Abs(Bounds(filters).Height - Bounds(sortCombo).Height) <= 1 && filters.IsBadgeVisible && filters.Badge.IsEffectivelyVisible,
+        Require(filters.IsBadgeVisible && filters.Badge.IsEffectivelyVisible && (width == 660
+                ? !sortCombo.IsEffectivelyVisible && page.HeaderMoreIds.Count(id => id == "media.sort") == 1
+                    && Math.Abs(Bounds(filters).Height - Bounds(name).Height) <= 1
+                : sortCombo.IsEffectivelyVisible && Math.Abs(Bounds(filters).Height - Bounds(sortCombo).Height) <= 1),
             state + ": the filter toggle and the sort combo differ in height or the badge is missing: " + Bounds(filters) + " / " + Bounds(sortCombo));
         // Tiles keep their content inside the denser cell.
         MediaTilePanel panel = page.Grid.GetVisualDescendants().OfType<MediaTilePanel>().Single();
         double tallest = page.GetVisualDescendants().OfType<MediaLibraryTileView>().Where(tile => tile.IsEffectivelyVisible)
             .Select(tile => (tile.Content as Control)?.DesiredSize.Height ?? 0).DefaultIfEmpty(0).Max();
-        Require(panel.ItemHeight == MediaLibraryTileView.TileHeight && tallest > 0 && tallest <= MediaLibraryTileView.TileHeight,
+        TilePanelHeightMatches(page, state);
+        Require(tallest > 0 && tallest <= Math.Ceiling(panel.ItemHeight),
             state + ": tile content " + tallest + " does not fit the cell " + panel.ItemHeight);
         // Screenshots show the real verified thumbnails of the tiles in view.
         await UntilAsync(() => page.GetVisualDescendants().OfType<MediaLibraryTileView>()
@@ -327,15 +346,22 @@ internal static partial class MediaPageChecks
         Program.CaptureWindow(window, file + "-closed.png");
 
         // Deliberate open from the toggle moves focus into the surface.
-        toggle.Focus(NavigationMethod.Tab);
-        filters.IsChecked = true;
+        void OpenFromToggle()
+        {
+            Require(toggle.Focus(NavigationMethod.Tab) && filters.IsChecked != true, state + ": focus the closed filter toggle.");
+            // A ToggleButton updates IsChecked before it routes Click. Only the latter
+            // requests focus inside the surface, unlike the programmatic open below.
+            filters.IsChecked = true;
+            SmokeActionClick.Execute(filters);
+        }
+        OpenFromToggle();
         await UntilAsync(() => { window.UpdateLayout(); return surface.IsEffectivelyVisible && FocusIn(surface); });
         Rect area = Bounds(surface);
         Console.WriteLine("SMOKE media filter surface geometry: " + JsonSerializer.Serialize(new
         {
             state, scale = window.RenderScaling, surface = area.ToString(), grid = gridClosed.ToString(), toggle = Bounds(filters).ToString(),
             chips = chipsClosed.ToString(), gridOpen = Bounds(grid).ToString(), extent = scroll.Extent.Height, viewport = scroll.Viewport.Height,
-            tileContent = tallest, tileHeight = MediaLibraryTileView.TileHeight
+            tileContent = tallest, tileHeight = panel.ItemHeight
         }));
         // S1: inline. The section sits under the status line and the grid starts below it; nothing above moved, nothing is covered.
         Require(Contains(client, area) && area.Top >= statusClosed.Bottom - 1 && Bounds(grid).Top >= area.Bottom - 1 && Bounds(grid).Bottom <= gridClosed.Bottom + 1
@@ -400,8 +426,7 @@ internal static partial class MediaPageChecks
         await UntilAsync(() => filters.IsChecked != true && !surface.IsEffectivelyVisible && FocusIn(filters));
 
         // The toggle closes as well and never leaves focus on a hidden field; the grid returns to its place.
-        toggle.Focus(NavigationMethod.Tab);
-        filters.IsChecked = true;
+        OpenFromToggle();
         await UntilAsync(() => surface.IsEffectivelyVisible && FocusIn(surface));
         kind.Focus(NavigationMethod.Tab);
         filters.IsChecked = false;

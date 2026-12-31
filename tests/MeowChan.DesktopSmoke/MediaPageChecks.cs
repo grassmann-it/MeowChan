@@ -86,6 +86,7 @@ internal static partial class MediaPageChecks
         try
         {
             Texts.SetLanguage("en");
+            await ReturnPathAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-page-return-"));
             await HeaderStabilityAsync(owner, captures);
             new Config().SaveConfig(profile);
             await SeedAsync(profile);
@@ -105,7 +106,6 @@ internal static partial class MediaPageChecks
             await SelectionJourneyAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-page-selection-"));
             await NavigationAsync(owner);
             await HostPathsAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-page-host-"));
-            await ReturnPathAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-page-return-"));
             await GalleryReturnPathAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-gallery-return-"), filteredCaptures: captures);
             await GalleryMenuWindowAsync(owner);
             string videoProfile = TemporaryWorkspacePaths.CreateDirectory("media-video-native-");
@@ -334,9 +334,12 @@ internal static partial class MediaPageChecks
             Require(page.PresentCount == presented && name.IsQueryPending, "A burst of keystrokes must not rebuild the grid before the delay.");
             await UntilAsync(() => Shown() == "200:200" && !name.IsQueryPending);
             Require(page.PresentCount == presented + 1, "The burst must rebuild the grid once: " + (page.PresentCount - presented));
-            Require(name.ResultText == Texts.Count("search.count", 1), "The field must show the hit count: " + name.ResultText);
+            TextBlock results = C<TextBlock>(page, "MediaStatus");
+            Require(results.IsEffectivelyVisible && results.Text == CountPhrases.MediaFilterSummary(1, 3)
+                && string.IsNullOrEmpty(name.ResultText), "The status line must show the hit count exactly once: " + results.Text);
             name.ClearAndFocus();
-            Require(name.Text == string.Empty && page.ShownEntries.Count == 3 && name.ResultText == null, "Clearing must apply at once.");
+            Require(name.Text == string.Empty && page.ShownEntries.Count == 3 && name.ResultText == null
+                && results.Text == CountPhrases.MediaSummary(3, 2), "Clearing must restore the whole-library count at once.");
             page.SearchImmediateEntries = 2000;
             name.Text = "  TWO ";
             await UntilAsync(() => Shown() == "200:200");
@@ -370,7 +373,12 @@ internal static partial class MediaPageChecks
             finally { page.BackgroundPresentEntries = 2000; }
             Require(name.Text == string.Empty && kind.SelectedIndex == 0, "Reset did not clear name and type.");
             Require(source.Items.Cast<object>().Any(item => item.ToString() == "media-fixture"), "Source choice must list the archived source.");
-            string allImageboards = Texts.T("media.filter.sourceKind.count", Texts.T("media.filter.sourceKind.imageboard"), 3);
+            // Source choices count the entire index, including the missing file.
+            Require(page.Snapshot!.Entries.Count == 4 && page.ShownEntries.Count == 3,
+                "The source filter needs three saved occurrences and one missing file.");
+            string allImageboards = Texts.T("media.filter.sourceKind.count", Texts.T("media.filter.sourceKind.imageboard"), 4);
+            Require(source.Items.Cast<object>().Any(item => item.ToString() == allImageboards),
+                $"Missing source group '{allImageboards}' in {string.Join(", ", source.Items.Cast<object>())}.");
             source.SelectedItem = source.Items.Cast<object>().Single(item => item.ToString() == allImageboards);
             Require(page.CurrentFilter().SourceKind == MediaSourceKind.Imageboard && page.ShownEntries.Count == 3,
                 "The imageboard source kind must show the fixture's archived media.");
@@ -457,9 +465,11 @@ internal static partial class MediaPageChecks
                     && Avalonia.Automation.AutomationProperties.GetName(chip) == Texts.T("media.tile.tagHint", "keep"), "The media tag chip is not named.");
                 // The chip row shares the tile's cell; nothing is clipped or pushed under the next tile.
                 MediaLibraryTileView chipTile = chip.FindAncestorOfType<MediaLibraryTileView>()!;
+                TilePanelHeightMatches(page, "own tag chip");
                 Point? chipEnd = chip.TranslatePoint(new Point(chip.Bounds.Width, chip.Bounds.Height), chipTile);
                 Require(chipEnd is { } end && end.Y <= chipTile.Bounds.Height && end.X <= chipTile.Bounds.Width
-                    && (chipTile.Content as Control)!.DesiredSize.Height <= page.TileAppearance.CellHeight, "The tag chip must fit inside its tile: " + chipEnd);
+                    && (chipTile.Content as Control)!.DesiredSize.Height <= chipTile.Bounds.Height,
+                    $"The tag chip must fit inside its tile: {chipEnd} in {chipTile.Bounds}, requested {((Control)chipTile.Content!).DesiredSize}.");
                 Program.CaptureWindow(window, "smoke-media-tag-chips.png");
                 Require(!chip.Focus(), "A tag chip must leave focus on the tile.");
                 await UseTileTagMenuAsync(TagPickerMenu.Include);
@@ -491,13 +501,20 @@ internal static partial class MediaPageChecks
                     SendKey(lead, Key.F10, KeyModifiers.Shift);
                     ContextMenu menu = page.MediaMenu ?? throw new InvalidOperationException("The tile did not open its menu.");
                     Require(menu.IsOpen && page.MediaMenuSession?.Target?.AssetId == two.AssetId, "The menu must belong to the tagged medium.");
-                    MenuItem tag = menu.Items.OfType<MenuItem>()
-                        .Single(item => AutomationProperties.GetAutomationId(item) == "MediaTileTagMenu:" + keep.Tag.Value);
-                    Require(tag.Focus(NavigationMethod.Directional), "The tag submenu must take keyboard focus.");
-                    SendKey(tag, Key.Right);
-                    await UntilAsync(() => tag.IsSubMenuOpen);
-                    MenuItem action = tag.Items.OfType<MenuItem>()
-                        .Single(item => AutomationProperties.GetAutomationId(item) == command + ":" + keep.Tag.Value);
+                    // The tile and its tag have separate menus. The chip is not a Tab
+                    // stop. Request its own menu while keyboard focus stays on the tile.
+                    menu.Close();
+                    await UntilAsync(() => !menu.IsOpen);
+                    Button currentChip = lead.GetVisualDescendants().OfType<Button>().Single(button => button.IsEffectivelyVisible
+                        && button.Name == "MediaTileTag" && button.Tag is PrivateTagDefinition tag && tag.Id == keep.Tag);
+                    ContextMenuHost host = WorkspaceChips.MenuHostOf(currentChip)
+                        ?? throw new InvalidOperationException("The selected tile's tag must have its own menu.");
+                    host.Show(atPointer: false);
+                    await UntilAsync(() => host.OpenMenu is { IsOpen: true });
+                    MenuItem[] actions = host.OpenMenu!.Items.OfType<MenuItem>().ToArray();
+                    Require(actions.Select(item => item.Tag).SequenceEqual(new object[] { TagPickerMenu.Include, TagPickerMenu.Exclude, TagPickerMenu.CopyName }),
+                        "A tag must offer Include, Exclude and Copy name in order.");
+                    MenuItem action = actions.Single(item => Equals(item.Tag, command));
                     Require(action.Focus(NavigationMethod.Directional), "The filter action must take keyboard focus.");
                     SendKey(action, Key.Enter);
                 }
@@ -594,6 +611,11 @@ internal static partial class MediaPageChecks
             Require(page.Tiles.Count == 2, "Tagging must not split or merge tiles.");
 
             // The tile says where else the bytes are; the single file says nothing.
+            Require(!page.TileAppearance.Shows(MediaTileCaption.Details)
+                && !page.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "MediaTileDuplicates" && b.IsEffectivelyVisible),
+                "The default caption must keep the optional detail row hidden.");
+            page.ApplyLayout(page.PageLayout with { Caption = page.PageLayout.Caption | MediaTileCaption.Details }, save: false);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             Button hint = await FindDuplicatesHintAsync(page);
             Require(((hint.Content as TextBlock)?.Text) == Texts.T("media.tile.inThreads", 3), "Hint must read 'in 3 threads'.");
             Require(page.GetVisualDescendants().OfType<Button>().Count(button => button.Name == "MediaTileDuplicates" && button.IsVisible) == 1,
@@ -637,7 +659,7 @@ internal static partial class MediaPageChecks
                 && text.Text == Texts.T("media.group.favorite.some")));
             // The panel lays out cells with the tile's own height, so the favorite row is neither clipped nor under the next row.
             MediaTilePanel panel = page.Grid.GetVisualDescendants().OfType<MediaTilePanel>().Single();
-            Require(panel.ItemHeight == MediaLibraryTileView.TileHeight, "Medien panel cell height must match the tile: " + panel.ItemHeight);
+            TilePanelHeightMatches(page, "duplicate details");
             TextBlock favoriteRow = page.GetVisualDescendants().OfType<TextBlock>().First(text => text.Name == "MediaTileFavorite" && text.IsVisible);
             MediaLibraryTileView favoriteTile = favoriteRow.FindAncestorOfType<MediaLibraryTileView>()!;
             Point? rowBottom = favoriteRow.TranslatePoint(new Point(0, favoriteRow.Bounds.Height), favoriteTile);
@@ -716,7 +738,12 @@ internal static partial class MediaPageChecks
             Control selectionRow = C<Control>(page, "MediaSelectionRow");
             Require(!selectionRow.IsVisible && !bar.IsEffectivelyVisible && !tag.IsEffectivelyVisible && bar.Text == string.Empty && !tag.IsEnabled && !gallery.IsEnabled && !export.IsEnabled && !clear.IsEnabled,
                 "Without a selection the actions must be disabled.");
-            Require(ToolTip.GetTip(tag) as string == Texts.T("media.selection.reason.none"), "A disabled action must give its reason.");
+            string reasonNone = Texts.T("media.selection.reason.none");
+            string disabledTip = CommandCatalog.ShortcutTooltipDisplay("media.tags.edit", "media") is { } shortcut
+                ? reasonNone + " · " + shortcut : reasonNone;
+            Require(Equals(tag.Tag, reasonNone) && Equals(ToolTip.GetTip(tag), disabledTip)
+                && AutomationProperties.GetHelpText(tag) == disabledTip,
+                "The disabled tag action must give its reason and shortcut: " + ToolTip.GetTip(tag));
 
             // Plain click selects one, Shift+click a range, Escape clears, Select All takes every shown tile.
             await ClickTileAsync(page, window, 0);
@@ -724,7 +751,9 @@ internal static partial class MediaPageChecks
             // The row appears with the first selected tile, counter and actions on one line; the how-to is the tag action's tooltip.
             Require(selectionRow.IsVisible && bar.IsEffectivelyVisible && tag.IsEffectivelyVisible && clear.IsEffectivelyVisible, "The action row must appear with a selection.");
             Button selectionMore = C<Button>(page, "MediaSelectionMore");
-            Require(export.IsEffectivelyVisible && !selectionMore.IsEffectivelyVisible, "When all applicable selection actions fit, keep export inline and omit More.");
+            Require(export.IsEffectivelyVisible && !page.SelectionMoreIds.Contains("media.selection.export")
+                && selectionMore.IsEffectivelyVisible && page.SelectionMoreIds.Count(id => id == "media.selection.copy-table") == 1,
+                "The single-item row must offer Export inline and Copy table once under More: " + string.Join(", ", page.SelectionMoreIds));
             Require((string?)tag.Content == Texts.T("media.tags.edit") && (string?)gallery.Content == Texts.T("media.selection.openGallery"),
                 "The single-item selection must use single-item labels.");
             Require(new Control[] { bar, tag, gallery, selectionMore, clear }.Where(control => control.IsEffectivelyVisible)
@@ -1070,7 +1099,7 @@ internal static partial class MediaPageChecks
             ContentControl host = owner.FindControl<ContentControl>("MediaPageHost")!;
             await UntilAsync(() => host.IsVisible && host.Content is MediaPage);
             MediaPage page = (MediaPage)host.Content!;
-            await page.BuildTask.WaitAsync(Deadline);
+            await WaitForMediaIndexAsync(page);
             Require(media.Classes.Contains("selected") && !archive.Classes.Contains("selected"), "Media navigation is not marked as selected.");
             Require(C<TextBlock>(page, "MediaEmpty").IsVisible, "An empty archive must say that there are no saved media.");
             // The empty state offers an import and keeps the separate title menu reachable.
@@ -1082,7 +1111,8 @@ internal static partial class MediaPageChecks
                 && more.IsEffectivelyVisible && page.HeaderMoreIds.Contains("media.toolbar.refresh"),
                 "Import must lead the empty state and Refresh must stay available in the title menu.");
             Require(!C<Avalonia.Controls.Primitives.ToggleButton>(page, "MediaFilters").IsEffectivelyVisible && !C<ComboBox>(page, "MediaSort").IsEffectivelyVisible
-                && !C<TextBlock>(page, "MediaStatus").IsEffectivelyVisible && !C<Control>(page, "MediaSelectionRow").IsEffectivelyVisible
+                && !C<TextBlock>(page, "MediaStatus").IsEffectivelyVisible && page.Grid.Selection.Count == 0
+                && !page.GetVisualDescendants().OfType<Control>().Any(c => c.Name == "MediaSelectionRow" && c.IsEffectivelyVisible)
                 && !C<Button>(page, "MediaExportAll").IsEffectivelyVisible && !C<Button>(page, "MediaRefresh").IsEffectivelyVisible,
                 "The empty media page must not show filters, counters or actions.");
             Program.CaptureWindow(owner, "smoke-empty-media.png");
@@ -1358,6 +1388,18 @@ internal static partial class MediaPageChecks
         }
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { Version = 3, Entries = entries, Assets = assets, AttachmentBindings = bindings }));
         return first!;
+    }
+
+    // The shell mounts the page before it starts the build. Its initial completed task
+    // and the first, partial index both precede the published result.
+    private static async Task WaitForMediaIndexAsync(MediaPage page)
+    {
+        await UntilAsync(() => page.IsEffectivelyVisible && page.Snapshot is { Complete: true }
+            && page.BuildTask.IsCompleted && page.PresentTask.IsCompleted && !page.IsIndexBlockingActions
+            && page.PublishedFilterRevision == page.FilterRevision);
+        await page.BuildTask;
+        await page.PresentTask;
+        await Dispatcher.UIThread.InvokeAsync(page.UpdateLayout, DispatcherPriority.Background);
     }
 
     // The filter fields live in a surface that is hidden until opened; before its first open its scroll viewer has no
