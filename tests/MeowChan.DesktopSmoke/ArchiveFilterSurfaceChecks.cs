@@ -45,6 +45,10 @@ internal static class ArchiveFilterSurfaceChecks
             await Program.WaitUntilAsync(() => host.IsActive && page.IsEffectivelyVisible && page.Bounds.Width > 0);
             Require(await page.ApplySearchSpecAsync(new ArchiveSearchSpec(text: "Filter surface", sort: ArchiveThreadSort.Title)),
                 "Filter surface setup query failed.");
+            // Without a selected thread the list takes the whole archive; the split checked here starts with a selection.
+            ListBox rows = page.FindControl<ListBox>("ArchiveThreads")!;
+            await Program.WaitUntilAsync(() => !page.IsBusy && rows.ItemCount > 0);
+            rows.SelectedIndex = 0;
             foreach (ThemeVariant theme in new[] { ThemeVariant.Dark, ThemeVariant.Light })
             foreach (string code in new[] { "de", "en" })
             foreach ((double width, double height) in new[] { (1520d, 920d), (1380d, 850d), (760d, 500d), (640d, 480d) })
@@ -73,6 +77,9 @@ internal static class ArchiveFilterSurfaceChecks
         Grid listPane = page.FindControl<Grid>("ArchiveListPane")!;
         GridSplitter splitter = page.FindControl<GridSplitter>("ArchiveSplitter")!;
         bool expectSplit = width >= 1000;
+        // Both tall sizes keep the splitter visible. Its visibility alone can
+        // still describe the 380 DIP list from the previous 1520 DIP window.
+        double splitWidth = Math.Max(Config.ArchiveSplitWidthDefault, Math.Round(width / 4));
         TextBox search = page.FindControl<TextBox>("ArchiveSearchText")!;
         Button apply = page.FindControl<Button>("ArchiveFilterApply")!, close = surface.GetVisualDescendants().OfType<Button>()
             .Single(button => Avalonia.Automation.AutomationProperties.GetAutomationId(button) == "ArchiveFilterSurfaceClose");
@@ -81,8 +88,11 @@ internal static class ArchiveFilterSurfaceChecks
             host.UpdateLayout();
             // The archive applies the responsive split on a deferred layout turn after the native resize.
             return PresentationChecks.MatchesRequestedSize(host, width, height) && !page.IsBusy
-                && splitter.IsEffectivelyVisible == expectSplit && results.IsArrangeValid && results.Bounds.Height > 0;
-        });
+                && splitter.IsEffectivelyVisible == expectSplit && listPane.IsArrangeValid
+                && (!expectSplit || Math.Abs(listPane.Bounds.Width - splitWidth) <= 1)
+                && results.IsArrangeValid && results.Bounds.Height > 0 && Math.Abs(results.Bounds.Width - listPane.Bounds.Width) <= 1;
+        }, () => $"{state}: client={host.ClientSize}, page={page.Bounds}, busy={page.IsBusy}, splitter={splitter.IsEffectivelyVisible} (expected {expectSplit}), "
+            + $"results={results.Bounds}, list={listPane.Bounds}");
         Rect Bounds(Control control) => new(control.TranslatePoint(default, host)
             ?? throw new InvalidOperationException(control.Name + " is detached."), control.Bounds.Size);
         bool Contains(Rect outer, Rect inner) => inner.Left >= outer.Left - 1 && inner.Top >= outer.Top - 1
@@ -211,8 +221,12 @@ internal static class ArchiveFilterSurfaceChecks
         apply.Focus(NavigationMethod.Tab);
         SmokeActionClick.Execute(apply);
         await Program.WaitUntilAsync(() => !page.IsBusy && filters.IsChecked != true && page.AppliedSearchSpec?.Sort == target);
-        await Program.WaitUntilAsync(() => FocusIn(page.ThreadListFocusTarget));
-        Require(Same(Bounds(results), resultsClosed), state + ": applying from the filter surface left the list layout shifted.");
+        await Program.WaitUntilAsync(() =>
+        {
+            host.UpdateLayout();
+            return !surface.IsEffectivelyVisible && results.IsArrangeValid && FocusIn(page.ThreadListFocusTarget);
+        });
+        Require(Same(Bounds(results), resultsClosed), $"{state}: applying filters moved the results from {resultsClosed} to {Bounds(results)}.");
 
         // S2/S7: the badge counts one per applied chip (ArchivePage.UpdateArchiveFilterToggle), the search text's chip included: before
         // a filter is applied it counts at most that chip (the fixture's text, until an earlier state's Reset all cleared it). An applied

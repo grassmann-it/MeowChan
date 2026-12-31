@@ -751,8 +751,12 @@ internal static class ReaderInteractionChecks
             Require(galleryKey.Handled && galleryTarget == target, "Reader gallery shortcut used archive selection instead of the currently read thread.");
             Press(posts, Key.E, primary);
             await Program.WaitUntilAsync(() => page.IsReaderDialogOpen);
-            Require(page.FindControl<TextBlock>("ArchiveExportSummary")!.Text == target.Source + " /" + target.Board + "/ " + target.Thread,
-                "Reader export shortcut used archive selection instead of the currently read thread.");
+            // One exported thread is named by its identity, followed by the title the reader shows for it (014eda541).
+            string summary = page.FindControl<TextBlock>("ArchiveExportSummary")!.Text ?? string.Empty;
+            string identity = target.Source + " /" + target.Board + "/ " + target.Thread;
+            string title = page.TitleForThreadNotice(target);
+            Require(summary == (title.Length > 0 ? identity + " · " + title : identity),
+                "Reader export shortcut used archive selection instead of the currently read thread. Summary: " + summary + "; title: " + title);
             galleryTarget = null;
             TextBox destination = page.FindControl<TextBox>("ArchiveExportDestination")!;
             Press(destination, Key.Enter, KeyModifiers.Shift);
@@ -878,15 +882,26 @@ internal static class ReaderInteractionChecks
         }
         Require(before.Id == after.Id && Math.Abs(before.Top - after.Top) < 2 && (posts.SelectedItem as ArchivePostRow)?.Id == "1048",
             "Cross-page quote back did not restore the exact visible/selected post and offset.");
-        await page.FocusPostAsync("1000");
-        for (int index = 1; index <= 33; index++) await Quote((1000 + index).ToString());
-        for (int index = 0; index < 32; index++)
+        // Keep the cross-page scroll test above in the configured layout. For
+        // the history capacity test don't decode the same large sidebar image
+        // on all 65 steps. Check every retained destination, including order.
+        ReaderMediaPreferences beforeHistory = ReaderSmokeSetup.Choose(page, sidebar: false);
+        try
         {
-            Require(page.FindControl<Button>("ArchiveHistoryBack")!.IsVisible, "History overflow discarded recent entries.");
-            Click(page.FindControl<Button>("ArchiveHistoryBack")!);
-            await FlushAsync();
+            await page.FocusPostAsync("1000");
+            for (int index = 1; index <= 33; index++) await Quote((1000 + index).ToString());
+            Button back = page.FindControl<Button>("ArchiveHistoryBack")!;
+            for (int index = 32; index > 0; index--)
+            {
+                Require(back.IsVisible && back.IsEnabled, "History overflow discarded recent entries.");
+                Click(back);
+                await FlushAsync();
+                Require((posts.SelectedItem as ArchivePostRow)?.Id == (1000 + index).ToString(),
+                    "History returned to the wrong post at " + index + ".");
+            }
+            Require(!back.IsVisible && (posts.SelectedItem as ArchivePostRow)?.Id == "1001", "History did not retain exactly the latest 32 entries.");
         }
-        Require(!page.FindControl<Button>("ArchiveHistoryBack")!.IsVisible && (posts.SelectedItem as ArchivePostRow)?.Id == "1001", "History did not retain exactly the latest 32 entries.");
+        finally { ReaderSmokeSetup.Restore(page, beforeHistory); }
         await page.FocusPostAsync("1000");
         async Task Quote(string id)
         {
