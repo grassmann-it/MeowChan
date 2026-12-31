@@ -480,8 +480,11 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
             index -= Columns;
         else if (row < lastRow && CellRect(index + Columns).Top <= _viewport.Top)
             index += Columns;
-        return (index, CellRect(index).Top - _viewport.Top);
+        return (index, RowOffsetInViewport(index));
     }
+
+    // Both ends of a data refresh need the same pixel-rounded row edge as ArrangeOverride.
+    internal double RowOffsetInViewport(int index) => CellRect(index).Top - _viewport.Top;
 
     public void RestoreAnchor(int index, double offset)
     {

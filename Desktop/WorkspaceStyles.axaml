@@ -1608,6 +1608,11 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Accent}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.OnAccent}" />
         <Setter Property="FontWeight" Value="SemiBold" /><Setter Property="BorderThickness" Value="0" />
     </Style>
+    <!-- Reserve the disabled primary button's 1 DIP border while the media index is ready too. -->
+    <Style Selector="StackPanel#MediaSelectionActions > Button.primary">
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
     <!-- Card action (PT4): one of the big decision cards of the card mode. Colours stay those of every button (Raised fill, ControlBorder
          outline, Text label; hover, pressed, disabled and the focus ring come from the shared button styles), so Light and Dark need no
          extra pair; only the size and the centred two-line content are its own. -->

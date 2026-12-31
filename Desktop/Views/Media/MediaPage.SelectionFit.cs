@@ -151,6 +151,9 @@ public sealed partial class MediaPage
         double counter = width > 0 && _selectionRow.IsVisible ? SelectionCounterWidth() : 0;
         var key = (width, offered, single, _workView, ToolbarCustomization.Revision, _toolbarWidthRevision, counter, clearWidth);
         if (_selectionFitKey == key) return;
+        // A single selection and a batch have different priorities. A command in the
+        // batch menu must not need extra resize clearance to return to the single row.
+        bool sameSelectionMode = _selectionFitKey?.Single == single;
         _selectionFitKey = key;
         SelectionFitPasses++;
         Control? previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
@@ -181,7 +184,7 @@ public sealed partial class MediaPage
         {
             scratch.Shown[i] = true;
             scratch.Modes[i] = i < required ? OverflowMode.Never : i < candidates.Length ? OverflowMode.AsNeeded : OverflowMode.Always;
-            scratch.Returning[i] = scratch.Modes[i] == OverflowMode.AsNeeded && _selectionOverflow.Contains(ranked[i]);
+            scratch.Returning[i] = sameSelectionMode && scratch.Modes[i] == OverflowMode.AsNeeded && _selectionOverflow.Contains(ranked[i]);
             if (scratch.Returning[i]) returnRoom = ToolbarLabelTiers.OverflowReturnRoom;
             if (i >= candidates.Length) continue;
             (scratch.Labelled[i], scratch.Compact[i]) = ToolbarActionWidths(ranked[i], primary: ranked[i] == primary);

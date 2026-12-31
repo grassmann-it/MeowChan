@@ -28,8 +28,8 @@ namespace MeowChan.DesktopSmoke;
 // Inside the registered "media-page" journey (MEOWCHAN_MEDIA_PAGE_ONLY), Tom's screencast 17.11.2026 ("switching to the Media page is buggy; at
 // full width Filters is too close to Sort; things must not jump around"). In native windows with offline media:
 //  (a) the search, the filter toggle and the order keep their bounds whatever the selection line says (nothing, 1, 12 selected, the index
-//      being built), (b) the filter toggle keeps at least MediaToolbarLayout's group gap (24 dip) from the order at every row width from 616
-//      to 1896 in all 12 languages, (c) the buttons of the selection line keep their x with and without the "index is being built" reason,
+//      being built), (b) adjacent actions keep the toolbar item gap, Sort moves to More when necessary and the paired panel
+//      switches stay at the right edge from 616 to 1896 DIP in all 12 languages, (c) the selection actions keep their x during rebuilds,
 //  (d) a re-present caused by data (own state, a rebuilt index) keeps the scroll anchor, the selected tile's place on screen and the
 //      thumbnails it already shows (no "Loading image…" over a cached preview).
 // MEOWCHAN_MEDIA_HEADER_CAPTURES=<directory> runs the header and filtered gallery checks and writes the header images (Light/Dark, EN/DE, 760 to 1920 dip) and a
@@ -108,6 +108,9 @@ internal static partial class MediaPageChecks
             Control media = C<Control>(page, "MediaPanelToggle"), more = C<Control>(page, "MediaMore");
             Panel order = C<Panel>(page, "MediaToolbarSort");
             Button[] buttons = HeaderProbeButtons(page);
+            Control layout = C<Control>(page, "MediaLayout");
+            Control title = C<Control>(page, "MediaTitleBar");
+            Dictionary<string, double> wideSearch = new();
 
             // (b): change the native window once per target width. A language that changes the measured row may still need a correction.
             foreach (double target in SweepRowWidths)
@@ -123,20 +126,45 @@ internal static partial class MediaPageChecks
                     Require(Same(bounds.Row, target) && page.ToolbarLevel == MediaToolbarLayout.For(bounds.Row),
                         info.Code + ": the measured toolbar width " + F(bounds.Row) + " must match the target " + F(target) + ".");
                     RecordHeaderBounds(table, info.Code + "-sweep-" + target.ToString(CultureInfo.InvariantCulture), "none", bounds);
-                    if (Same(filters.TranslatePoint(default, row)!.Value.Y, order.TranslatePoint(default, row)!.Value.Y)
-                        && !Same(bounds.Gap, ActionToolBarPanel.ItemGap))
-                        failures.Add(info.Code + ": Filters and Sort need the same item gap as Search and Filters.");
-                    if (bounds.SearchW < 239.5 || bounds.SearchW > 690.5 || (target == 1896 && !Same(bounds.SearchW, 690)))
-                        failures.Add(info.Code + " row " + F(bounds.Row) + ": search width must stay between 240 and 690 DIP and reach its cap.");
+                    string cell = info.Code + " row " + F(bounds.Row);
+                    const double gap = ActionToolBarPanel.ItemGap;
+                    if (!Same(bounds.SearchX, 0) || !Same(bounds.FiltersX - bounds.SearchX - bounds.SearchW, gap)
+                        || bounds.SearchW < MediaToolbarLayout.SearchMinWidth - 0.5)
+                        failures.Add($"{cell}: invalid search bounds {bounds.SearchX}+{bounds.SearchW}, filter at {bounds.FiltersX}.");
+                    // SearchMaxWidth is the preferred width for the sidebar label tier.
+                    // Once the labels fit, the search receives the entire extra width.
+                    if (target == 1680) wideSearch[info.Code] = bounds.SearchW;
+                    if (target == 1896 && (bounds.SearchW <= MediaToolbarLayout.SearchMaxWidth
+                        || !Same(bounds.SearchW - wideSearch[info.Code], 1896 - 1680)))
+                        failures.Add($"{cell}: expected 216 DIP of extra search width, got {wideSearch[info.Code]} to {bounds.SearchW}.");
+                    int sortItems = page.HeaderMoreIds.Count(id => id == "media.sort");
+                    if (order.IsEffectivelyVisible)
+                    {
+                        if (!sort.IsEffectivelyVisible || !direction.IsEffectivelyVisible || sortItems != 0
+                            || !Same(bounds.Gap, gap) || !Same(X(direction, row) - X(sort, row) - sort.Bounds.Width, gap)
+                            || bounds.SortRight > X(more, row) + 0.5)
+                            failures.Add($"{cell}: Sort and direction must follow Filters at {gap} DIP intervals before More.");
+                    }
+                    else if (sortItems != 1 || sort.IsEffectivelyVisible || direction.IsEffectivelyVisible
+                        || !more.IsEffectivelyEnabled || bounds.FiltersX + bounds.FiltersW + gap > X(more, row) + 0.5)
+                        failures.Add($"{cell}: narrow rows must offer Sort exactly once in More, clear of Filters.");
+
+                    // The sidebar toggles are joined at the end of the row. The outside
+                    // switch follows the tag pane, with a shared one-pixel seam.
                     bool tagsRight = page.PageLayout.TagListSide == MediaTagListSide.Right;
-                    bool mediaRight = page.PageLayout.PanelSide == MediaPanelSide.Right;
-                    if (!tags.IsEffectivelyVisible || !media.IsEffectivelyVisible || !more.IsEffectivelyVisible
-                        || !ReferenceEquals(more.Parent, C<Control>(page, "MediaTitleBar"))
-                        || (tagsRight == mediaRight && (!ReferenceEquals(tags.Parent, media.Parent)
-                            || !Same(X(media, row), X(tags, row) + tags.Bounds.Width)))
-                        || (mediaRight && !Same(X(media, row) + media.Bounds.Width, bounds.Row))
-                        || (!tagsRight && X(tags, row) + tags.Bounds.Width > bounds.SearchX))
-                        failures.Add(info.Code + " row " + F(bounds.Row) + ": a panel switch is away from its opening edge.");
+                    Control first = tagsRight ? media : tags, last = tagsRight ? tags : media;
+                    if (!tags.IsEffectivelyVisible || !media.IsEffectivelyVisible || !more.IsEffectivelyVisible || !layout.IsEffectivelyVisible
+                        || !ReferenceEquals(more.Parent, title) || first.Parent is not SidebarToggleGroup pair
+                        || !pair.Children.SequenceEqual(new[] { first, last })
+                        || !first.Classes.Contains("segment-first") || !last.Classes.Contains("segment-last")
+                        || !Same(X(more, row) + more.Bounds.Width, X(title, row) + title.Bounds.Width)
+                        || !Same(X(layout, row) - X(more, row) - more.Bounds.Width, gap)
+                        || !Same(X(first, row) - X(layout, row) - layout.Bounds.Width, gap)
+                        || !Same(X(last, row), X(first, row) + first.Bounds.Width - 1)
+                        || !Same(X(last, row) + last.Bounds.Width, bounds.Row))
+                        failures.Add($"{cell}: expected More, View and joined sidebar switches at the right edge. "
+                            + $"More ends at {X(more, row) + more.Bounds.Width}, View {X(layout, row)}+{layout.Bounds.Width}, "
+                            + $"switches {X(first, row)}+{first.Bounds.Width} and {X(last, row)}+{last.Bounds.Width}.");
 
                 }
             }
@@ -203,8 +231,9 @@ internal static partial class MediaPageChecks
     {
         page.UpdateLayout();
         Control row = page.ToolbarRow;
-        Control first = order.Children.First(child => child.IsVisible);
-        return new(row.Bounds.Width, X(search, row), search.Bounds.Width, X(filters, row), filters.Bounds.Width, X(first, row), X(direction, row) + direction.Bounds.Width,
+        double sortLeft = order.IsEffectivelyVisible ? X(order.Children.First(child => child.IsEffectivelyVisible), row) : double.NaN;
+        double sortRight = direction.IsEffectivelyVisible ? X(direction, row) + direction.Bounds.Width : double.NaN;
+        return new(row.Bounds.Width, X(search, row), search.Bounds.Width, X(filters, row), filters.Bounds.Width, sortLeft, sortRight,
             buttons.Select(button => button.IsEffectivelyVisible ? Math.Round(X(button, page), 1) : double.NaN).ToArray(), page.ToolbarLevel.ToString());
     }
 
@@ -236,8 +265,18 @@ internal static partial class MediaPageChecks
         Control row = page.ToolbarRow;
         if (Same(row.Bounds.Width, target)) return;
         await SetHeaderWindowWidthAsync(window, page, target + 24);
+        // The automatic side panel takes a share of the page, so the row grows by less than the window: correct by the measured rate.
+        double rate = 1;
         for (int attempt = 0; attempt < 4 && Math.Abs(row.Bounds.Width - target) > 0.5; attempt++)
-            await SetHeaderWindowWidthAsync(window, page, window.Width + target - row.Bounds.Width);
+        {
+            double windowBefore = window.Width, rowBefore = row.Bounds.Width;
+            double missing = target - row.Bounds.Width;
+            // The last pixels are walked one at a time: the panel's own rounding makes a scaled step overshoot.
+            await SetHeaderWindowWidthAsync(window, page,
+                window.Width + (Math.Abs(missing) <= 2 ? Math.Sign(missing) : Math.Round(missing / rate)));
+            if (Math.Abs(window.Width - windowBefore) >= 20)
+                rate = Math.Clamp((row.Bounds.Width - rowBefore) / (window.Width - windowBefore), 0.5, 1);
+        }
         await UntilAsync(() => page.ToolbarLevel == MediaToolbarLayout.For(row.Bounds.Width));
         await SettleHeaderAsync(page);
     }
@@ -287,6 +326,7 @@ internal static partial class MediaPageChecks
             Button[] buttons = HeaderProbeButtons(page);
             Button tagMatches = C<Button>(page, "MediaStampTagAll");
             TextBlock matchScope = C<TextBlock>(page, "MediaMatchesScope");
+            TextBlock status = C<TextBlock>(page, "MediaStatus");
             Control statusRow = C<Control>(page, "MediaStatusRow"), chipRow = C<Control>(page, "MediaFilterChipRow");
 
             Task SettleAsync() => SettleHeaderAsync(page);
@@ -364,9 +404,54 @@ internal static partial class MediaPageChecks
                 await SelectAsync(1);
                 HeaderBounds one = Measure(); Record(cell, "one", one); RequireOneLine(cell, "one", gridTopNone); Capture("header-" + cell + "-one");
                 if (width == 1920)
-                    Require(copyTable.IsEffectivelyVisible && addAlbum.IsEffectivelyVisible
-                        && actions.Children.Count(child => child.IsEffectivelyVisible && child != selectionMore) > 3,
-                        cell + ": wider selection rows must surface secondary actions.");
+                {
+                    // Copy table belongs to More by default. Localized secondary
+                    // commands may also need More when the automatic panel is open.
+                    const string copyId = "media.selection.copy-table";
+                    Button export = C<Button>(page, "MediaSelectionExport");
+                    bool OfferedOnce(Button action, string id) => (action.IsEffectivelyVisible ? 1 : 0)
+                        + page.SelectionMoreIds.Count(entry => entry == id) == 1;
+                    Require(!copyTable.IsEffectivelyVisible && page.SelectionMoreIds.Count(id => id == copyId) == 1
+                        && selectionMore.IsEffectivelyVisible && OfferedOnce(addAlbum, "media.selection.album-add")
+                        && OfferedOnce(export, "media.selection.export") && gallery.IsEffectivelyVisible,
+                        cell + ": the original layout must offer Album, Export and Copy table once each.");
+                    string[] originalMore = page.SelectionMoreIds.ToArray();
+                    MediaPageLayout originalPanels = page.PageLayout;
+                    ToolbarLayoutSet original = ToolbarCustomization.Current;
+                    try
+                    {
+                        page.ApplyLayout(originalPanels with
+                        {
+                            TagList = false, Panel = false,
+                            PanelClosedWide = originalPanels.PanelClosedWide.Set(page.CurrentWorkView, true)
+                        }, save: false);
+                        await SettleAsync();
+                        Require(!page.IsPanelShown && !page.TagSidebar.IsEffectivelyVisible
+                            && addAlbum.IsEffectivelyVisible && export.IsEffectivelyVisible
+                            && !copyTable.IsEffectivelyVisible && page.SelectionMoreIds.Contains(copyId)
+                            && actions.Children.Count(child => child.IsEffectivelyVisible && child != selectionMore) > 3,
+                            cell + ": the full-width row must show Album and Export and keep Copy table under More.");
+                        RequireOneLine(cell, "full width", gridTopNone);
+                        ToolbarLayout pinned = new(ToolbarLabels.Icons, [], [new(copyId, ToolbarPlacement.Bar, true)]);
+                        ToolbarCustomization.Load(original.With("MediaToolbar", pinned).Format());
+                        page.ApplyToolbarLayouts();
+                        await SettleAsync();
+                        Require(copyTable.IsEffectivelyVisible && !page.SelectionMoreIds.Contains(copyId)
+                            && addAlbum.IsEffectivelyVisible && actions.Children.Count(child => child.IsEffectivelyVisible && child != selectionMore) > 3,
+                            cell + ": the wide row must show the pinned Copy table action beside Album.");
+                        RequireOneLine(cell, "pinned", gridTopNone);
+                    }
+                    finally
+                    {
+                        ToolbarCustomization.Load(original.Format());
+                        page.ApplyToolbarLayouts();
+                        page.ApplyLayout(originalPanels, save: false);
+                        await SettleAsync();
+                    }
+                    Require(!copyTable.IsEffectivelyVisible && page.SelectionMoreIds.SequenceEqual(originalMore),
+                        cell + ": restoring the toolbar and panels changed the contents of More.");
+                    RequireOneLine(cell, "restored", gridTopNone);
+                }
                 if (width is 760 or 800)
                     Require(gallery.IsEffectivelyVisible && gallery.Classes.Contains("primary")
                         && (copyTable.IsEffectivelyVisible ^ page.SelectionMoreIds.Contains("media.selection.copy-table")),
@@ -403,7 +488,7 @@ internal static partial class MediaPageChecks
                     failures.Add("(e) " + cell + ": the settled match count and tagging action did not return after rebuilding.");
                 foreach ((string state, HeaderBounds other) in new[] { ("one", one), ("twelve", twelve), ("building", building) })
                     if (!Same(none.SearchX, other.SearchX) || !Same(none.SearchW, other.SearchW) || !Same(none.FiltersX, other.FiltersX)
-                        || !Same(none.SortLeft, other.SortLeft) || !Same(none.SortRight, other.SortRight))
+                        || !SamePlacement(none.SortLeft, other.SortLeft) || !SamePlacement(none.SortRight, other.SortRight))
                         failures.Add("(a) " + cell + ": the toolbar moved between nothing selected and " + state + ": search " + F(none.SearchX) + "+" + F(none.SearchW) + " vs "
                             + F(other.SearchX) + "+" + F(other.SearchW) + ", filters " + F(none.FiltersX) + " vs " + F(other.FiltersX) + ", order " + F(none.SortLeft) + ".." + F(none.SortRight)
                             + " vs " + F(other.SortLeft) + ".." + F(other.SortRight));
@@ -447,37 +532,57 @@ internal static partial class MediaPageChecks
                 await page.PresentTask.WaitAsync(Deadline);
                 await SettleAsync();
                 string countText = StabilityFilesPerThread.ToString("N0", Texts.Culture);
-                string filteredScope = Texts.T("media.matches.summary", countText, countText);
-                Require(chipRow.IsEffectivelyVisible && matchScope.IsEffectivelyVisible && matchScope.Text == filteredScope && tagMatches.IsEnabled,
-                    code + ": the applied query must show its own filtered taggable count and its filter chip.");
+                string filteredScope = Texts.T("media.matches.taggable", countText, countText);
+                string filteredStatus = CountPhrases.MediaFilterSummary(StabilityFilesPerThread, StabilityThreads * StabilityFilesPerThread);
+                // With all 55 hits taggable the status shows the result count once.
+                // The exact taggable count is on the action and its overflow entry.
+                bool HasFilteredCounts() => status.Text?.StartsWith(filteredStatus, StringComparison.Ordinal) == true
+                    && string.IsNullOrEmpty(matchScope.Text) && !matchScope.IsEffectivelyVisible
+                    && tagMatches.IsEnabled && AutomationProperties.GetHelpText(tagMatches)?.StartsWith(filteredScope, StringComparison.Ordinal) == true;
+                Require(chipRow.IsEffectivelyVisible && status.IsEffectivelyVisible && HasFilteredCounts(),
+                    $"{code}: expected filter chip, {filteredStatus} and {filteredScope}, got chip={chipRow.IsEffectivelyVisible}, "
+                    + $"status={status.Text}, caption={matchScope.Text}, action={AutomationProperties.GetHelpText(tagMatches)}.");
 
                 int mediumCenter = (int)((MediaToolbarLayout.CompactWidth + MediaToolbarLayout.ReducedWidth) / 2);
                 int mediumPanel = (int)(window.ClientSize.Width - Config.MediaTagListWidthMaximum - MediaPageLayoutPlan.BodyChrome
                     - MediaPanelColumns.PanelChrome - mediumCenter);
                 MediaPageLayout medium = split with { TagListWidth = Config.MediaTagListWidthMaximum, PanelWidth = mediumPanel };
+                MediaPageLayout compact = medium with { PanelWidth = mediumPanel + 100 };
                 MediaPageLayout narrow = medium with { PanelWidth = Config.MediaPanelWidthMaximum };
-                foreach ((MediaPageLayout layout, MediaToolbarLayout.Level level) in new[]
-                         { (split, MediaToolbarLayout.Level.Wide), (medium, MediaToolbarLayout.Level.Reduced), (narrow, MediaToolbarLayout.Level.Compact) })
+                foreach ((MediaPageLayout layout, MediaToolbarLayout.Level level, bool overflow) in new[]
+                         { (split, MediaToolbarLayout.Level.Wide, false), (medium, MediaToolbarLayout.Level.Reduced, false),
+                           (compact, MediaToolbarLayout.Level.Compact, false), (narrow, MediaToolbarLayout.Level.Compact, true) })
                 {
                     page.ApplyLayout(layout, save: false);
                     await SelectAsync(0);
                     double baseline = GridTop();
-                    string cell = "matches-" + code + "-" + level.ToString().ToLowerInvariant();
+                    string cell = "matches-" + code + "-" + level.ToString().ToLowerInvariant() + (overflow ? "-more" : "");
                     Require(page.TagSidebar.IsEffectivelyVisible && page.IsPanelShown && page.ToolbarLevel == level,
                         cell + ": the stage must follow the actual center width with both sidebars open.");
                     double rasterRight = X(gridCard, page) + gridCard.Bounds.Width;
-                    double orderRight = X(direction, page) + direction.Bounds.Width;
-                    Require(Same(X(row, page) + row.Bounds.Width, rasterRight)
-                        && direction.IsEffectivelyVisible && X(direction, page) >= X(row, page)
-                        && orderRight <= rasterRight && Same(X(direction, page), X(sort, page) + sort.Bounds.Width + ActionToolBarPanel.ItemGap),
-                        cell + ": the sort direction must follow Sort inside the toolbar aligned to the raster.");
+                    Require(Same(X(row, page) + row.Bounds.Width, rasterRight), cell + ": toolbar and raster right edges differ.");
+                    if (overflow)
+                    {
+                        Require(!order.IsEffectivelyVisible && !direction.IsEffectivelyVisible && more.IsEffectivelyVisible
+                            && X(more, page) >= X(row, page) && X(more, page) + more.Bounds.Width <= rasterRight
+                            && page.HeaderMoreIds.Count(id => id == "media.sort") == 1,
+                            $"{cell}: with both panels at maximum width Sort and its directions must move to More ({row.Bounds.Width} DIP).");
+                    }
+                    else
+                    {
+                        Require(sort.IsEffectivelyVisible && direction.IsEffectivelyVisible && X(direction, page) >= X(row, page)
+                            && X(direction, page) + direction.Bounds.Width <= rasterRight && !page.HeaderMoreIds.Contains("media.sort")
+                            && Same(X(direction, page), X(sort, page) + sort.Bounds.Width + ActionToolBarPanel.ItemGap),
+                            $"{cell}: the direction must follow Sort in the {row.Bounds.Width} DIP toolbar.");
+                    }
                     foreach (int count in new[] { 0, 1, 12 })
                     {
                         await SelectAsync(count);
-                        Require(page.Grid.Selection.Count == count && matchScope.Text == filteredScope
+                        Require(page.Grid.Selection.Count == count && HasFilteredCounts()
                             && page.Tiles.Count == StabilityFilesPerThread && page.StampScopeTotal == StabilityFilesPerThread,
                             cell + ": selection changes cannot affect filter or taggable counts.");
-                        bool visible = matchScope.IsEffectivelyVisible;
+                        bool visible = status.IsEffectivelyVisible;
+                        Require(visible == (count == 0), cell + ": the result count must give way to the selection row.");
                         if (count > 0)
                         {
                             RequireOneLine(cell, count.ToString(CultureInfo.InvariantCulture), baseline);
@@ -514,6 +619,15 @@ internal static partial class MediaPageChecks
                 if (native != null) await native.KeyAsync(MediaNativeInput.Enter);
                 else menu.ShowAt(headerMore);
                 await UntilAsync(() => menu.IsOpen);
+                MenuItem sortMenu = menu.Items.OfType<MenuItem>().Single(item => item.Name == "MediaSortSubmenu");
+                MenuItem[] directions = sortMenu.Items.OfType<MenuItem>().Where(item => item.GroupName == "MediaSortDirection").ToArray();
+                Require(sortMenu.IsEffectivelyVisible && sortMenu.IsEffectivelyEnabled
+                    && directions.Select(item => item.Header).SequenceEqual(new object[] {
+                        Texts.T("media.sort.direction.ascending"), Texts.T("media.sort.direction.descending") })
+                    && directions.All(item => item.ToggleType == MenuItemToggleType.Radio && item.Command?.CanExecute(item.CommandParameter) == true)
+                    && directions.Count(item => item.IsChecked) == 1
+                    && Equals(directions.Single(item => item.IsChecked).Header, AutomationProperties.GetName(direction)),
+                    code + ": More must expose both sort directions and mark the same direction as the toolbar.");
                 MenuItem tagAll = menu.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetAutomationId(item) == "MediaStampTagAll");
                 Require(tagAll.IsEnabled && AutomationProperties.GetHelpText(tagAll)?.Contains(filteredScope, StringComparison.Ordinal) == true,
                     code + ": the full match scope must still be available through the all-match action.");
@@ -528,12 +642,38 @@ internal static partial class MediaPageChecks
                 await SetWindowWidthAsync(760);
                 Require(page.ToolbarLevel == MediaToolbarLayout.Level.Compact && page.Grid.Selection.Count == 12,
                     code + ": the selection must survive narrowing to the supported minimum.");
+                // SelectRange works on the model. Arrange its active tile in the narrowed viewport
+                // before testing native traversal, just as a selection made on screen would be.
+                int activeIndex = page.Grid.SelectedIndex;
+                Require(activeIndex is >= 0 and < 12, code + ": the selected tile was lost on resize.");
+                page.Grid.ScrollIntoView(activeIndex);
+                await SettleAsync();
+                Require(page.Grid.ContainerFromIndex(activeIndex) is ListBoxItem
+                    { IsSelected: true, IsEffectivelyVisible: true, Focusable: true, IsTabStop: true, Bounds.Height: > 0 },
+                    $"{code}: tile {activeIndex} is not available for Tab in the {page.Grid.Bounds} grid.");
                 ListBoxItem? FocusedTile() => page.Grid.IsKeyboardFocusWithin ? window.FocusManager?.GetFocusedElement() as ListBoxItem : null;
                 if (native != null)
                 {
                     Require(ReferenceEquals(window.FocusManager?.GetFocusedElement(), headerMore), code + ": More must keep its focus while narrowing.");
-                    for (int step = 0; step < 24 && FocusedTile() == null; step++)
-                        await native.KeyAsync(MediaNativeInput.Tab);
+                    // The grid precedes the header in the tab order. Keep the 24-key budget,
+                    // including the step to the tile's predecessor and the forward return.
+                    const int tabBudget = 24;
+                    int steps = 0;
+                    while (FocusedTile() == null && steps < tabBudget - 2)
+                    {
+                        await native.ShiftKeyAsync(MediaNativeInput.Tab);
+                        steps++;
+                    }
+                    ListBoxItem? tile = FocusedTile();
+                    Require(tile is { DataContext: MediaLibraryTileRow } && page.Grid.Selection.Count == 12,
+                        $"{code}: Shift+Tab did not reach a tile with all 12 selections from More. Focus is {window.FocusManager?.GetFocusedElement()}.");
+                    await native.ShiftKeyAsync(MediaNativeInput.Tab);
+                    Require(window.FocusManager?.GetFocusedElement() is Control previous && !ReferenceEquals(previous, tile),
+                        code + ": Shift+Tab did not reach the tile's predecessor.");
+                    await native.KeyAsync(MediaNativeInput.Tab);
+                    Require(ReferenceEquals(FocusedTile(), tile)
+                        && page.Grid.Selection.SelectedIndexes.Order().SequenceEqual(Enumerable.Range(0, 12)),
+                        $"{code}: Tab did not return to the same tile and selection in {steps + 2} steps.");
                 }
                 else
                 {
@@ -543,7 +683,7 @@ internal static partial class MediaPageChecks
                 }
                 ListBoxItem? focused = FocusedTile();
                 Require(focused != null && page.Grid.Selection.Count == 12,
-                    code + ": keyboard focus must reach a real tile without changing the selection.");
+                    $"{code}: Tab must reach a tile with the 12 selections intact. Focus is {window.FocusManager?.GetFocusedElement()}, grid {page.Grid.Bounds}, selected {page.Grid.Selection.Count}.");
                 if (native != null) await native.KeyAsync(MediaNativeInput.Escape);
                 else focused!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
                 await SettleAsync();
@@ -592,7 +732,8 @@ internal static partial class MediaPageChecks
                 Require(ReferenceEquals(selectionCount.Parent, selectionEnd) && ReferenceEquals(clear.Parent, selectionEnd)
                     && ReferenceEquals(frame.Parent, selectionEnd) && frame.IsEffectivelyVisible
                     && selectionCount.Text == ExpectedSelectionStatus(picked.Length)
-                    && Equals(clear.Content, "Quitar selección")
+                    && clear.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Quitar selección")
+                    && Equals(ToolTip.GetTip(clear), "Quitar selección")
                     && AutomationName(clear) == Texts.Own("media.selection.clear")
                     && X(actions, selectionRow) + actions.Bounds.Width <= X(selectionEnd, selectionRow) + 0.5
                     && X(selectionCount, selectionRow) + selectionCount.Bounds.Width <= X(clear, selectionRow) + 0.5
@@ -731,8 +872,8 @@ internal static partial class MediaPageChecks
         }
     }
 
-    // The group gap the design asks for between the filter toggle and the order (MediaToolbarLayout.GroupGap since the fix; a literal so the
-    // check also runs against the code before it).
+    private static bool SamePlacement(double before, double after) =>
+        double.IsNaN(before) ? double.IsNaN(after) : Same(before, after);
 
     // The region as the window draws it (its background included): the whole window is rendered, then the region's pixels are copied out.
     private static void SaveRegion(Control region, string path)

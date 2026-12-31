@@ -88,13 +88,10 @@ public sealed partial class MediaPage
     private ViewKeep? CaptureView()
     {
         if (TilePanel() is not { } panel || panel.CaptureAnchor() is not { } anchor || _tiles.Count == 0 || panel.Columns <= 0) return null;
-        int columns = panel.Columns;
-        double height = panel.ItemHeight;
-        double top = anchor.Index / columns * height - anchor.Offset; // the top of the view in the panel's coordinates
         int selected = _grid.Selection.AnchorIndex is var at && at >= 0 && at < _tiles.Count && _grid.Selection.IsSelected(at) ? at : _grid.SelectedIndex;
         if (selected >= 0 && selected < _tiles.Count && _grid.ContainerFromIndex(selected) is Control { IsVisible: true } container
             && container.TranslatePoint(default, _grid) is { } point && point.Y + container.Bounds.Height > 0 && point.Y < _grid.Bounds.Height)
-            return new ViewKeep(_tiles, selected, selected / columns * height - top);
+            return new ViewKeep(_tiles, selected, panel.RowOffsetInViewport(selected));
         return new ViewKeep(_tiles, anchor.Index, anchor.Offset);
     }
 
