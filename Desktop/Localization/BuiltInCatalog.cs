@@ -726,7 +726,7 @@ internal static class BuiltInCatalog
         ("admission.showInListHidden", "This entry is hidden by the current search. Clear the search to show it.", "Dieser Eintrag ist durch die aktuelle Suche ausgeblendet. Suche leeren, um ihn zu zeigen."),
         ("admission.results", "Import results", "Importergebnisse"),
         ("admission.problemsOnly", "Problems only ({0})", "Nur Probleme ({0})"),
-        ("admission.putBack", "Put rejected back into the field", "Abgelehnte zurück ins Feld"),
+        ("admission.putBack", "Put rejected back in field", "Abgelehnte zurück ins Feld"),
         ("admission.empty", "No URLs found in the input.", "Keine URLs in der Eingabe gefunden."),
         ("admission.sessionBusy", "URLs cannot be added right now because the session is still busy. Try again in a moment.", "URLs können gerade nicht hinzugefügt werden, weil die Sitzung noch beschäftigt ist. In einem Moment erneut versuchen."),
         ("about.title", "About MeowChan", "Über MeowChan"),

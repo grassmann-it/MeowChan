@@ -599,8 +599,9 @@ on the page.
   menu without hiding capture, live-follow, errors or active state.
 - **Gallery:** rating, media tags and slideshow controls are under More in
   Barebones and on the toolbar from Simple on; shortcut help joins them in
-  Advanced. The playback mode and the slideshow's seconds per image stay under
-  More in every view; the slideshow button stays on the bar. A chosen or running slideshow keeps its toggle on the
+  Advanced. Choose the playback mode under **View → Playback**. If the toolbar
+  has no View button, open **More → View**. Use **All settings…** for seconds
+  per image. A chosen or running slideshow keeps its toggle on the
   toolbar even in Barebones. Back, favorite state, position, video transport,
   errors and integrity warnings are never reduced; the post-panel toggle stays
   directly available. Shortcuts work in every view.
@@ -707,7 +708,7 @@ Removing watches (Delete, the menu or **Remove** in the details) always offers o
 off in Settings. The files stay; the restored watches are new watches, so their position
 and priority are not restored.
 
-Whenever any URLs were rejected, **Put rejected back into the field** (German:
+Whenever any URLs were rejected, **Put rejected back in field** (German:
 **Abgelehnte zurück ins Feld**) returns those URLs to the Add input, once each, so you can
 correct them and choose Add again. Invalid, unsupported, failed and skipped
 entries count as rejected; **Already present** does not. If you have edited the
@@ -824,7 +825,7 @@ https://boards.4chan.org/g/thread/123,https://boards.4chan.org/g/thread/456
    a new watch was created. **Already watched** means it was already in MeowChan.
    If the summary shows **rejected** entries, expand the report to see why. For
    example, an address with no supported source shows **Unsupported URL**.
-   **Put rejected back into the field** lets you correct those entries and retry.
+   **Put rejected back in field** lets you correct those entries and retry.
    If one URL is new, one is already watched and one is unsupported, the summary
    reads **1 added · 1 already watched · 1 rejected**.
 
@@ -4079,16 +4080,16 @@ to the tools stay on the bar, but Fit, 1:1, the post panel and the toolbar's fav
 button leave it. The corner heart and stars beside **Back to …** remain available,
 as do **Ctrl/⌘+0**, **Z**, **Shift+P**, **F**, and double-click for fullscreen. Rating, media tags and slideshow controls move from
 **⋯ (More gallery actions)** to the toolbar in Simple; Advanced also brings
-shortcut help onto the bar. The slideshow's seconds per image and its playback
-mode stay under More in every view; the slideshow button stays on the bar. Zoom
-steps, original export, frame saving, video rules, overlays and
-fullscreen stay under More in every view. Their shortcuts still work directly. In a narrow window the
+shortcut help onto the bar. Choose **View** on the bar or under **More** to
+change the playback mode and the slideshow's video rule. Zoom steps, original
+export, frame saving, overlays and fullscreen stay under More in every view.
+Their shortcuts still work directly. In a narrow window the
 toolbar uses icons and the post panel floats over the image.
 
 **New in 1.1.0:** Settings → Reading & media → **Gallery &
-playback** offers **Manual**, **Repeat current video**, and **Slideshow**. The same
-mode is available in the gallery. Repeat applies to each video you select until
-changed; its choice and media focus are remembered for the profile. Slideshow
+playback** offers **Manual** and **Slideshow**. In the gallery, **Repeat video**
+is a separate switch under **View → Playback**. It applies to each selected
+video outside a running slideshow. The profile remembers this choice and media focus. Slideshow
 must be started explicitly, even after reopening the gallery or restarting the
 app. Images remain for the chosen duration (1–300 seconds, initially 5). Under
 **Videos in the slideshow**, choose one pass, a minimum duration (initially 10

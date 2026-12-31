@@ -201,7 +201,7 @@ internal static class DownloadsFeedbackChecks
         DesktopThreadEntry entry = SnapshotFixtures.Thread(98951, "98951", "Duplicate fixture");
         await using SyntheticShellRows rows = await SyntheticShellRows.CreateAsync(window, new[] { entry });
         results.Clear();
-        results.Add(Activator.CreateInstance(feedbackType, entry.Snapshot.Url, MeowChan.AdmissionStatus.AlreadyPresent, null, false, (long?)entry.WatchId));
+        results.Add(Activator.CreateInstance(feedbackType, entry.Snapshot.Url, MeowChan.AdmissionStatus.AlreadyPresent, null, false, (long?)entry.WatchId, false));
         try
         {
             refresh.Invoke(window, null);
@@ -240,8 +240,8 @@ internal static class DownloadsFeedbackChecks
         {
             input.Text = "not a url";
             results.Clear();
-            results.Add(Activator.CreateInstance(feedbackType, "https://boards.4chan.org/g/thread/1", MeowChan.AdmissionStatus.Added, null, false, (long?)null));
-            results.Add(Activator.CreateInstance(feedbackType, input.Text, MeowChan.AdmissionStatus.Invalid, null, false, (long?)null));
+            results.Add(Activator.CreateInstance(feedbackType, "https://boards.4chan.org/g/thread/1", MeowChan.AdmissionStatus.Added, null, false, (long?)null, false));
+            results.Add(Activator.CreateInstance(feedbackType, input.Text, MeowChan.AdmissionStatus.Invalid, null, false, (long?)null, false));
             refresh.Invoke(window, null);
             Require(status.IsEffectivelyVisible && AutomationProperties.GetLiveSetting(status) == AutomationLiveSetting.Assertive
                 && !window.AdmissionFlyoutForTests.IsOpen, "The inline rejection does not announce itself or opens the report by itself.");
@@ -347,7 +347,7 @@ internal static class DownloadsFeedbackChecks
         string fieldText = field.Text ?? string.Empty;
         string language = Texts.Language;
         void Add(string url, MeowChan.AdmissionStatus status) =>
-            results.Add(Activator.CreateInstance(feedbackType, url, status, null, false, (long?)null));
+            results.Add(Activator.CreateInstance(feedbackType, url, status, null, false, (long?)null, false));
         try
         {
             foreach (string current in new[] { "en", "de" })
@@ -406,7 +406,9 @@ internal static class DownloadsFeedbackChecks
 
     private static async Task CheckAdmissionActionLayoutAsync(ScrollViewer scroll, EqualWidthWrapPanel actions, Button putBack, Button copy)
     {
-        await Program.WaitUntilAsync(() => actions.Columns == 2 && copy.Bounds.Width > 0);
+        await Program.WaitUntilAsync(() => actions.Columns == 2 && copy.Bounds.Width > 0,
+            () => $"Report actions ({Texts.Language}): columns={actions.Columns}, panel={actions.Bounds}, scroll={scroll.Bounds}, "
+                + $"putBack={putBack.DesiredSize}, copy={copy.DesiredSize}, visible={putBack.IsEffectivelyVisible}/{copy.IsEffectivelyVisible}");
         Require(Math.Abs(putBack.Bounds.Width - copy.Bounds.Width) <= 1
             && putBack.Bounds.Top == copy.Bounds.Top && putBack.Bounds.Height == copy.Bounds.Height
             && putBack.Bounds.Left <= 1 && Math.Abs(copy.Bounds.Right - actions.Bounds.Width) <= 1,
@@ -459,7 +461,7 @@ internal static class DownloadsFeedbackChecks
             noteStart.Invoke(window, null);
             DesktopThreadEntry entry = SnapshotFixtures.Thread(98961, "98961", "Hint fixture");
             results.Clear();
-            results.Add(Activator.CreateInstance(feedbackType, entry.Snapshot.Url, MeowChan.AdmissionStatus.Added, null, false, (long?)null));
+            results.Add(Activator.CreateInstance(feedbackType, entry.Snapshot.Url, MeowChan.AdmissionStatus.Added, null, false, (long?)null, false));
             refresh.Invoke(window, null);
             bool startedEmpty = (bool)typeof(MainWindow).GetField("_admissionStartedEmpty", Instance)!.GetValue(window)!;
             if (startedEmpty)
