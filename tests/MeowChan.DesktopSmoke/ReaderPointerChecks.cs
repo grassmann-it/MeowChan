@@ -44,7 +44,10 @@ internal static class ReaderPointerChecks
         body.SelectionStart = body.SelectionEnd = 0;
         Require(body.ContextFlyout == null, $"The post text keeps its own menu in the {where}.");
         string[] plain = OpenMenu(page, body, $"without a selection in the {where}");
-        Require(plain.Length > 0 && plain[0] == "post.copy-text", $"The post menu does not start with the post commands without a selection in the {where}.");
+        // Direct post actions (open the attachment, open the source) lead; the post commands follow in their own block.
+        string[] leading = ["reader.media.activate", "post.open-source", "-", "post.copy-text", "post.copy-number"];
+        Require(plain.Take(leading.Length).SequenceEqual(leading),
+            $"The post menu does not start with the direct actions and then the post commands without a selection in the {where}: [{string.Join(", ", plain)}].");
         page.PostMenu!.Close();
         ListBoxItem card = body.GetVisualAncestors().OfType<ListBoxItem>().First();
         string[] fromCard = OpenMenu(page, card, $"on the card in the {where}");

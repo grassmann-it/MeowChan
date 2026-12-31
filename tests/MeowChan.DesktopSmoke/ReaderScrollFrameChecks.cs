@@ -26,7 +26,7 @@ internal static class ReaderScrollFrameChecks
         {
             foreach (int scale in new[] { 200, 300 })
             {
-                page.ApplyReaderMediaPreferences(original with { Sidebar = false, FocusedEnlarge = true, FocusedScalePercent = scale });
+                page.ApplyReaderMediaPreferences(original with { Sidebar = false, SidebarClosedWide = true, FocusedEnlarge = true, FocusedScalePercent = scale });
                 await Flush(window);
                 Require(posts.GetValue(ReaderPostLayout.FocusScalePercentProperty) == scale, "The focused media enlargement did not apply at " + scale + "%.");
                 // Up onto a media post (the target grows), Up onto a text post (the old card shrinks), Down onto a media post.
@@ -36,7 +36,7 @@ internal static class ReaderScrollFrameChecks
                 foreach ((string start, string target, bool above) in new[] { ("1044", "1045", false), ("1034", "1033", true), ("1046", "1045", true) })
                     await PointerSelectAsync(window, page, posts, scale, start, target, above);
             }
-            page.ApplyReaderMediaPreferences(original with { Sidebar = false, FocusedEnlarge = false });
+            page.ApplyReaderMediaPreferences(original with { Sidebar = false, SidebarClosedWide = true, FocusedEnlarge = false });
             await Flush(window);
             await PointerSelectAsync(window, page, posts, 100, "1044", "1045", false);
             await HeightChangeHoldsAsync(window, page, posts);

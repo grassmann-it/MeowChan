@@ -164,7 +164,7 @@ internal static class ReaderStabilityChecks
             Require((posts.SelectedItem as ArchivePostRow)?.Id == selection, "Media arrows changed the reader post.");
         }
         tabs.SelectedIndex = 0;
-        foreach (double width in new[] { 760d, 900d, 1915d })
+        foreach (double width in new[] { 480d, 760d, 900d, 1915d })
         {
             window.Width = width;
             await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window, width, window.Height));
@@ -173,7 +173,12 @@ internal static class ReaderStabilityChecks
             await Flush(window);
             ArchivePostRow mediaRow = posts.ItemsSource!.Cast<ArchivePostRow>().Single(row => row.Id == "1048");
             ReaderPostLayout layout = posts.ContainerFromItem(mediaRow)!.GetVisualDescendants().OfType<ReaderPostLayout>().Single();
-            bool beside = layout.Bounds.Width >= 760;
+            // Media beside the text needs the thumbnail, its padding and the body's room: the default 96 DIP thumbnail
+            // from max(400, 96 + room) on, the fixed 64 DIP edge below that.
+            double room = layout.GetValue(ReaderPostLayout.LargeReaderProperty) ? 16 + 384 : 28 + 332;
+            double edge = layout.Bounds.Width >= Math.Max(400, ReaderDisplayPreferences.ReaderThumbnailWidthDefault + room)
+                ? ReaderDisplayPreferences.ReaderThumbnailWidthDefault : WorkspaceMetrics.PostThumbnailEdge;
+            bool beside = layout.Bounds.Width >= edge + room;
             Console.WriteLine("SMOKE responsive reader layout: " + System.Text.Json.JsonSerializer.Serialize(new
             {
                 requestedWidth = width, requestedHeight = window.Height,
@@ -202,8 +207,8 @@ internal static class ReaderStabilityChecks
         // the enclosing frame correctly owns the cycle instead; explicitly choose
         // pane-only layout here, after the unchanged sidebar/navigation coverage.
         ReaderMediaPreferences previousMedia = ReaderSmokeSetup.Choose(page, sidebar: false);
-        bool threadListWasHidden = page.ArchiveThreadListHiddenPreference;
-        page.ArchiveThreadListHiddenPreference = true;
+        bool readerListShown = page.ReaderLargeThreadListShownPreference;
+        page.ReaderLargeThreadListShownPreference = false;
         Exception? tabFailure = null;
         try
         {
@@ -211,7 +216,8 @@ internal static class ReaderStabilityChecks
             pane.SetValue(KeyboardNavigation.TabNavigationProperty, KeyboardNavigationMode.Continue);
             Click(page.FindControl<Button>("ArchiveReadPosts")!);
             await Program.WaitUntilAsync(() => host.IsVisible);
-            Require(KeyboardNavigation.GetTabNavigation(pane) == KeyboardNavigationMode.Cycle, "Detached reader has no cyclic Tab scope.");
+            Require(!page.IsThreadListVisible && KeyboardNavigation.GetTabNavigation(pane) == KeyboardNavigationMode.Cycle,
+                "The detached reader without side panels must own its Tab cycle.");
             Click(page.FindControl<Button>("ArchiveCloseReader")!);
             Require(KeyboardNavigation.GetTabNavigation(pane) == KeyboardNavigationMode.Continue,
                 "Attach lost a pre-existing local Tab value.");
@@ -223,7 +229,7 @@ internal static class ReaderStabilityChecks
             await SmokeCleanup.RunAsync(tabFailure, () =>
             {
                 pane.ClearValue(KeyboardNavigation.TabNavigationProperty);
-                page.ArchiveThreadListHiddenPreference = threadListWasHidden;
+                page.ReaderLargeThreadListShownPreference = readerListShown;
                 ReaderSmokeSetup.Restore(page, previousMedia);
                 return Task.CompletedTask;
             }, error => Console.Error.WriteLine("SMOKE cleanup failed restoring reader Tab fixture: " + error));
