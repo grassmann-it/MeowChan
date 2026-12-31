@@ -197,14 +197,22 @@ internal static partial class GalleryPlaybackFeatureChecks
                 fixture.Viewer.SetInteractionAvailable(true);
             }
             finally { ShortcutService.Publish(owner.SessionHost.Config.ShortcutBindings); }
-            CascadingMenu mode = Find<CascadingMenu>(fixture.Viewer, "GalleryPlaybackModeSelector");
-            Require(mode.Row.ItemCount == 2, "Playback modes must be the exclusive Manual/Slideshow choices; Repeat video is its own row.");
-            await OpenOverflowAsync();
-            Click(Find<ToggleButton>(fixture.Viewer, "GalleryVideoRepeatToggle"));
+            Require(fixture.Viewer.SetLayoutMenuOpen(true), "Could not open View for playback settings.");
+            await UntilAsync(() => MediaInteractionSmokeHelpers.PlaybackChoicesVisible(fixture.Viewer),
+                "View must offer the exclusive Manual/Slideshow choices.");
+            ToggleSwitch repeat = (ToggleSwitch)fixture.Viewer.GalleryView.EditorOf("gallery.view.repeat")!;
+            Require(repeat.IsChecked == false && MediaInteractionSmokeHelpers.PlaybackChoice(fixture.Viewer, GalleryPlaybackMode.Manual)!.IsChecked == true,
+                "Manual and Repeat must have independent initial states.");
+            repeat.BringIntoView();
+            Click(repeat);
             Require(changed?.VideoRepeat == true && changed.Mode == GalleryPlaybackMode.Manual,
                 "The Repeat video row did not publish the matching preference without changing the mode.");
-            SmokeActionClick.Execute((MenuItem)mode.Row.Items[(int)GalleryPlaybackMode.Slideshow]!);
+            ToggleButton slideshow = MediaInteractionSmokeHelpers.PlaybackChoice(fixture.Viewer, GalleryPlaybackMode.Slideshow)!;
+            slideshow.BringIntoView();
+            Click(slideshow);
             Require(changed?.Mode == GalleryPlaybackMode.Slideshow, "Selecting Slideshow did not publish the matching preference.");
+            fixture.Viewer.SetLayoutMenuOpen(false);
+            await UntilAsync(() => !fixture.Viewer.IsLayoutMenuOpen, "View remained open.");
             await OpenOverflowAsync();
             Click(Find<Button>(fixture.Viewer, "GalleryOverlayToggle"));
             Require(changed?.OverlayControls == true && changed.AutoHideControls, "The visible controls choice did not publish paired ON.");
@@ -236,7 +244,10 @@ internal static partial class GalleryPlaybackFeatureChecks
             reopened.Viewer.MoveRequested += _ => moves++;
             reopened.Viewer.ConfigurePlayback(loaded);
             await reopened.ShowAsync(image);
+            Require(reopened.Viewer.SetLayoutMenuOpen(true, reopened.Viewer), "Could not inspect restored playback choices.");
+            await UntilAsync(() => MediaInteractionSmokeHelpers.PlaybackChoicesVisible(reopened.Viewer), "Restored playback choices are missing.");
             AssertChoices(reopened.Viewer, loaded);
+            reopened.Viewer.SetLayoutMenuOpen(false);
             Require(writes == 0, "Recreating a configured viewer dirtied stored preferences.");
             Require(!Running(reopened.Viewer), "A remembered Slideshow mode automatically started playback.");
             TextBlock status = Find<TextBlock>(reopened.Viewer, "GallerySlideshowStatus");
@@ -345,17 +356,20 @@ internal static partial class GalleryPlaybackFeatureChecks
                 && closePosition.Value.Y + close.Bounds.Height <= viewer.Bounds.Height + 1, "Overlay Exit is clipped outside the usable viewport.");
             Require(close.IsEffectivelyVisible && close.Focusable && !string.IsNullOrWhiteSpace(AutomationProperties.GetName(close)),
                 "Overlay Exit is not visible, keyboard reachable and accessibly named.");
-            // The playback choices live in the shared More flyout; open it before
-            // exercising keyboard focus instead of treating the detached row as bar chrome.
+            // The picture background still has a cascading submenu in More.
+            // Exercise the focused submenu and its separate Escape boundary.
             viewer.SetOverflowOpen(true);
-            await UntilAsync(() => viewer.IsOverflowOpen, "Playback choices overflow menu did not open.");
-            CascadingMenu mode = Find<CascadingMenu>(viewer, "GalleryPlaybackModeSelector");
+            await UntilAsync(() => viewer.IsOverflowOpen, "Gallery overflow menu did not open.");
+            CascadingMenu mode = viewer.OverflowMenuContent.GetVisualDescendants().OfType<CascadingMenu>()
+                .Single(menu => AutomationProperties.GetAutomationId(menu) == "gallery.background");
+            MediaInteractionSmokeHelpers.BringOverflowTargetIntoView(viewer, mode.Row);
             Require(mode.Row.Focus(NavigationMethod.Tab), "Could not focus an overlay control.");
             mode.Row.Open();
             await HoldAsync(TimeSpan.FromSeconds(4), () => Require(Visible(chrome) && mode.Row.IsSubMenuOpen,
-                "Auto-hide removed a focused control or an open playback menu."));
+                "Auto-hide removed a focused control or an open background menu."));
             await native.KeyAsync(MediaNativeInput.Escape);
-            Require(!mode.Row.IsSubMenuOpen && closes == 0, "Escape in the playback popup closed the gallery or failed to close its popup.");
+            Require(!mode.Row.IsSubMenuOpen && viewer.IsOverflowOpen && closes == 0,
+                "Escape in the background submenu must close just that submenu.");
             viewer.SetOverflowOpen(false);
             await UntilAsync(() => !viewer.IsOverflowOpen, "The playback overflow stayed open after closing its submenu.");
             Require(ReferenceEquals(pixels, Find<Image>(viewer, "GalleryImage").Source) && fixture.Decodes == decodes,
@@ -954,8 +968,9 @@ internal static partial class GalleryPlaybackFeatureChecks
 
     private static void AssertChoices(GalleryViewer viewer, GalleryPlaybackPreferences preferences)
     {
-        Require(Find<CascadingMenu>(viewer, "GalleryPlaybackModeSelector").SelectedChoice == (int)preferences.Mode,
-            "Recreated viewer lost its saved playback mode.");
+        Require(MediaInteractionSmokeHelpers.PlaybackChoice(viewer, preferences.Mode)?.IsChecked == true
+            && (viewer.GalleryView.EditorOf("gallery.view.repeat") as ToggleSwitch)?.IsChecked == preferences.VideoRepeat,
+            "Recreated viewer lost its saved playback mode or repeat choice.");
         foreach ((string name, bool expected) in new[] {
             ("GalleryToolsToggle", preferences.MediaFocus), ("GalleryOverlayToggle", preferences.OverlayControls),
             ("GalleryPostOverlayToggle", preferences.OverlayPostContext) })

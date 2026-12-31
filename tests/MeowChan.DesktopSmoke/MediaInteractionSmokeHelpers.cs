@@ -14,6 +14,21 @@ namespace MeowChan.DesktopSmoke;
 /// <summary>Geometry and decoder observations only; never fabricates input or playback state.</summary>
 internal static class MediaInteractionSmokeHelpers
 {
+    internal static ToggleButton? PlaybackChoice(GalleryViewer viewer, GalleryPlaybackMode mode) =>
+        viewer.GalleryView.EditorOf("gallery.view.mode." + mode) as ToggleButton;
+
+    internal static bool PlaybackChoicesVisible(GalleryViewer viewer)
+    {
+        ToggleButton? manual = PlaybackChoice(viewer, GalleryPlaybackMode.Manual);
+        ToggleButton? slideshow = PlaybackChoice(viewer, GalleryPlaybackMode.Slideshow);
+        return viewer.IsLayoutMenuOpen && manual is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, Bounds.Width: > 0 }
+            && slideshow is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, Bounds.Width: > 0 }
+            && manual.IsChecked.HasValue && slideshow.IsChecked == !manual.IsChecked
+            && manual.IsAttachedToVisualTree() && slideshow.IsAttachedToVisualTree()
+            && ReferenceEquals(TopLevel.GetTopLevel(manual), TopLevel.GetTopLevel(slideshow))
+            && (TopLevel.GetTopLevel(manual) is PopupRoot || manual.FindAncestorOfType<OverlayPopupHost>() != null);
+    }
+
     internal static bool EdgeHintVisible(Button target) => target.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()
         .Any(path => path.IsEffectivelyVisible && path.Opacity > .01);
 

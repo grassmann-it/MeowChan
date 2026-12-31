@@ -343,13 +343,21 @@ internal static partial class GalleryPlaybackFeatureChecks
         await ClickRevealedPlaybackButtonAsync(native, viewer, "GallerySlideshowToggle");
         GalleryVideoPlayer player = Player(viewer);
         await UntilAsync(async () => HasRealFrames(await player.InspectPlaybackAsync()) && Running(viewer), "Transport fixture did not start.");
-        Point LoopPoint(Border currentTransport)
+        async Task<MenuItem> OpenRepeatAsync(bool enabled)
         {
-            ToggleButton currentLoop = currentTransport.GetVisualDescendants().OfType<ToggleButton>()
-                .Single(control => control.Name == "GalleryVideoLoop");
-            return currentLoop.TranslatePoint(
-                new Point(currentLoop.Bounds.Width / 2, currentLoop.Bounds.Height / 2), currentTransport)
-                ?? throw new ArgumentException("Gallery loop target has no current transport transform.", nameof(currentTransport));
+            await native.ClickAsync(() => NativeTargetAsync<Button>(viewer, "GalleryVideoMenu"));
+            MenuItem? repeat = null;
+            await UntilAsync(() =>
+            {
+                if (!player.PlayerMenu.IsOpen) return false;
+                repeat = player.PlayerMenu.Items.OfType<MenuItem>()
+                    .SingleOrDefault(item => CommandBindings.ActionId(item) == "video.loop");
+                return repeat != null && (enabled ? MediaInteractionSmokeHelpers.IsPointerTargetReady(repeat)
+                    : MediaInteractionSmokeHelpers.IsNativeGeometryReady(repeat, requireEnabled: false));
+            }, "Repeat did not appear in the video menu.");
+            Require(repeat!.IsEffectivelyEnabled == enabled && repeat.ToggleType == MenuItemToggleType.CheckBox
+                && repeat.IsChecked == player.LoopEnabled, "Repeat does not reflect ownership and the live player state.");
+            return repeat;
         }
         var evidence = await player.InspectPlaybackAsync();
         int contextWrites = 0;
@@ -425,31 +433,42 @@ internal static partial class GalleryPlaybackFeatureChecks
         await native.MoveAsync(transport, new Point(transport.Bounds.Width - 2, transport.Bounds.Height / 2));
         await ObservePlayingAsync(player, "bottom transport at right hotspot");
         Require(Running(viewer) && !viewer.CaptureState().ContextOpen, "Right hotspot over visible bottom transport stole precedence and opened post.");
-        ToggleButton loop = Find<ToggleButton>(viewer, "GalleryVideoLoop");
-        // The running slideshow owns Repeat, so the button is intentionally disabled.
-        // Resolve the current enabled transport and deliver native motion at the loop's
-        // current coordinates; strict hit-testing still proves the real input route.
-        await native.MoveAsync(
-            () => NativeTargetAsync<Border>(viewer, "GalleryVideoTransport"),
-            currentTransport => Task.FromResult<Point?>(LoopPoint(currentTransport)));
+        // Repeat is a checkable item in the player menu. During a slideshow
+        // move over the disabled row through its enabled popup parent.
+        await RewindForMenuAsync(player);
+        MenuItem owned = await OpenRepeatAsync(enabled: false);
+        // A disabled item does not accept pointer hits. A transparent items
+        // panel passes them to the popup border. Require the actual hit at the
+        // item's center to be on its own ancestor chain in this popup.
+        Point center = new(owned.Bounds.Width / 2, owned.Bounds.Height / 2);
+        TopLevel root = TopLevel.GetTopLevel(owned)!;
+        Point pointer = root.PointToClient(owned.PointToScreen(center));
+        if (root.InputHitTest(pointer) is not Control menu || menu is TopLevel || !menu.IsEffectivelyEnabled
+            || !menu.IsVisualAncestorOf(owned))
+            throw new InvalidOperationException("The center of Repeat is not over its own menu.");
+        Point hover = owned.TranslatePoint(center, menu)
+            ?? throw new InvalidOperationException("Repeat has no current menu coordinates.");
+        await native.MoveAsync(menu, hover);
         await ObservePlayingAsync(player, "loop hover");
-        Require(Running(viewer) && !viewer.CaptureState().ContextOpen, "Loop hover opened post and stopped progression.");
-        // A running slideshow owns video repetition, so the transport loop is intentionally
-        // disabled. Do not make the native helper click a disabled target: switch the
-        // existing playback mode while retaining the real native video clock, then wait for
-        // the current transport root to publish an actually clickable loop control.
-        Require(!loop.IsEffectivelyEnabled, "A running slideshow exposed a competing transport repeat action.");
+        Require(player.PlayerMenu.IsOpen && !owned.IsEffectivelyEnabled && Running(viewer) && !viewer.CaptureState().ContextOpen,
+            "Hovering the disabled Repeat item opened the post, stopped progression or changed repeat ownership.");
+        await native.KeyAsync(MediaNativeInput.Escape);
+        await UntilAsync(() => !player.PlayerMenu.IsOpen, "Escape did not close the player menu.");
         viewer.ConfigurePlayback(prefs with { Mode = GalleryPlaybackMode.Manual });
-        await UntilAsync(() => !Running(viewer) && MediaInteractionSmokeHelpers.IsPointerTargetReady(loop),
-            "Manual repeat setup did not produce a current native loop target.");
+        await UntilAsync(() => !Running(viewer), "Manual mode did not stop automatic advancement.");
         await ObservePlayingAsync(player, "manual repeat ownership");
+        MenuItem loop = await OpenRepeatAsync(enabled: true);
+        Require(!loop.IsChecked, "Manual playback unexpectedly started with Repeat on.");
         await native.ClickAsync(loop);
+        await UntilAsync(() => !player.PlayerMenu.IsOpen && player.LoopEnabled, "Repeat did not enable the player loop.");
         await ObservePlayingAsync(player, "loop click");
-        Require(loop.IsChecked == true && !viewer.CaptureState().ContextOpen && contextWrites == 0,
-            "Loop click opened post or failed to enable Repeat.");
+        Require(!viewer.CaptureState().ContextOpen && contextWrites == 0, "Loop click opened post.");
         Require(!Running(viewer), "Explicit Repeat unexpectedly restarted slideshow automation.");
-        loop = await NativeTargetAsync<ToggleButton>(viewer, "GalleryVideoLoop");
+        loop = await OpenRepeatAsync(enabled: true);
+        Require(loop.IsChecked, "Reopening the player menu lost the checked Repeat state.");
         await native.ClickAsync(loop);
+        await UntilAsync(() => !player.PlayerMenu.IsOpen && !player.LoopEnabled, "Repeat did not turn off.");
+        await RewindForMenuAsync(player);
         // Configuring mode is setup, not Start. Menu/panel interactions below must not
         // stop the native video even when they pause automatic advancement.
         viewer.ConfigurePlayback(prefs);
@@ -484,38 +503,23 @@ internal static partial class GalleryPlaybackFeatureChecks
         // of its twelve seconds during the preceding transport assertions; rewinding
         // is deterministic setup, not a relaxation of the menu contract.
         await RewindForMenuAsync(player);
-        // The playback selector stays in the shared "More" flyout while the slideshow
-        // toggle moves onto the toolbar. Opening the flyout is part of the user flow:
-        // without it the selector is intentionally detached from any native hit root.
-        await ClickRevealedPlaybackButtonAsync(native, viewer, "GalleryMore");
-        async Task<MenuItem> ResolveModeAsync()
-        {
-            MenuItem? presented = null;
-            await Program.WaitUntilAsync(() =>
-            {
-                Control content = viewer.OverflowMenuContent;
-                if (!viewer.IsOverflowOpen || !content.IsAttachedToVisualTree()) return false;
-                presented = content.GetVisualDescendants().OfType<MenuItem>()
-                    .SingleOrDefault(item => item.Name == "GalleryPlaybackModeSelector");
-                if (presented == null) return false;
-                MediaInteractionSmokeHelpers.BringOverflowTargetIntoView(viewer, presented);
-                return ReferenceEquals(TopLevel.GetTopLevel(presented), TopLevel.GetTopLevel(content))
-                    && MediaInteractionSmokeHelpers.IsPointerTargetReady(presented);
-            }, Deadline, () => $"Playback mode row is not hittable in More: open={viewer.IsOverflowOpen}, " +
-                $"root={TopLevel.GetTopLevel(viewer.OverflowMenuContent)?.GetType().Name}, rowBounds={presented?.Bounds}.");
-            return presented!;
-        }
-        MenuItem mode = await ResolveModeAsync();
+        // A running slideshow exposes the split-button menu on the bar. Its
+        // live View flyout must keep the player and the native pointer route.
+        Button mode = await MediaInteractionSmokeHelpers.WaitForNativeTargetAsync(native, viewer,
+            () => MediaInteractionSmokeHelpers.GalleryControl<Button>(viewer, "GallerySlideshowMenu"),
+            "The slideshow split menu did not become a current native target.");
         using var menuTrace = new ModeMenuInputTrace(fixture.Window, viewer, mode);
         menuTrace.Record("before-click");
-        await native.ClickAsync(ResolveModeAsync);
+        await native.ClickButtonAsync(mode);
         menuTrace.Record("after-click");
-        await UntilAsync(() => mode.IsSubMenuOpen, "Native mode menu did not open.");
+        await UntilAsync(() => viewer.IsSlideshowMenuOpen && MediaInteractionSmokeHelpers.PlaybackChoicesVisible(viewer)
+            && MediaInteractionSmokeHelpers.PlaybackChoice(viewer, GalleryPlaybackMode.Slideshow)?.IsChecked == true,
+            "The native slideshow menu did not show the current playback mode.");
         Require(menuTrace.ModePressed && menuTrace.ModeReleased && !menuTrace.ViewportCaptured,
             "Native mode click did not retain its press/release route independently of image panning.");
         await ObservePlayingAsync(player, "open playback menu");
         await native.KeyAsync(MediaNativeInput.Escape);
-        await UntilAsync(() => !mode.IsSubMenuOpen, "Native Escape did not close mode menu.");
+        await UntilAsync(() => !viewer.IsLayoutMenuOpen, "Native Escape did not close the slideshow menu.");
         await ObservePlayingAsync(player, "closed playback menu");
         Require(contextWrites == 2, "Transient bottom-panel hover persisted post-context choices.");
         Console.WriteLine("SMOKE gallery playback menu PASS: native clock advanced with the menu open and after Escape.");
