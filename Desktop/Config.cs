@@ -5235,6 +5235,16 @@ namespace MeowChan
                         config.DownloadPath = GetDefaultDownloadPath("oChan");
                     config.MigrateMissingBandwidthLimiter(document.RootElement);
                     config.MigrateMediaTrashDays(document.RootElement);
+                    // The generated reader supplies zero for a missing init-only
+                    // value in an existing layout. Its setter clamps that to 72,
+                    // which is also a valid explicit choice. Only migrate absence.
+                    if (document.RootElement.TryGetProperty(nameof(DownloadsInfoLayout), out JsonElement infoLayout)
+                        && infoLayout.ValueKind == JsonValueKind.Object
+                        && !infoLayout.TryGetProperty(nameof(DownloadsInfoLayoutSettings.NoticeReadingHeight), out _))
+                        config.DownloadsInfoLayout = config.DownloadsInfoLayout with
+                        {
+                            NoticeReadingHeight = DownloadsInfoLayoutSettings.NoticeReadingHeightDefault
+                        };
                     // A profile saved before the field existed predates the reduced work views: tell it once.
                     if (!document.RootElement.TryGetProperty(nameof(WorkViewNoticePending), out _))
                         config.WorkViewNoticePending = true;

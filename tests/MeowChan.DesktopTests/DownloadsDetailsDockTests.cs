@@ -471,6 +471,29 @@ public sealed class DownloadsDetailsDockTests
             return Task.CompletedTask;
         });
 
+    [Theory]
+    [InlineData(null, 140)]
+    [InlineData(72, 72)]
+    [InlineData(216, 216)]
+    public void UpgradingDownloadsInfoKeepsExistingChoicesAndDefaultsOnlyTheMissingReadingHeight(int? saved, int expected)
+    {
+        using TempDirectory profile = new();
+        Config previous = new() { DownloadsInfoLayout = new() { HeaderWidth = 848, ReplyLimit = 6 } };
+        previous.SaveConfig(profile.Path);
+        string path = Path.Combine(profile.Path, "settings.json");
+        var document = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+        var layout = document["DownloadsInfoLayout"]!.AsObject();
+        if (saved is int height) layout["NoticeReadingHeight"] = height;
+        else Assert.True(layout.Remove("NoticeReadingHeight"));
+        File.WriteAllText(path, document.ToJsonString());
+
+        Config upgraded = Config.LoadConfig(profile.Path);
+        var expectedLayout = previous.DownloadsInfoLayout with { NoticeReadingHeight = expected };
+        Assert.Equal(expectedLayout, upgraded.DownloadsInfoLayout);
+        upgraded.SaveConfig(profile.Path);
+        Assert.Equal(expectedLayout, Config.LoadConfig(profile.Path).DownloadsInfoLayout);
+    }
+
     [Fact]
     public void HalfHeightDockKeepsReadingSpaceBelowAStorageWarning() => RunWithGrid(fixture =>
     {
