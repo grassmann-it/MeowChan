@@ -49,25 +49,32 @@ internal static class DownloadCompactStatusChecks
                 config.CompactDensity = compact; Apply();
                 window.Width = currentMode == "Barebones" ? 640 : 1000;
                 window.Height = 600;
+                await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window, window.Width, 600));
                 DataGridColumn progress = grid.Columns.Single(column => column.SortMemberPath == nameof(ThreadRow.Completion));
-                // Exercise the real shared template; a user-hidden column is not a failed binding.
+                DataGridColumn dedicated = grid.Columns.Single(column => column.SortMemberPath == nameof(ThreadRow.Status));
+                bool hadStatus = dedicated.IsVisible, hadProgress = progress.IsVisible;
+                // The transfer cell supplies the compact text only while Status is hidden.
                 progress.IsVisible = true;
+                dedicated.IsVisible = true;
+                grid.ScrollIntoView(rows.Threads[0], progress);
+                TextBlock? CompactText() => grid.GetVisualDescendants().OfType<TextBlock>().SingleOrDefault(text =>
+                    ReferenceEquals(text.DataContext, rows.Threads[0]) && text.Classes.Contains("compact-work-status"));
+                await Program.WaitUntilAsync(() => !rows.Threads[0].ShowCompactStatus && CompactText() is { IsVisible: false });
+                dedicated.IsVisible = false;
                 grid.ScrollIntoView(rows.Threads[0], progress);
                 await Program.WaitUntilAsync(() =>
                 {
                     window.UpdateLayout();
-                    return grid.GetVisualDescendants().OfType<TextBlock>().Any(text =>
-                        ReferenceEquals(text.DataContext, rows.Threads[0]) && text.Classes.Contains("compact-work-status")
-                        && text.IsEffectivelyVisible && text.Text == rows.Threads[0].CompactStatus);
+                    return rows.Threads[0].ShowCompactStatus && CompactText() is { IsEffectivelyVisible: true } text
+                        && text.Text == rows.Threads[0].CompactStatus;
                 });
                 ThreadRow row = rows.Threads[0];
                 row.SetPaused(true);
                 await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
                 Require(row.CompactStatus == row.ExceptionHint + " · " + Texts.T("work.paused"), "Compact row duplicated intervention or lost pause.");
-                TextBlock status = grid.GetVisualDescendants().OfType<TextBlock>().Single(text =>
-                    ReferenceEquals(text.DataContext, row) && text.Classes.Contains("compact-work-status"));
+                TextBlock status = CompactText()!;
                 Require(AutomationProperties.GetName(status) == row.CompactStatus, "Compact accessible name is stale.");
-                StackPanel container = status.GetVisualAncestors().OfType<StackPanel>().First(panel => ReferenceEquals(panel.DataContext, row));
+                Grid container = (Grid)status.GetVisualParent()!;
                 Require(AutomationProperties.GetName(container) == row.CompactDetails
                     && Equals(ToolTip.GetTip(container), row.CompactDetails)
                     && row.CompactDetails.Contains(Texts.T("work.saved", 1, 2)), "Tooltip/accessibility lost counts or complete details.");
@@ -76,6 +83,8 @@ internal static class DownloadCompactStatusChecks
                 await rows.UpdateAsync(entry);
                 rows.Threads[0].SetPaused(false);
                 Program.CaptureWindow(window, $"smoke-compact-{currentLanguage}-{currentMode.ToLowerInvariant()}-{compact}.png");
+                dedicated.IsVisible = hadStatus;
+                progress.IsVisible = hadProgress;
             }
         }
         finally

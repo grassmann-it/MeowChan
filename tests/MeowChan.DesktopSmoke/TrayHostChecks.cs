@@ -4,6 +4,7 @@ using Avalonia.Interactivity;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Performance;
 using MeowChan.Desktop.Stats;
 using Tmds.DBus.Protocol;
 
@@ -105,9 +106,16 @@ internal static class TrayHostChecks
             || !runningTooltip.StartsWith("MeowChan · ", StringComparison.Ordinal))
             throw new InvalidOperationException("Unexpected running tray tooltip: " + icon.ToolTipText);
         await ClickMenuEntryAsync(pause);
+        string PausedTooltip()
+        {
+            string? cpu = window.SessionHost.PerformanceMonitor.CurrentCpu is { } sample
+                ? PerformanceCpu.Compact(sample.OneCorePercent, Environment.ProcessorCount, sample.SingleCore) : null;
+            return TrayStatsModel.Tooltip(default(TrayStatsInput) with { Paused = true }, cpu);
+        }
         await Program.WaitUntilAsync(() => window.SessionHost.Projection.IsPaused && !window.SessionHost.Projection.IsPauseTransitioning
-            && icon.ToolTipText == "MeowChan · " + Texts.T("tray.tooltipPaused")
-            && window.FindControl<Button>("AddUrlButton")!.IsEnabled);
+            && icon.ToolTipText == PausedTooltip() && icon.ToolTipText.Contains(Texts.T("tray.tooltipPaused"), StringComparison.Ordinal)
+            && window.FindControl<Button>("AddUrlButton")!.IsEnabled,
+            () => $"Paused={window.SessionHost.Projection.IsPaused}, tooltip '{icon.ToolTipText}', expected '{PausedTooltip()}'.");
         await AssertMenuGroupsAsync(resume, statisticsEntry);
         string language = Texts.Language;
         try

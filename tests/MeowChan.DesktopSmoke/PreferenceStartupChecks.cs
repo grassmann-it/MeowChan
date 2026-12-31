@@ -73,8 +73,10 @@ internal static class PreferenceStartupChecks
             string settings = Path.Combine(directory, "settings.json");
             byte[] before = await File.ReadAllBytesAsync(settings, token);
             Config initial = Config.LoadConfig(directory);
-            await using DesktopSessionHost ownedHost = new(directory, Array.Empty<IImageBoard>(), sessionStoreFactory: (_, _) => restore);
-            host = ownedHost;
+            // The outer finally releases the restore hold before disposing either owner.
+            // Disposing at the end of the try would stop a held session first and mask
+            // the failed assertion with the shutdown failure.
+            host = new(directory, Array.Empty<IImageBoard>(), sessionStoreFactory: (_, _) => restore);
             Require(host.Config.Origin == ProfileOrigin.ExistingValid, "Fixture did not bind a valid existing origin.");
             shell = new MainWindow(host); // Real shell owns StartAsync, event wiring and debounced saves.
             shell.Show(owner);
@@ -113,7 +115,7 @@ internal static class PreferenceStartupChecks
                     Require(host.PreferenceWriteCounts == (0, 1, 0) && !firstWrite.IsCompleted && !first.IsCompleted,
                         "Starting did not retain exactly one pending, nonfailed batch.");
                 }
-                await ResizeColumnAsync(native, shell, grid, column, token);
+                await ResizeColumnAsync(native, shell, grid, column, token, shrink: true);
                 Require(ReferenceEquals(first, FlushWindow(shell)), "Final native edit escaped the shared pending completion.");
                 double expectedWidth = column.Width.Value;
                 Require(Get<Task>(shell, "_windowPreferenceWrite") == firstWrite && host.PreferenceWriteCounts == (0, 1, 0),
@@ -146,13 +148,12 @@ internal static class PreferenceStartupChecks
             await CloseAsync(shell).WaitAsync(Deadline, token);
             await shell.DisposeAsync().AsTask().WaitAsync(Deadline, token);
             Require(!shell.IsVisible && host.State == DesktopSessionState.Stopped, "First shell did not close cleanly.");
+            await host.DisposeAsync().AsTask().WaitAsync(Deadline, token);
             shell = null;
             host = null;
             using (ProfileLease released = ProfileLease.Acquire(directory)) { }
-            await using DesktopSessionHost ownedHostSecond = new(directory, Array.Empty<IImageBoard>());
-            host = ownedHostSecond;
-            await using MainWindow ownedShellSecond = new(host);
-            shell = ownedShellSecond;
+            host = new(directory, Array.Empty<IImageBoard>());
+            shell = new MainWindow(host);
             shell.Show(owner);
             await host.StartAsync().WaitAsync(Deadline, token);
             await UntilAsync(() => shell.IsVisible && Get<bool>(shell, "_windowPreferencesReady")
@@ -174,7 +175,8 @@ internal static class PreferenceStartupChecks
         finally
         {
             // Always release the fixture hold, even on timeout/cancellation, before asking the shell to drain.
-            restore.Release.TrySetResult(new(new SessionSnapshot(), null, false));
+            if (restore.Release.TrySetResult(new(new SessionSnapshot(), null, false)) && host?.State == DesktopSessionState.Starting)
+                try { await host.StartAsync().WaitAsync(Deadline, CancellationToken.None); } catch (Exception error) { cleanupFailures.Add(error); }
             if (shell != null)
                 try { await CloseAsync(shell).WaitAsync(Deadline, token); } catch (Exception error) { cleanupFailures.Add(error); }
             if (shell != null)
@@ -498,7 +500,7 @@ internal static class PreferenceStartupChecks
     }
 
     private static async Task ResizeColumnAsync(MediaNativeInput native, MainWindow shell, DataGrid grid,
-        DataGridColumn column, CancellationToken token)
+        DataGridColumn column, CancellationToken token, bool shrink = false)
     {
         await Dispatcher.UIThread.InvokeAsync(shell.UpdateLayout, DispatcherPriority.Background, token);
         DataGridColumnHeader header = grid.GetVisualDescendants().OfType<DataGridColumnHeader>()
@@ -534,16 +536,20 @@ internal static class PreferenceStartupChecks
         Point edge = ownEdge ?? throw new InvalidOperationException("Native column right-edge band does not hit intended header: "
             + column.Header + "; bounds=" + header.Bounds + "; actual=" + column.ActualWidth + "; hit=" + lastHit?.GetType().Name);
         token.ThrowIfCancellationRequested();
+        // After the 128 edits the star column can be at its minimum. Drag back
+        // into the available space and prove the opposite change on that column.
+        int direction = shrink ? -1 : 1;
+        if (shrink) Require(before - column.MinWidth >= 24, "No room to shrink the edited column.");
         await native.MoveAsync(shell, edge);
         try
         {
             await native.ButtonAsync(true);
-            await native.MoveAsync(shell, edge + new Point(12, 0));
-            await native.MoveAsync(shell, edge + new Point(24, 0));
+            await native.MoveAsync(shell, edge + new Point(direction * 12, 0));
+            await native.MoveAsync(shell, edge + new Point(direction * 24, 0));
         }
         finally { await native.ButtonAsync(false); }
-        await UntilAsync(() => column.Width.IsAbsolute && column.ActualWidth > before + 8,
-            "native right-edge column resize", token);
+        await UntilAsync(() => column.Width.IsAbsolute && direction * (column.ActualWidth - before) > 8,
+            $"native right-edge resize from {before} DIP (direction {direction}, after drag {column.ActualWidth})", token);
     }
 
     private static void RequireSavedColumn(Config config, double width) => Require(
