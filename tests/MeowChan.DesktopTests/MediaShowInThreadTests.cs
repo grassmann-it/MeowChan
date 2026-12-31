@@ -78,6 +78,7 @@ public sealed class MediaShowInThreadTests
         Assert.Equal(ArchivePage.ThreadRevealKind.Paged, paged.Kind);
         Assert.Same(all, paged.Request);
         Assert.Equal(50, paged.Offset);
+        Assert.Equal(54, paged.OffsetFor(3)); // a strip with three cards still needs to contain row 55
 
         // 3. Not found by the applied search (another board): the thread's board, the sort kept, on the page that holds it.
         ArchiveSearchRequest boardA = ArchiveSearchRequest.Create(new ArchiveSearchSpec(boards: [new ArchiveBoardConstraint(Origin, "board-A")],
@@ -99,6 +100,87 @@ public sealed class MediaShowInThreadTests
         Assert.Equal(ArchivePage.ThreadRevealKind.None, missing.Kind);
         Assert.Null(missing.Request);
     }
+
+    [Fact]
+    public void MovingTheStripToTheLargeReaderKeepsTheJumpAheadOfThePageResize() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory temp = new();
+            using (ProfileLease lease = ProfileLease.Acquire(temp.Path))
+            await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease))
+                foreach (string id in new[] { "9000", "9001", "9002" })
+                    await Capture(catalog, temp.Path, new ResourceId(Origin, "board-B", id), 1);
+
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<(ResourceId Thread, ArchivePage.ThreadReveal Result)> revealed =
+                new(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool holdReads = false;
+            int heldReads = 0;
+            ArchivePage page = new(async token =>
+            {
+                if (holdReads)
+                {
+                    ++heldReads;
+                    await release.Task.WaitAsync(token);
+                }
+                return await ArchiveReader.OpenAsync(temp.Path, token);
+            }, (_, _) => Task.CompletedTask, _ => { });
+            ContentControl host = new();
+            Window window = new() { Content = new Grid { Children = { page, host } }, Width = 900, Height = 920 };
+            try
+            {
+                page.IsReadable = true;
+                page.ReaderLargeThreadListShownPreference = true;
+                page.ArchiveThreadListEdgePreference = ThreadListEdge.Top;
+                page.LargeReaderListRevealed = (id, result) => revealed.TrySetResult((id, result));
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                ContextGestures.Settle(window);
+                ArchiveSearchSpec original = new(text: "absent", sort: ArchiveThreadSort.Title);
+                Assert.True(await page.ApplySearchSpecAsync(original));
+                ListBox threads = page.FindControl<ListBox>("ArchiveThreads")!;
+                Assert.Empty(threads.Items);
+                await page.LoadThreadAsync(Jumped);
+                await page.MediaLoadTask;
+
+                // Drain both the Loaded reveal and the Background resize while the
+                // catalog is held. The resize must not start another list load.
+                holdReads = true;
+                page.HostLargeReader(host, () => page.IsVisible = false, () => page.SetReaderScope([Jumped]));
+                ContextGestures.Settle(window);
+                Assert.True(page.IsThreadListStripAtTop && page.IsThreadListVisible);
+                Assert.True(heldReads > 0);
+                Assert.False(page.IsSearchLoading);
+                holdReads = false;
+                release.SetResult();
+
+                var (thread, result) = await revealed.Task;
+                ContextGestures.Settle(window);
+                Assert.Equal(Jumped, thread);
+                Assert.Equal(ArchivePage.ThreadRevealKind.SearchReplaced, result.Kind);
+                Assert.Equal(ArchivePage.BoardSearch(Jumped, original.Sort), page.AppliedSearchSpec);
+                Assert.Equal(Jumped, Assert.IsType<ArchiveThreadRow>(Assert.Single(threads.SelectedItems!)).Summary.Id);
+                Assert.Equal(Jumped, page.CurrentThread!.Summary.Id);
+                Assert.True(await result.RestoreSearch!(false));
+                Assert.Equal(original, page.AppliedSearchSpec);
+                Assert.Empty(threads.Items);
+                Assert.Equal(Jumped, page.CurrentThread!.Summary.Id);
+            }
+            finally
+            {
+                holdReads = false;
+                release.TrySetResult();
+                if (host.Content is Control pane)
+                {
+                    host.Content = null;
+                    page.AttachReader(pane);
+                }
+                window.Content = null;
+                window.Close();
+                page.EndLifetime();
+            }
+        });
 
     [Fact]
     public void TheRevealedSearchHasAWayBackAndTheJumpReadsNoStaleThread()

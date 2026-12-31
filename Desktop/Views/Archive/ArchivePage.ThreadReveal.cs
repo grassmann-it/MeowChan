@@ -24,7 +24,11 @@ public partial class ArchivePage
 {
     internal enum ThreadRevealKind { None, Selected, Paged, SearchReplaced }
 
-    internal sealed record ThreadRevealPlan(ThreadRevealKind Kind, ArchiveSearchRequest? Request = null, int Offset = 0);
+    internal sealed record ThreadRevealPlan(ThreadRevealKind Kind, ArchiveSearchRequest? Request = null, int TargetIndex = 0, int PageSize = 1)
+    {
+        internal int Offset => OffsetFor(PageSize);
+        internal int OffsetFor(int pageSize) => TargetIndex / pageSize * pageSize;
+    }
 
     /// <summary>What a reveal did; <see cref="RestoreSearch"/> (only after <see cref="ThreadRevealKind.SearchReplaced"/>) puts the replaced search back.</summary>
     internal sealed record ThreadReveal(ThreadRevealKind Kind, Func<bool, Task<bool>>? RestoreSearch = null)
@@ -53,10 +57,10 @@ public partial class ArchivePage
         if (pageSize <= 0) throw new ArgumentOutOfRangeException(nameof(pageSize));
         if (visible.Contains(thread)) return new(ThreadRevealKind.Selected);
         int index = Array.IndexOf(await ResolveExportResultIdsAsync(reader, applied, eligibleUrls, token), thread);
-        if (index >= 0) return new(ThreadRevealKind.Paged, applied, index / pageSize * pageSize);
+        if (index >= 0) return new(ThreadRevealKind.Paged, applied, index, pageSize);
         ArchiveSearchRequest board = createRequest(BoardSearch(thread, applied.Spec.Sort));
         index = Array.IndexOf(await ResolveExportResultIdsAsync(reader, board, null, token), thread);
-        return index < 0 ? new(ThreadRevealKind.None) : new(ThreadRevealKind.SearchReplaced, board, index / pageSize * pageSize);
+        return index < 0 ? new(ThreadRevealKind.None) : new(ThreadRevealKind.SearchReplaced, board, index, pageSize);
     }
 
     /// <summary>
@@ -76,51 +80,65 @@ public partial class ArchivePage
         ArchiveSearchRequest applied = appliedBefore ?? ArchiveSearchRequest.Create(queryBefore);
         ResourceId[] visible = ArchiveVisibleRows.Select(row => row.Summary.Id).ToArray();
         IReadOnlySet<string>? eligible = CaptureExportWorkUrls(_workFilter, GetWorkSnapshots?.Invoke() ?? Array.Empty<ThreadWorkSnapshot>());
-        ThreadRevealPlan plan;
+        ++_threadListReveals;
         try
         {
-            await using ArchiveReader reader = await open(token);
-            plan = await PlanThreadRevealAsync(reader, thread, visible, applied, eligible, CreateSearchRequest, _archivePageSize, token);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { return ThreadReveal.None; }
-        catch (Exception exception)
-        {
-            if (!_ended) Message(exception.Message, true);
-            return ThreadReveal.None;
-        }
-        // Someone else searched meanwhile: their result stands.
-        if (_ended || _busy || token.IsCancellationRequested || stillCurrent?.Invoke() == false
-            || !ReferenceEquals(appliedBefore, _appliedSearch) || !Equals(queryBefore, _query)) return ThreadReveal.None;
-        if (plan.Kind == ThreadRevealKind.Selected) return SelectOnlyThread(thread) ? new(plan.Kind) : ThreadReveal.None;
-        if (plan.Request is not { } request) return ThreadReveal.None;
-        bool replaced = plan.Kind == ThreadRevealKind.SearchReplaced;
-        // The jump loads its own thread next: the list load does not read the one the reader showed before again.
-        bool committed = await LoadListAsync(NewListLoad(request, plan.Offset, afterCommit: () =>
-        {
-            if (replaced) WriteSearchDraft(request.Spec);
-            SelectOnlyThread(thread);
-        }) with { ReloadShownThread = false }, token, preserveReader: preserveReader);
-        if (!committed || !ArchiveVisibleRows.Any(row => row.Summary.Id == thread)) return ThreadReveal.None;
-        if (!replaced) return new(plan.Kind);
-        // The way back: the previous search and page, as long as the replaced search is still the applied one (a search of the user's own
-        // meanwhile stands). The toast can restore the search while the reader is still open.
-        // On return to Media or Tagging, clear that thread from the inline reader if it is outside the restored page.
-        return new(plan.Kind, async returningToOrigin =>
-        {
-            if (_ended || _busy || !CanRead) return false;
-            if (returningToOrigin && ReferenceEquals(_appliedSearch, applied))
+            ThreadRevealPlan plan;
+            try
             {
-                ClearHiddenJumpThread();
-                return true;
+                await using ArchiveReader reader = await open(token);
+                plan = await PlanThreadRevealAsync(reader, thread, visible, applied, eligible, CreateSearchRequest, _archivePageSize, token);
             }
-            if (!ReferenceEquals(_appliedSearch, request)) return false;
-            return await LoadListAsync(NewListLoad(applied, offsetBefore, afterCommit: () =>
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return ThreadReveal.None; }
+            catch (Exception exception)
             {
-                WriteSearchDraft(applied.Spec);
+                if (!_ended) Message(exception.Message, true);
+                return ThreadReveal.None;
+            }
+            // Someone else searched meanwhile: their result stands.
+            if (_ended || _busy || token.IsCancellationRequested || stillCurrent?.Invoke() == false
+                || !ReferenceEquals(appliedBefore, _appliedSearch) || !Equals(queryBefore, _query)) return ThreadReveal.None;
+            if (plan.Kind == ThreadRevealKind.Selected) return SelectOnlyThread(thread) ? new(plan.Kind) : ThreadReveal.None;
+            if (plan.Request is not { } request) return ThreadReveal.None;
+            bool replaced = plan.Kind == ThreadRevealKind.SearchReplaced;
+            // The jump loads its own thread next: the list load does not read the one the reader showed before again.
+            // The card count may have changed while the search was being planned.
+            int offset = plan.OffsetFor(_archivePageSize);
+            bool committed = await LoadListAsync(NewListLoad(request, offset, afterCommit: () =>
+            {
+                if (replaced) WriteSearchDraft(request.Spec);
                 SelectOnlyThread(thread);
-                if (returningToOrigin) ClearHiddenJumpThread();
-            }) with { ReloadShownThread = !returningToOrigin });
-        });
+            }) with { ReloadShownThread = false }, token, preserveReader: preserveReader);
+            if (!committed || !ArchiveVisibleRows.Any(row => row.Summary.Id == thread)) return ThreadReveal.None;
+            if (!replaced) return new(plan.Kind);
+            // The way back: the previous search and page, as long as the replaced search is still the applied one (a search of the user's own
+            // meanwhile stands). The toast can restore the search while the reader is still open.
+            // On return to Media or Tagging, clear that thread from the inline reader if it is outside the restored page.
+            return new(plan.Kind, async returningToOrigin =>
+            {
+                if (_ended || _busy || !CanRead) return false;
+                if (returningToOrigin && ReferenceEquals(_appliedSearch, applied))
+                {
+                    ClearHiddenJumpThread();
+                    return true;
+                }
+                if (!ReferenceEquals(_appliedSearch, request)) return false;
+                return await LoadListAsync(NewListLoad(applied, offsetBefore, afterCommit: () =>
+                {
+                    WriteSearchDraft(applied.Spec);
+                    SelectOnlyThread(thread);
+                    if (returningToOrigin) ClearHiddenJumpThread();
+                }) with { ReloadShownThread = !returningToOrigin });
+            });
+        }
+        finally
+        {
+            if (--_threadListReveals == 0 && _stripResizeDeferred)
+            {
+                _stripResizeDeferred = false;
+                if (!_ended) QueueThreadStripPageResize();
+            }
+        }
 
         void ClearHiddenJumpThread()
         {

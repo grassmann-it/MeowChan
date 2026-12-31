@@ -503,6 +503,9 @@ public partial class ArchivePage
     }
 
     private bool _stripResizePending;
+    private bool _stripResizeDeferred;
+    private int _threadListReveals;
+
     private void QueueThreadStripPageResize()
     {
         if (_stripResizePending) return;
@@ -510,9 +513,16 @@ public partial class ArchivePage
         Dispatcher.UIThread.Post(() =>
         {
             _stripResizePending = false;
-            if (_busy || _ended || !CanRead || !_listLoaded || _appliedSearch == null || IsFilenameSearchOpen) return;
+            if (_ended || !CanRead || !_listLoaded || _appliedSearch == null || IsFilenameSearchOpen) return;
+            // Reparenting the strip queues a resize even when it returns to the
+            // same width. Loading the old query here would cancel the jump.
+            if (_threadListReveals > 0) { _stripResizeDeferred = true; return; }
+            if (_busy || _runningList != null) return; // LoadListAsync already realigns a resized page.
             int aligned = AlignListOffset(CurrentListAnchorOffset(), _listTotal, _archivePageSize);
-            OpenActions.Start(() => LoadListAsync(new ListLoad(_appliedSearch, aligned, _appliedWork, ReloadShownThread: false)),
+            int expected = Math.Min(_archivePageSize, Math.Max(0, _listTotal - aligned));
+            if (!_archiveListProvisional && aligned == _listOffset && ArchiveThreads.ItemCount == expected) return;
+            OpenActions.Start(() => LoadListAsync(new ListLoad(_appliedSearch, aligned, _appliedWork, ReloadShownThread: false),
+                preserveReader: _largeReader),
                 "archive.reader.reload-list");
         }, DispatcherPriority.Background);
     }
