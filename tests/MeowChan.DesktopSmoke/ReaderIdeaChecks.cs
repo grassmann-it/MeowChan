@@ -86,11 +86,18 @@ internal static partial class ReaderIdeaChecks
     private static ReaderBodyTextBlock Body(Fixture fixture, string postId) => Container(fixture, postId).GetVisualDescendants()
         .OfType<ReaderBodyTextBlock>().Single();
 
-    private static async Task EnterReplyAsync(Fixture fixture, MediaNativeInput native,
-        ReaderBodyTextBlock body, string id, string plainText)
+    private static async Task<ReaderBodyTextBlock> EnterReplyAsync(Fixture fixture, MediaNativeInput native,
+        string id, string plainText)
     {
-        // The first move into a newly realized card can change the list extent.
-        // Enter through ordinary text so this happens before the one move onto the link.
+        // The first pointer entry can change the height of a virtualized card.
+        // Enter through the post number, then measure the current text after layout.
+        Button number = Container(fixture, id).GetVisualDescendants().OfType<Button>()
+            .Single(button => button.Classes.Contains("reader-post-number"));
+        await native.MoveAsync(number);
+        await Program.WaitUntilAsync(() => Container(fixture, id).IsPointerOver,
+            () => $"The pointer did not enter the card of reply {id}.");
+        await Dispatcher.UIThread.InvokeAsync(fixture.Window.UpdateLayout, DispatcherPriority.Background);
+        ReaderBodyTextBlock body = Body(fixture, id);
         int plain = body.PlainText.IndexOf(plainText, StringComparison.Ordinal);
         Require(plain >= 0, $"Reply {id} lacks its approach text.");
         Point Approach() => body.TextLayout.HitTestTextRange(plain, 1).First().Center + new Vector(body.Padding.Left, body.Padding.Top);
@@ -100,10 +107,11 @@ internal static partial class ReaderIdeaChecks
             () => $"The text of reply {id} was not under its rendered approach point.");
         await native.MoveAsync(body, Approach());
         await Program.WaitUntilAsync(() => body.IsPointerOver && ReferenceEquals(body, Body(fixture, id)),
-            () => $"The pointer did not enter the current body of reply {id}.");
+            () => $"The pointer did not enter reply {id} (over={body.IsPointerOver}, current={ReferenceEquals(body, Body(fixture, id))}).");
         await Dispatcher.UIThread.InvokeAsync(fixture.Window.UpdateLayout, DispatcherPriority.Background);
         Require(!fixture.Page.IsQuotePreviewOpen && !fixture.Page.IsQuotePreviewPending,
             $"Plain text in reply {id} must not start a preview.");
+        return body;
     }
 
     private static async Task HoverQuoteAsync(MediaNativeInput input, ReaderBodyTextBlock body, ArchiveQuoteRow quote)
@@ -246,7 +254,6 @@ internal static partial class ReaderIdeaChecks
         ArchivePostRow first = rows.Single(row => row.Id == "311"), second = rows.Single(row => row.Id == "312");
         await page.InlineReplyCountsTask;
         await Dispatcher.UIThread.InvokeAsync(fixture.Window.UpdateLayout, DispatcherPriority.Background);
-        ReaderBodyTextBlock firstBody = Body(fixture, "311"), secondBody = Body(fixture, "312");
         bool readerClosed = false;
         page.CloseReaderRequested = () => readerClosed = true;
         Popup popup = page.FindControl<Popup>("QuotePreviewPopup")!;
@@ -255,7 +262,8 @@ internal static partial class ReaderIdeaChecks
         using MediaNativeInput native = new(fixture.Window);
         await Program.WaitUntilAsync(() => fixture.Window.IsActive);
         // Hover: nothing at once, the preview after the delay, built from the quoted post only.
-        await EnterReplyAsync(fixture, native, firstBody, "311", "first reply");
+        ReaderBodyTextBlock firstBody = await EnterReplyAsync(fixture, native, "311", "first reply");
+        ReaderBodyTextBlock secondBody = Body(fixture, "312");
         await HoverQuoteAsync(native, firstBody, first.Quotes[0]);
         Require(page.IsQuotePreviewPending && !page.IsQuotePreviewOpen, "The first hover must start the delayed preview.");
         await Program.WaitUntilAsync(() => page.IsQuotePreviewOpen, () => "no preview after hover");
@@ -349,7 +357,7 @@ internal static partial class ReaderIdeaChecks
         using MediaNativeInput native = new(fixture.Window);
         await Program.WaitUntilAsync(() => fixture.Window.IsActive);
         // Hover: the target (here the realized opening post) is outlined at once, before the preview delay.
-        await EnterReplyAsync(fixture, native, body, "321", "opening post");
+        body = await EnterReplyAsync(fixture, native, "321", "opening post");
         ArchiveQuoteRow toOpening = reply.Quotes.Single(quote => quote.TargetsOpeningPost);
         await HoverQuoteAsync(native, body, toOpening);
         Require(outline.IsVisible && page.IsQuoteHighlightVisible && outline.Width > 100 && outline.Height > 20 && outline.BorderThickness.Left == 2,
