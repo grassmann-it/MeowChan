@@ -245,7 +245,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
     }
 
     // The stage's own commands take a key before the default speed command (a person's binding of one of them to X or C).
-    private bool OwnerClaims(Func<string, bool> matches)
+    internal bool OwnerClaims(Func<string, bool> matches)
     {
         if (_favorite is { IsEffectivelyEnabled: true })
         {
