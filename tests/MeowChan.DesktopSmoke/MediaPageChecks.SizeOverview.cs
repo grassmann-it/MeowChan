@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -112,6 +113,9 @@ internal static partial class MediaPageChecks
         Require(!string.IsNullOrWhiteSpace(C<TextBlock>(dialog, "MediaSizeTotals").Text), "The matching totals must be visible.");
 
         // The size step's allowed minimum is the most constrained rendering of this same window.
+        Size normalSize = dialog.ClientSize;
+        ScrollViewer body = C<ScrollViewer>(dialog, DialogFrame.BodyName);
+        Require(body.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled, "Only the ranked list should scroll at normal size.");
         dialog.Width = dialog.MinWidth;
         dialog.Height = dialog.MinHeight;
         await UntilAsync(() => Math.Abs(dialog.ClientSize.Width - dialog.MinWidth) < 1
@@ -127,6 +131,10 @@ internal static partial class MediaPageChecks
         largest.SelectedIndex = 1;
         await UntilAsync(() => details.Text?.Contains("dup-701.jpg", StringComparison.Ordinal) == true);
         await RevealSizeControlAsync(dialog, details);
+        Require(body.VerticalScrollBarVisibility == ScrollBarVisibility.Auto && body.Offset.Y > 0,
+            "The complete details must be reachable by scrolling the minimum-size window.");
+        object? selectedRow = largest.SelectedItem;
+        string? detailText = details.Text;
         Require(page.Sort == MediaLibrarySort.Name && page.SortDirection == MediaLibrarySortDirection.Reversed,
             "Changing the overview's format changed the library sort or direction.");
         Console.WriteLine("SMOKE media-size drilldown " + JsonSerializer.Serialize(new
@@ -135,6 +143,16 @@ internal static partial class MediaPageChecks
             rankedRows = largest.Items.Select(item => item?.ToString()).ToArray(),
             first = "external.jpg", second = "dup-701.jpg"
         }));
+        dialog.Width = normalSize.Width;
+        dialog.Height = normalSize.Height;
+        await UntilAsync(() => Same(dialog.ClientSize.Width, normalSize.Width) && Same(dialog.ClientSize.Height, normalSize.Height)
+            && body.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled && body.Offset.Y == 0);
+        Require(format.SelectedIndex == jpgIndex && largest.SelectedIndex == 1
+            && Equals(largest.SelectedItem, selectedRow) && details.Text == detailText,
+            "Resizing the dialog changed its selected format, ranked row or file details.");
+        dialog.Width = dialog.MinWidth;
+        dialog.Height = dialog.MinHeight;
+        await UntilAsync(() => Same(dialog.ClientSize.Width, dialog.MinWidth) && Same(dialog.ClientSize.Height, dialog.MinHeight));
         await RevealSizeControlAsync(dialog, format);
         await ChooseFormatAsync(dialog, format, index: 0, input);
         await UntilAsync(() => largest.ItemCount == 10);

@@ -82,7 +82,29 @@ internal sealed class MediaSizeOverviewWindow : Window
             RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = WorkspaceMetrics.Space8,
             Children = { top, listHost, _details }
         };
-        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body), footer: null, fillBody: true), modal: false);
+        Border inset = DialogFrame.Body(body);
+        Grid frame = DialogFrame.Build(null, inset, footer: null, fillBody: true);
+        ScrollViewer viewport = frame.Children.OfType<ScrollViewer>().Single();
+        // Keep the list's own viewport bounded. When the wrapped summary and
+        // selection no longer fit around it, make the whole body scrollable.
+        void FitBody()
+        {
+            double height = viewport.Bounds.Height;
+            if (height <= 0) return;
+            double minimum = inset.Padding.Top + top.Bounds.Height + 2 * body.RowSpacing + _largest.MinHeight
+                + (_details.IsVisible ? _details.Bounds.Height : 0) + inset.Padding.Bottom;
+            bool scroll = height < minimum;
+            ScrollBarVisibility mode = scroll ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+            if (viewport.VerticalScrollBarVisibility == mode) return;
+            body.RowDefinitions[1].Height = scroll ? new GridLength(_largest.MinHeight) : new GridLength(1, GridUnitType.Star);
+            if (!scroll) viewport.Offset = default;
+            viewport.VerticalScrollBarVisibility = mode;
+        }
+        viewport.SizeChanged += (_, _) => FitBody();
+        top.SizeChanged += (_, _) => FitBody();
+        _details.SizeChanged += (_, _) => FitBody();
+        _details.PropertyChanged += (_, change) => { if (change.Property == IsVisibleProperty) FitBody(); };
+        DialogWindow.Frame(this, frame, modal: false);
         DialogEscape.Attach(this);
         _format.SelectionChanged += (_, _) =>
         {

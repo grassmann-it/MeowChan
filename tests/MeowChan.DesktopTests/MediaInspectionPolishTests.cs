@@ -428,6 +428,25 @@ public sealed class MediaInspectionPolishTests : IDisposable
                 Assert.True(details.IsVisible);
                 Assert.NotNull(details.Text);
                 Assert.Contains(sha256, details.Text, StringComparison.Ordinal);
+                string original = details.Text;
+                Size normal = window.ClientSize;
+                window.PlatformImpl!.Resize(new Size(window.MinWidth, window.MinHeight), WindowResizeReason.User);
+                ContextGestures.Settle(window);
+                Assert.Equal(ScrollBarVisibility.Auto, bodyHost.VerticalScrollBarVisibility);
+                Assert.True(bodyHost.Extent.Height > bodyHost.Viewport.Height);
+                Assert.Equal(largest.MinHeight, largest.Bounds.Height, 0.5);
+                details.BringIntoView();
+                ContextGestures.Settle(window);
+                Point point = details.TranslatePoint(default, bodyHost)!.Value;
+                Assert.InRange(point.Y, -1, bodyHost.Viewport.Height - details.Bounds.Height + 1);
+                Assert.True(bodyHost.Offset.Y > 0);
+                window.PlatformImpl!.Resize(normal, WindowResizeReason.User);
+                ContextGestures.Settle(window);
+                Assert.Equal(ScrollBarVisibility.Disabled, bodyHost.VerticalScrollBarVisibility);
+                Assert.True(body.RowDefinitions[1].Height.IsStar);
+                Assert.Equal(0, bodyHost.Offset.Y);
+                Assert.Equal(0, largest.SelectedIndex);
+                Assert.Equal(original, details.Text);
             }
             finally { window.Close(); }
         });
