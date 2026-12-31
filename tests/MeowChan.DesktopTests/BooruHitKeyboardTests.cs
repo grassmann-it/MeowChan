@@ -542,6 +542,40 @@ public sealed class BooruHitKeyboardTests
         }
     });
 
+    [Fact]
+    public void WatcherRemovalFocusFollowsTheQuestionWhenTheMenuAlreadyReturnedToTheTab() => OnDispatcher(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Watchers.Seed(BooruUiFixtures.Watcher("w1", "cat", clock: harness.Clock),
+            BooruUiFixtures.Watcher("w2", "sky", clock: harness.Clock));
+        using BooruWorkbenchModel model = new(harness.Services);
+        using BooruWorkbenchView view = new(model, ownsModel: false);
+        Window window = new() { Content = view, Width = 1080, Height = 700, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            window.Activate();
+            await view.ActivateAsync();
+            view.ShowWatchers();
+            StackPanel watchers = Field<StackPanel>(view, "_watchers");
+            await BooruTestSupport.WaitAsync(() => watchers.Children.Count == 2, "the watcher cards");
+            ContextGestures.Settle(window);
+            TabItem tab = Assert.IsType<TabItem>(Field<TabControl>(view, "_tabs").SelectedItem);
+            Assert.True(tab.Focus(NavigationMethod.Tab));
+            model.Watchers.RequestRemoval("w2");
+            ContextGestures.Settle(window);
+            Border Card() => watchers.Children.OfType<Border>().Single(card => card.Name == "BooruWatcher:w2");
+            Assert.True(Button(Card(), BooruWorkbenchView.RemoveCancelPrefix + "w2").IsFocused);
+            Assert.True(view.TryCancelRemoval());
+            ContextGestures.Settle(window);
+            Button remove = Button(Card(), BooruWorkbenchView.RemovePrefix + "w2");
+            Assert.True((remove.IsEffectivelyVisible ? remove : Button(Card(), BooruWorkbenchView.WatcherSearchPrefix + "w2")).IsFocused);
+            Assert.DoesNotContain("remove:w2", harness.Watchers.Calls);
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

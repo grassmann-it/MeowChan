@@ -207,15 +207,25 @@ internal static class SourcesChecks
                     SourceWatchRow watchRow = watches.ItemsSource!.Cast<SourceWatchRow>().Single();
                     watches.SelectedItem = watchRow;
                     // One watch is two lines: its title, then the status with the current request pause. No grid, no second copy.
-                    await Program.WaitUntilAsync(() => watches.GetVisualDescendants().OfType<TextBlock>().Count() == 2);
-                    string?[] watchLines = watches.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text).ToArray();
-                    // The overview table stays mounted while the selected source shows its two-line preview.
-                    var overviewTable = page.FindControl<DataGrid>("SourceOverviewTable")!;
-                    Require(watchLines[0] == thread.Snapshot.Title && watchLines[0] == watchRow.Resource
-                        && watchRow.Address == thread.Snapshot.Url && watchLines[1] == watchRow.Status && watchLines[1]!.Contains("25")
-                        && !overviewTable.IsEffectivelyVisible
-                        && page.GetVisualDescendants().OfType<DataGrid>().All(grid => ReferenceEquals(grid, overviewTable)),
-                        "A watch was not shown as its title plus one status line with the address retained.");
+                    await Program.WaitUntilAsync(() => watches.ContainerFromItem(watchRow) is ListBoxItem { IsEffectivelyVisible: true } item
+                        && item.GetVisualDescendants().OfType<TextBlock>().Select(line => line.Text)
+                            .SequenceEqual(new[] { watchRow.Resource, watchRow.Status }));
+                    TextBlock[] lines = watches.GetVisualDescendants().OfType<TextBlock>().ToArray();
+                    string?[] watchLines = lines.Select(text => text.Text).ToArray();
+                    Require(watchLines.Length == 2 && watchLines[0] == thread.Snapshot.Title && watchLines[0] == watchRow.Resource
+                        && watchLines[1] == watchRow.Status && watchLines[1]!.Contains("25"),
+                        $"Expected the watch title and cooldown, got {string.Join(" / ", watchLines)}.");
+                    Require(watchRow.Address == thread.Snapshot.Url && ToolTip.GetTip(lines[0])?.ToString() == watchRow.Address,
+                        $"The address was lost: row={watchRow.Address}, tip={ToolTip.GetTip(lines[0])}.");
+                    // The merged Plugins page also owns tables. Only one watch list may
+                    // present these rows and the overview must be hidden in detail mode.
+                    Border details = page.FindControl<Border>("SourceDetailsPanel")!;
+                    Border overview = page.FindControl<Border>("SourceOverviewPanel")!;
+                    Require(details.IsEffectivelyVisible && !overview.IsVisible
+                        && details.GetVisualDescendants().OfType<ListBox>().Single(box => box.ItemsSource is IEnumerable<SourceWatchRow>) == watches
+                        && !page.GetVisualDescendants().OfType<DataGrid>().Any(grid => grid.ItemsSource is IEnumerable<SourceWatchRow>)
+                        && !details.GetVisualDescendants().OfType<DataGrid>().Any(grid => grid.IsEffectivelyVisible),
+                        $"Unexpected watch table or duplicate preview: details={details.IsEffectivelyVisible}, overview={overview.IsVisible}.");
                     Require(!page.FindControl<Button>("SourceAllWatchesButton")!.IsVisible,
                         "A single watch offered a \"show all\" link although nothing is beyond the preview.");
                     page.FindControl<Button>("SourceOpenWatchButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -295,7 +305,7 @@ internal static class SourcesChecks
         await Dispatcher.UIThread.InvokeAsync(() => window.UpdateLayout(), DispatcherPriority.Background);
         more.BringIntoView();
         await Program.WaitUntilAsync(() => sourceList.Current?.Id == sourceId && IsRendered(more)
-            && more.IsArrangeValid && more.IsEffectivelyEnabled && Fits(window, more),
+            && more.IsArrangeValid && more.IsEffectivelyEnabled && Fits(window, more) && MediaInteractionSmokeHelpers.IsPointerTargetReady(more),
             () => $"The selected source {sourceList.Current?.Id} did not offer {more.Name} for {sourceId}; bounds={more.Bounds}.");
         Require(!page.FindControl<Button>("SourceAddToDownloadsButton")!.IsEffectivelyVisible,
             "The add-in-Downloads action was also shown outside the source menu.");

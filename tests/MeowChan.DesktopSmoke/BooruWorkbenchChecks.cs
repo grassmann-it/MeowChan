@@ -268,7 +268,8 @@ internal static partial class BooruWorkbenchChecks
                 await Program.WaitUntilAsync(() => hit.ContextMenu is { IsOpen: true });
                 MenuItem action = hit.ContextMenu!.Items.OfType<MenuItem>()
                     .Single(item => AutomationProperties.GetAutomationId(item) == actionId);
-                string label = Texts.T(actionId == BooruWorkbenchView.MenuOpenPost ? "booru.media.openPost" : "booru.media.copyPost");
+                // The result card opens the shared media menu, whose open entry carries the catalog command's label.
+                string label = actionId == BooruWorkbenchView.MenuOpenPost ? CommandCatalog.Label("post.open-source") : Texts.T("booru.media.copyPost");
                 Require(action.IsEffectivelyEnabled && Equals(action.Header, label), "The card menu link action is unavailable: " + label);
                 action.BringIntoView();
                 await SettleAsync(owner);
@@ -425,8 +426,10 @@ internal static partial class BooruWorkbenchChecks
             foreach (string expected in new[] { "cat blue_eyes", "landscape", "scenery sky", "ruins", "Active", "Paused", "Cooling down", "Error",
                 "Last check:", "Next check:", "Hits: 6 · linked locally: 5", "The provider paused requests until",
                 // The app points the code seam at the booru message catalog, so the code reads as a sentence.
-                Texts.T("booru.ui.watcher.error", BooruText.CodeText("http-network")), "none while paused", "Removing a watcher only stops watching" })
+                Texts.T("booru.ui.watcher.error", BooruText.CodeText("http-network")), "none while paused" })
                 Require(watcherText.Contains(expected), "Watcher list lacks '" + expected + "'.");
+            // The note about what removal keeps belongs to the removal question, not to the list.
+            Require(!watcherText.Contains("Removing a watcher only stops watching"), "The watcher list repeats the removal note.");
             Require(Find<Button>(page, BooruWorkbenchView.CheckPrefix + "w-paused").IsEnabled, "Check now is not available for a paused watcher.");
             Require(!Find<Button>(page, BooruWorkbenchView.CheckPrefix + "w-cooling").IsEnabled, "Check now is enabled during a cooldown.");
             Require(Find<Button>(page, BooruWorkbenchView.ResumePrefix + "w-paused").IsEnabled, "Resume is not offered for a paused watcher.");
@@ -437,9 +440,10 @@ internal static partial class BooruWorkbenchChecks
                 "The watcher with a newest post lacks the link buttons.");
             Require(!Exists(page, BooruWorkbenchView.WatcherOpenPrefix + "w-paused"), "A watcher without a newest post offers a link.");
             Require(watcherText.Contains("Newest post seen: #9001"), "The newest post is not named.");
-            Click(Find<Button>(page, BooruWorkbenchView.WatcherOpenPrefix + "w-active"));
+            // A work view can keep the card buttons off the card; the card menu then carries the same two actions.
+            await PressWatcherAsync(page, "w-active", BooruWorkbenchView.WatcherOpenPrefix, BooruWorkbenchView.MenuOpenPost, "booru.media.openPost");
             await Program.WaitUntilAsync(() => h.Links.Opened.Last() == "https://danbooru.donmai.us/posts/9001", () => "watcher open missing");
-            Click(Find<Button>(page, BooruWorkbenchView.WatcherCopyPrefix + "w-active"));
+            await PressWatcherAsync(page, "w-active", BooruWorkbenchView.WatcherCopyPrefix, BooruWorkbenchView.MenuCopyLink, "booru.media.copyPost");
             await Program.WaitUntilAsync(() => h.Links.Copied.Last() == "https://danbooru.donmai.us/posts/9001", () => "watcher copy missing");
             Capture(owner, shots, "watchers-links-light");
 
@@ -470,7 +474,7 @@ internal static partial class BooruWorkbenchChecks
 
             // a paused watcher: one explicit check, it stays paused
             int pausedChecks = h.Watchers.Checks;
-            Click(Find<Button>(page, BooruWorkbenchView.CheckPrefix + "w-paused"));
+            await PressWatcherAsync(page, "w-paused", BooruWorkbenchView.CheckPrefix, BooruWorkbenchView.MenuCheck);
             string expectedPausedCheck = Texts.T("booru.ui.watcher.msg.checkedPaused", 2, 2);
             await Program.WaitUntilAsync(() => h.Watchers.Checks == pausedChecks + 1 && Text(page).Contains(expectedPausedCheck),
                 () => "one-time check result missing: " + Text(page));
@@ -481,7 +485,7 @@ internal static partial class BooruWorkbenchChecks
 
             // check now / pause / resume
             int checks = h.Watchers.Checks;
-            Click(Find<Button>(page, BooruWorkbenchView.CheckPrefix + "w-active"));
+            await PressWatcherAsync(page, "w-active", BooruWorkbenchView.CheckPrefix, BooruWorkbenchView.MenuCheck);
             string expectedCheck = Texts.T("booru.ui.watcher.msg.checked", 2, 2);
             await Program.WaitUntilAsync(() => h.Watchers.Checks == checks + 1 && Text(page).Contains(expectedCheck),
                 () => "check result missing: " + Text(page));
@@ -493,11 +497,11 @@ internal static partial class BooruWorkbenchChecks
             Require(AutomationProperties.GetLiveSetting(Find<TextBlock>(page, BooruWorkbenchView.WatcherNoticeName)) == AutomationLiveSetting.Polite,
                 "The watcher notice line is not a polite live region.");
             RequireSilentCards(page, "BooruWatcher:");
-            Click(Find<Button>(page, BooruWorkbenchView.PausePrefix + "w-active"));
+            await PressWatcherAsync(page, "w-active", BooruWorkbenchView.PausePrefix, BooruWorkbenchView.MenuPause);
             await Program.WaitUntilAsync(() => Exists(page, BooruWorkbenchView.ResumePrefix + "w-active")
                 && !Exists(page, BooruWorkbenchView.PausePrefix + "w-active"), () => "pause not reflected");
             Require(h.Watchers.Checks == checks + 1, "Pausing ran a check.");
-            Click(Find<Button>(page, BooruWorkbenchView.ResumePrefix + "w-active"));
+            await PressWatcherAsync(page, "w-active", BooruWorkbenchView.ResumePrefix, BooruWorkbenchView.MenuResume);
             await Program.WaitUntilAsync(() => Exists(page, BooruWorkbenchView.PausePrefix + "w-active")
                 && Find<Button>(page, BooruWorkbenchView.CheckPrefix + "w-active").IsEnabled, () => "resume not reflected");
             Require(h.Watchers.Checks == checks + 1, "Resuming ran a check.");
@@ -506,14 +510,14 @@ internal static partial class BooruWorkbenchChecks
             await CheckRemovalKeyboardAsync(page, h);
 
             // removal: inline confirmation, notice about local media, nothing deleted
-            Click(Find<Button>(page, BooruWorkbenchView.RemovePrefix + "w-error"));
+            await PressWatcherAsync(page, "w-error", BooruWorkbenchView.RemovePrefix, BooruWorkbenchView.MenuRemove);
             await Program.WaitUntilAsync(() => Text(page).Contains(Texts.T("booru.ui.watchers.removeNote")),
                 () => "removal confirmation missing");
             Require(!h.Watchers.Calls.Contains("remove:w-error"), "Opening the confirmation removed the watcher.");
             Click(Find<Button>(page, BooruWorkbenchView.RemoveCancelPrefix + "w-error"));
             await Program.WaitUntilAsync(() => !Text(page).Contains("Remove the watcher for"), () => "confirmation not closed");
             Require(!h.Watchers.Calls.Contains("remove:w-error"), "Cancelling removed the watcher.");
-            Click(Find<Button>(page, BooruWorkbenchView.RemovePrefix + "w-error"));
+            await PressWatcherAsync(page, "w-error", BooruWorkbenchView.RemovePrefix, BooruWorkbenchView.MenuRemove);
             await Program.WaitUntilAsync(() => Exists(page, BooruWorkbenchView.RemoveConfirmPrefix + "w-error"), () => "confirm button missing");
             Click(Find<Button>(page, BooruWorkbenchView.RemoveConfirmPrefix + "w-error"));
             await Program.WaitUntilAsync(() => Cards(page, "BooruWatcher:").Count == 4 && Text(page).Contains("Watcher removed. Downloaded files and tags were kept."),
@@ -1116,9 +1120,13 @@ internal static partial class BooruWorkbenchChecks
     private static async Task CheckRemovalKeyboardAsync(BooruPage page, BooruUiHarness h)
     {
         Button remove = Find<Button>(page, BooruWorkbenchView.RemovePrefix + "w-error");
-        remove.Focus(NavigationMethod.Tab);
-        await Program.WaitUntilAsync(() => ReferenceEquals(Focused(page), remove), () => "Remove not focused: " + Describe(Focused(page)));
-        Click(remove);
+        bool onCard = remove.IsEffectivelyVisible;
+        if (onCard)
+        {
+            remove.Focus(NavigationMethod.Tab);
+            await Program.WaitUntilAsync(() => ReferenceEquals(Focused(page), remove), () => "Remove not focused: " + Describe(Focused(page)));
+        }
+        await PressWatcherAsync(page, "w-error", BooruWorkbenchView.RemovePrefix, BooruWorkbenchView.MenuRemove);
         await Program.WaitUntilAsync(() => Focused(page) is Button { Name: { } name } && name == BooruWorkbenchView.RemoveCancelPrefix + "w-error",
             () => "the removal question did not focus Cancel: " + Describe(Focused(page)));
         Button cancel = Find<Button>(page, BooruWorkbenchView.RemoveCancelPrefix + "w-error");
@@ -1127,9 +1135,34 @@ internal static partial class BooruWorkbenchChecks
             "The destructive answer comes before Cancel.");
         cancel.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         await Program.WaitUntilAsync(() => !Exists(page, BooruWorkbenchView.RemoveConfirmPrefix + "w-error")
-                && Focused(page) is Button { Name: { } back } && back == BooruWorkbenchView.RemovePrefix + "w-error",
+                && Focused(page) is Button { Name: { } back, IsEffectivelyEnabled: true, IsEffectivelyVisible: true }
+                && back == (onCard ? BooruWorkbenchView.RemovePrefix : BooruWorkbenchView.WatcherSearchPrefix) + "w-error",
             () => "Escape did not answer the question with Cancel: " + Describe(Focused(page)));
         Require(Shell(page).IsVisible && page.IsEffectivelyVisible && !h.Watchers.Calls.Contains("remove:w-error"), "Escape closed the shell/page or removed the watcher.");
+    }
+
+    // A work view can keep a watcher's buttons off its card; the card menu then carries the same actions under the same words.
+    private static async Task PressWatcherAsync(BooruPage page, string watcherId, string buttonPrefix, string actionId, string? labelKey = null)
+    {
+        Button button = Find<Button>(page, buttonPrefix + watcherId);
+        if (button.IsEffectivelyVisible) { Click(button); return; }
+        MainWindow owner = Shell(page);
+        Control card = button.GetVisualAncestors().OfType<Control>().First(control => control.ContextMenu != null
+            || control.Name == "BooruWatcher:" + watcherId);
+        using MediaNativeInput native = new(owner);
+        card.BringIntoView();
+        await SettleAsync(owner);
+        await native.RightClickAsync(card, new Point(4, card.Bounds.Height / 2));
+        await Program.WaitUntilAsync(() => card.ContextMenu is { IsOpen: true }, () => "watcher card menu missing");
+        MenuItem action = card.ContextMenu!.Items.OfType<MenuItem>()
+            .Single(item => AutomationProperties.GetAutomationId(item) == actionId);
+        string? expectedLabel = labelKey == null ? button.Content as string ?? AutomationProperties.GetName(button) : Texts.T(labelKey);
+        Require(action.IsEffectivelyEnabled && !string.IsNullOrEmpty(expectedLabel) && Equals(action.Header, expectedLabel),
+            "The watcher card menu action is unavailable: " + actionId + " " + action.Header);
+        action.BringIntoView();
+        await SettleAsync(owner);
+        await native.ClickAsync(action);
+        await Program.WaitUntilAsync(() => card.ContextMenu is not { IsOpen: true }, () => "watcher card menu stayed open");
     }
 
     private static object? Focused(BooruPage page) => Shell(page).FocusManager?.GetFocusedElement();

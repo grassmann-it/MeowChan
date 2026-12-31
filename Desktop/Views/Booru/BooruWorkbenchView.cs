@@ -1414,7 +1414,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             _watcherTimesMinute = _model.Services.Clock.GetUtcNow().Ticks / TimeSpan.TicksPerMinute;
             List<Control> cards = NumberHits(view.Rows.Select(row => CreateWatcherCard(binding, row, account, HasCurrentFindings(row.Watcher),
                 sameBinding && previousReports.TryGetValue(row.WatcherId, out var report) && report.IsExpanded)).ToList());
-            RebuildPanel(_watchers, () => cards, moveTo, () => _watchersTab, waitWhileDisabled: true, closeChildMenus: true);
+            // A card menu can already have returned focus to the tab when Remove runs.
+            // The new question still owns the next focus, including for a pointer opening.
+            int questionCard = moveTo != null && confirming != null && _watchers.IsEffectivelyVisible
+                ? cards.FindIndex(card => card.Name == "BooruWatcher:" + confirming) : -1;
+            RebuildPanel(_watchers, () => cards, moveTo, () => _watchersTab, waitWhileDisabled: true,
+                closeChildMenus: true, questionCard: questionCard);
             _watchersKey = key;
             _renderedWatcherFindings = findings;
             _renderedWatcherAccountScope = account.Scope;
@@ -1434,7 +1439,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     /// Without a fallback a vanished control leaves focus where the platform puts it.
     /// </summary>
     private void RebuildPanel(Panel panel, Func<List<Control>> build, string? moveTo = null, Func<Control?>? fallback = null,
-        bool waitWhileDisabled = false, bool preserveFocus = true, BooruResultRevision? resultRevision = null, bool closeChildMenus = false)
+        bool waitWhileDisabled = false, bool preserveFocus = true, BooruResultRevision? resultRevision = null, bool closeChildMenus = false,
+        int questionCard = -1)
     {
         var focusManager = TopLevel.GetTopLevel(this)?.FocusManager;
         Visual? focused = preserveFocus ? focusManager?.GetFocusedElement() as Visual : null;
@@ -1460,11 +1466,13 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
         panel.Children.Clear();
         foreach (Control child in build()) panel.Children.Add(child);
+        if (questionCard >= 0) card = questionCard;
         if (card < 0) return;
         IInputElement? focusAfterRebuild = focusManager?.GetFocusedElement();
         Dispatcher.Post(() =>
         {
-            if (_closed || !ReferenceEquals(focusAfterRebuild, focusManager?.GetFocusedElement())) return;
+            if (_closed || !ReferenceEquals(focusAfterRebuild, focusManager?.GetFocusedElement())
+                && !(questionCard >= 0 && ReferenceEquals(focusManager?.GetFocusedElement(), _watchersTab))) return;
             if (resultRevision is { } revision && (_model.Search.View.ResultRevision != revision || !IsSearchItem(_tabs.SelectedItem))) return;
             Control? target = Enabled(panel, moveTo) ?? Enabled(panel, focusedName) ?? Enabled(panel, Counterpart(focusedName))
                 ?? Enabled(panel, hitName);
