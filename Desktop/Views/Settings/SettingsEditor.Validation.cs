@@ -214,6 +214,8 @@ public partial class SettingsEditor
 
     private void NotifyFieldHelpChanged()
     {
+        // One refresh of the modified marks for all of these notifications instead of one each.
+        using IDisposable? batch = _refreshingLanguageLabels ? null : BeginModifiedRefreshBatch();
         foreach (string property in new[] { nameof(DownloadPathHelp), nameof(RecheckTimerHelp), nameof(BandwidthInputHelp),
             nameof(CompletedMediaVerificationHoursHelp), nameof(CompletedMediaVerificationsPerMinuteHelp), nameof(MediaVerificationHistoryLimitHelp),
             nameof(ParallelDownloadsHelp), nameof(ParallelDownloadsSafetyHelp), nameof(ReserveInputHelp), nameof(ProductionWorkersHelp),

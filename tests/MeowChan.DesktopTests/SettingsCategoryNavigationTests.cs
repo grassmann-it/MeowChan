@@ -130,6 +130,59 @@ public sealed class SettingsCategoryNavigationTests
             Assert.False(editor.HasUnsavedChanges);
         }, mode);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BothInvalidNumbersSurviveLeavingAndManuallyReopeningTheCategory(bool switchLanguage) =>
+        InWindow((editor, window) =>
+        {
+            void Visit(string category)
+            {
+                ContextGestures.Click(CategoryButton(editor, category));
+                Settle(window);
+                AssertSynced(editor, category);
+            }
+
+            Visit("settings.reading-media");
+            NumericUpDown first = editor.FindControl<NumericUpDown>("ReaderThumbnailWidthInput")!;
+            NumericUpDown second = editor.FindControl<NumericUpDown>("ReaderPreviewLinesInput")!;
+            void RevealFields()
+            {
+                foreach (var group in new[] { first, second }.SelectMany(field => field.GetLogicalAncestors().OfType<Expander>()).Distinct())
+                    group.IsExpanded = true;
+                Settle(window);
+                Assert.True(first.IsEffectivelyVisible && second.IsEffectivelyVisible);
+            }
+            RevealFields();
+            var original = (first.Value, second.Value);
+            static TextBox Entry(NumericUpDown field) => Assert.Single(field.GetVisualDescendants().OfType<TextBox>(),
+                text => text.Name == "PART_TextBox");
+            void TypeInvalid(NumericUpDown field, string raw)
+            {
+                TextBox entry = Entry(field);
+                entry.BringIntoView();
+                Settle(window);
+                Assert.True(entry.Focus());
+                entry.Text = raw;
+                Settle(window);
+                Assert.Equal(raw, field.Text);
+            }
+            TypeInvalid(first, "invalid width");
+            TypeInvalid(second, "invalid lines");
+            Visit("settings.interface");
+            Assert.False(first.IsAttachedToVisualTree() || second.IsAttachedToVisualTree());
+            if (switchLanguage)
+            {
+                Texts.SetLanguage("de");
+                Settle(window);
+            }
+            Visit("settings.reading-media");
+            RevealFields();
+            Assert.Equal(("invalid width", "invalid lines"), (first.Text, second.Text));
+            Assert.Equal(("invalid width", "invalid lines"), (Entry(first).Text, Entry(second).Text));
+            Assert.Equal(original, (first.Value, second.Value));
+        }, "Advanced");
+
     [Fact]
     public void AutomationToggleProviderNavigatesAndNeverLeavesZeroOrTwoCategoriesChecked() =>
         InWindow((editor, window) =>
