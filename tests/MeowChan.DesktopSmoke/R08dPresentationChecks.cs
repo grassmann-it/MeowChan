@@ -65,8 +65,12 @@ internal static class R08dPresentationChecks
                 .InformationalVersion.Split('+', 2)[0];
             SelectableTextBlock versionText = about.FindControl<SelectableTextBlock>("VersionText")!;
             await Program.WaitUntilAsync(() => versionText.IsEffectivelyVisible && versionText.Bounds.Height > 0);
-            Require(versionText.Text == Texts.T("shell.version", InstallChannelDetector.Current.FormatVersion(version)),
-                "About did not display the installed version identity.");
+            var install = InstallChannelDetector.Current;
+            string identity = install.Channel == InstallChannel.None
+                ? $"{version} · {install.Origin} · {install.Commit}"
+                : $"{version} · {install.Channel} · {install.Origin} · {install.Commit}";
+            Require(versionText.Text == Texts.T("shell.version", identity),
+                $"About displayed '{versionText.Text}', expected the installed identity '{identity}'.");
             Program.CaptureWindow(about, "smoke-r08d-about-overview.png");
 
             tabs.SelectedItem = credits;
@@ -94,23 +98,51 @@ internal static class R08dPresentationChecks
             Require(Equals(whatsNew.Header, Texts.T("about.tab.whatsNew")), "About did not label the What's new tab.");
             tabs.SelectedItem = whatsNew;
             StackPanel sections = about.FindControl<StackPanel>("WhatsNewSections")!;
+            // The window builds the cards asynchronously, yielding after every eight entries.
             await Program.WaitUntilAsync(() => TopLevel.GetTopLevel(sections) == about && sections.IsEffectivelyVisible
-                && sections.Bounds.Width > 0 && sections.Bounds.Height > 0);
-            StackPanel[] entries = sections.Children.OfType<StackPanel>().SelectMany(section => section.Children.OfType<StackPanel>()).ToArray();
-            Require(sections.Children.Count == expectedNotes!.Count, $"What's new did not show all sections for {version}.");
-            Require(entries.Select(entry => ((SelectableTextBlock)entry.Children[0]).Text)
-                .SequenceEqual(expectedNotes.SelectMany(section => section.Entries).Select(entry => entry.Title)),
-                $"What's new did not show all release note titles for {version}.");
-            IEnumerable<string> expectedParagraphs = expectedNotes.SelectMany(section => section.Entries)
-                .SelectMany(entry => entry.Details.Prepend(entry.Summary))
-                .Select(spans => string.Concat(spans.Select(span => span.Text)));
-            IEnumerable<string> renderedParagraphs = entries.SelectMany(entry => entry.Children.OfType<SelectableTextBlock>().Skip(1)
-                    .Concat(entry.Children.OfType<Expander>().SelectMany(details => ((StackPanel)details.Content!).Children.OfType<SelectableTextBlock>())))
-                .Select(text => string.Concat(text.Inlines!.OfType<Run>().Select(run => run.Text)));
-            Require(renderedParagraphs.SequenceEqual(expectedParagraphs), $"What's new omitted part of the bundled release notes for {version}.");
-            Require(entries.Any(entry => entry.Children.OfType<SelectableTextBlock>().Any(text =>
-                text.Inlines is { Count: > 0 } runs && runs.OfType<Run>().Any(run => run.FontWeight == FontWeight.SemiBold))),
-                $"What's new did not render formatted Markdown spans for {version}.");
+                && sections.Bounds.Width > 0 && sections.Bounds.Height > 0 && sections.Children.Count == expectedNotes!.Count,
+                () => $"What's new for {version} loaded {sections.Children.Count} of {expectedNotes!.Count} sections.");
+            bool sawBold = false;
+            static string Rendered(TextBlock paragraph) => string.Concat(paragraph.Inlines!.Select(inline => inline switch
+            {
+                Run run => run.Text,
+                InlineUIContainer { Child: HyperlinkButton { Content: TextBlock label } } => label.Text,
+                _ => throw new InvalidOperationException("Unexpected release note inline.")
+            }));
+            static string Plain(IReadOnlyList<AboutReleaseNoteSpan> spans) => string.Concat(spans.Select(span => span.Text));
+            foreach (var (section, card) in expectedNotes!.Zip(sections.Children.Cast<Border>()))
+            {
+                Panel rows = (Panel)((StackPanel)card.Child!).Children[^1];
+                Require(card.Classes.Contains("dialog-section-card") && rows.Children.Count == section.Entries.Count,
+                    $"What's new for {version} did not show all entries in {section.Heading}.");
+                foreach (var (entry, row) in section.Entries.Zip(rows.Children.Cast<Border>()))
+                {
+                    var toggle = row.Child is StackPanel expandable ? (DisclosureButton)expandable.Children[0] : null;
+                    Grid header = (Grid)(toggle?.Content ?? row.Child!);
+                    StackPanel text = (StackPanel)header.Children[^1];
+                    Require(text.Children.Count == (entry.Title != null ? 1 : 0) + (entry.Summary.Count > 0 ? 1 : 0)
+                        && (entry.Title == null || ((TextBlock)text.Children[0]).Text == entry.Title),
+                        $"What's new for {version} changed the entry title or summary count in {section.Heading}.");
+                    if (entry.Summary.Count > 0)
+                    {
+                        var summary = (TextBlock)text.Children[^1];
+                        string bullet = entry.IsListItem && entry.Title == null ? "• " : "";
+                        Require(Rendered(summary) == bullet + Plain(entry.Summary), $"Missing summary for {entry.Title}.");
+                        sawBold |= summary.Inlines!.OfType<Run>().Any(run => run.FontWeight == FontWeight.SemiBold);
+                    }
+                    Require((toggle != null) == (entry.Details.Count > 0), $"Wrong disclosure for {entry.Title}.");
+                    if (toggle == null) continue;
+                    Border details = (Border)((StackPanel)row.Child!).Children[1];
+                    Require(toggle.IsChecked == false && !details.IsVisible, $"Details started open for {entry.Title}.");
+                    toggle.IsChecked = true;
+                    Require(details.IsVisible && details.Child is StackPanel paragraphs
+                        && paragraphs.Children.Cast<TextBlock>().Select(Rendered).SequenceEqual(entry.Details.Select(Plain)),
+                        $"What's new omitted part of the details for {entry.Title}.");
+                    toggle.IsChecked = false;
+                }
+            }
+            Require(sawBold, $"What's new did not render formatted Markdown spans for {version}.");
+            about.UpdateLayout();
             Program.CaptureWindow(about, "smoke-r08d-about-whats-new.png");
             Console.WriteLine($"SMOKE About: four tabs and bundled release notes visible for installed version {version}.");
         }

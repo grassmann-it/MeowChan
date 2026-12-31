@@ -9,10 +9,12 @@ namespace MeowChan.DesktopSmoke;
 
 internal static class SmokeActionClick
 {
-    internal static MenuItem ArchiveViewChoice(ArchivePage page, string layout)
+    internal static MenuItem ArchiveViewChoice(ArchivePage page, string layout) => ArchiveViewChoice(OpenArchiveMenu(page), layout);
+
+    private static MenuItem ArchiveViewChoice(ItemsControl menu, string layout)
     {
         string id = "archive.view." + layout.ToLowerInvariant();
-        return OpenArchiveMenu(page).Items.OfType<MenuItem>().Single(item => Equals(item.Tag, id));
+        return menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, id));
     }
 
     internal static ItemsControl OpenArchiveMenu(ArchivePage page)
@@ -53,7 +55,13 @@ internal static class SmokeActionClick
         return button.ContextMenu!;
     }
 
-    internal static void SetArchiveView(ArchivePage page, string layout) => Execute(ArchiveViewChoice(page, layout));
+    internal static void SetArchiveView(ArchivePage page, string layout)
+    {
+        ItemsControl menu = OpenArchiveMenu(page);
+        // A real click closes the menu it was made in; a synthetic one leaves its light-dismiss layer over the page.
+        try { Execute(ArchiveViewChoice(menu, layout)); }
+        finally { Close(menu); }
+    }
 
     // Synthetic routed Click does not run Button.OnClick's ICommand dispatch.
     internal static void Execute(Control control)
