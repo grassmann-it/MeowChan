@@ -173,15 +173,25 @@ internal static class GalleryViewerChecks
             await viewer.ShowAsync(smallEntry, CancellationToken.None);
             Grid viewport = GalleryControl<Grid>(viewer, "GalleryViewport");
             double smallScale = TopLevel.GetTopLevel(viewer)!.RenderScaling;
+            // A standalone viewer reserves 16 DIP on each edge for its chrome.
+            Size PictureArea() => new(viewport.Bounds.Width - 2 * WorkspaceMetrics.Space16,
+                viewport.Bounds.Height - 2 * WorkspaceMetrics.Space16);
+            void CheckSmallFit(string stage)
+            {
+                Size area = PictureArea();
+                double expected = GalleryGeometry.Fit(smallWidth, smallHeight, area.Width, area.Height, smallScale);
+                Require(Math.Abs(viewer.CaptureState().PhysicalZoom - expected) < 0.001
+                    && (Math.Abs(displayed.Width - area.Width) < 1 || Math.Abs(displayed.Height - area.Height) < 1)
+                    && displayed.Width <= area.Width + 1 && displayed.Height <= area.Height + 1,
+                    $"{stage}: Fit must fill the picture area without cropping. Image {displayed.Width} × {displayed.Height}, area {area}.");
+            }
             Require(viewer.CaptureState().PhysicalZoom > 1, "Small image Fit did not upscale.");
-            Require((Math.Abs(displayed.Width - viewport.Bounds.Width) < 1 || Math.Abs(displayed.Height - viewport.Bounds.Height) < 1)
-                && displayed.Width <= viewport.Bounds.Width + 1 && displayed.Height <= viewport.Bounds.Height + 1,
-                "Small image Fit did not fill a viewport axis without cropping.");
+            CheckSmallFit("Small image");
             Click(GalleryControl<Button>(viewer, "GalleryActual"));
             Require(Math.Abs(displayed.Width * smallScale - smallWidth) < 0.01 && Math.Abs(displayed.Height * smallScale - smallHeight) < 0.01,
                 "Small image 1:1 did not map source pixels to physical pixels.");
             double smallFit = GalleryGeometry.Fit(smallWidth, smallHeight,
-                viewport.Bounds.Width, viewport.Bounds.Height, smallScale);
+                PictureArea().Width, PictureArea().Height, smallScale);
             Require(smallFit > 1.1, $"Small-image zoom fixture lacks a below-Fit step: fit={smallFit}, viewport={viewport.Bounds}.");
             Click(GalleryControl<Button>(viewer, "GalleryPlus"));
             Console.WriteLine($"SMOKE small-image zoom: source={smallWidth}x{smallHeight}, viewport={viewport.Bounds}, scale={smallScale}, fit={smallFit}, actual={viewer.CaptureState().PhysicalZoom}");
@@ -204,9 +214,7 @@ internal static class GalleryViewerChecks
             double initialViewportWidth = viewport.Bounds.Width;
             viewer.Width = Math.Max(600, viewer.Bounds.Width - 100);
             await Program.WaitUntilAsync(() => Math.Abs(viewport.Bounds.Width - initialViewportWidth) > 20);
-            Require((Math.Abs(displayed.Width - viewport.Bounds.Width) < 1 || Math.Abs(displayed.Height - viewport.Bounds.Height) < 1)
-                && displayed.Width <= viewport.Bounds.Width + 1 && displayed.Height <= viewport.Bounds.Height + 1,
-                "Resize left small-image Fit at a stale size.");
+            CheckSmallFit("After resize");
             viewer.Width = double.NaN;
             await viewer.ShowAsync(selected, CancellationToken.None);
             // Cancel 100 superseded verified reads. Only the final generation may publish pixels.

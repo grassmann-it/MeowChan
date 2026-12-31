@@ -63,31 +63,48 @@ internal static class ArchiveMediaCommandChecks
                 .Select(item => new { id = Id(item), header = item.Header?.ToString(), item.IsEnabled,
                     canExecute = item.Command?.CanExecute(item.CommandParameter) })));
             const string bookmarkId = "post-bookmarks.edit-post";
-            const string helpId = "media.menu.unavailable";
             string[] playbackIds = current.InlineVideoForKeys() is { IsOffered: true, IsLive: var live, IsPlaying: var playing } slot
                 ? ReaderPlaybackMenu.Entries(live, playing, slot.Player?.Muted == true, slot.Player?.LoopEnabled == true)
                     .Select(entry => entry.CommandId).ToArray()
                 : [];
             // An offered video adds playback ahead of the common commands. The source and post actions follow the shared commands.
+            // Copy and search commands sit in their own groups; every action is available, so there is no summary entry.
+            const string copyGroupId = "media.menu.group.copy";
+            const string searchGroupId = "media.menu.group.search";
             string[] expectedCommands =
             [
                 .. playbackIds,
                 "gallery.open", "favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original",
-                "media.copy-file", "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details",
-                "gallery.show-in-thread", "booru.media.openPost", "booru.media.copyPost", MediaSourceMenu.SearchId,
-                .. (md5Sources.Length > 0 ? new[] { MediaSourceMenu.Md5Id } : Array.Empty<string>()),
-                MediaSourceMenu.CopyId, PhotoSimilarityMenu.CommandId, bookmarkId, helpId
+                "media.show-in-folder", "media.open-external", "media.details",
+                "gallery.show-in-thread", "booru.media.openPost", bookmarkId, copyGroupId, searchGroupId
             ];
             string?[] actualCommands = items.Select(Id).ToArray();
             Require(actualCommands.SequenceEqual(expectedCommands),
                 "Unexpected inline media commands or order. Expected " + string.Join(", ", expectedCommands)
                 + ". Actual " + string.Join(", ", actualCommands));
-            if (md5Sources.Length > 0)
+            string?[] GroupIds(string group) => items.Single(item => Id(item) == group).Items.OfType<MenuItem>().Select(Id).ToArray();
+            string[] expectedCopy =
+            [
+                "media.copy-file", "media.copy-path", "media.copy-file-name", "booru.media.copyPost", MediaSourceMenu.CopyId,
+                .. (query != null ? new[] { MediaSourceMenu.CopyMd5Id } : Array.Empty<string>())
+            ];
+            string?[] actualCopy = GroupIds(copyGroupId);
+            Require(actualCopy.SequenceEqual(expectedCopy),
+                "Unexpected inline copy group. Expected " + string.Join(", ", expectedCopy) + ". Actual " + string.Join(", ", actualCopy));
+            string[] expectedSearch =
+            [
+                PhotoSimilarityMenu.CommandId, MediaSourceMenu.SearchId, MediaSourceMenu.SearchId + ".saucenao",
+                MediaSourceMenu.SearchId + ".iqdb", MediaSourceMenu.SearchId + ".lens",
+                .. (md5Sources.Length > 0 ? md5Sources.Prepend(MediaSourceMenu.Md5Id) : Array.Empty<string>())
+            ];
+            string?[] actualSearch = GroupIds(searchGroupId);
+            Require(actualSearch.SequenceEqual(expectedSearch),
+                "Unexpected inline search group. Expected " + string.Join(", ", expectedSearch) + ". Actual " + string.Join(", ", actualSearch));
+            foreach (string source in md5Sources)
             {
-                MenuItem md5 = items.Single(item => AutomationProperties.GetAutomationId(item) == MediaSourceMenu.Md5Id);
-                Require(md5.IsVisible && md5.IsEffectivelyEnabled && md5.Items.OfType<MenuItem>()
-                    .Select(item => AutomationProperties.GetAutomationId(item)).SequenceEqual(md5Sources),
-                    "Inline MD5 lookup did not offer the active sources that accept the original digest.");
+                MenuItem lookupItem = items.Single(item => Id(item) == searchGroupId).Items.OfType<MenuItem>()
+                    .Single(item => Id(item) == source);
+                Require(lookupItem.IsVisible && lookupItem.IsEnabled, "Unavailable MD5 source: " + source);
             }
             MenuItem bookmark = items.Single(item => Id(item) == bookmarkId);
             var editBookmark = page.EditPostBookmark;
@@ -105,13 +122,6 @@ internal static class ArchiveMediaCommandChecks
             try { bookmark.Command!.Execute(bookmark.CommandParameter); }
             finally { page.EditPostBookmark = editBookmark; }
             Require(invokedBookmark == expectedBookmark, "The inline bookmark did not target the clicked attachment's post.");
-            MenuItem help = items.Single(item => Id(item) == helpId);
-            string? explanation = AutomationProperties.GetHelpText(help);
-            Require(help.IsEffectivelyEnabled && !string.IsNullOrWhiteSpace(explanation), "Unavailable media actions must have a readable explanation.");
-            help.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Require(page.FindControl<TextBlock>("ArchiveMessage") is { IsEffectivelyVisible: true } message && message.Text == explanation,
-                "The unavailable actions help did not show its explanation in the reader.");
-
             MenuItem rating = items.Single(item => Id(item) == "media.rating.edit");
             Require(rating.IsEnabled && rating.Command?.CanExecute(rating.CommandParameter) == true,
                 "Saved inline media has no available shared rating action.");
@@ -129,6 +139,27 @@ internal static class ArchiveMediaCommandChecks
             items.Single(item => Id(item) == "favorites.toggle").Command!.Execute(null);
             Require(!marked, "Inline context favorite did not use the same favorite action as its visible star.");
             menu.Close();
+            // The fully wired menu above has no unavailable action. Keep the toggle wired
+            // but make its saved state unknown to exercise the explanation in the reader.
+            var readFavorite = page.IsArchiveFavorite;
+            try
+            {
+                page.IsArchiveFavorite = null;
+                current.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                ContextMenu limited = page.ArchiveMediaMenu!;
+                MenuItem favorite = limited.Items.OfType<MenuItem>().Single(item => Id(item) == "favorites.toggle");
+                MenuItem help = limited.Items.OfType<MenuItem>().Single(item => Id(item) == "media.menu.unavailable");
+                string? explanation = AutomationProperties.GetHelpText(help);
+                Require(limited.IsOpen && !favorite.IsEnabled && help.IsEffectivelyEnabled
+                    && explanation?.Contains(CommandCatalog.Label("favorites.toggle")) == true,
+                    "The unavailable favorite command must have a readable explanation.");
+                help.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Require(page.FindControl<TextBlock>("ArchiveMessage") is { IsEffectivelyVisible: true } message && message.Text == explanation,
+                    "The unavailable actions help did not show its explanation in the reader.");
+                limited.Close();
+            }
+            finally { page.IsArchiveFavorite = readFavorite; }
             // An already opened menu retains its visible scope even when the favorites
             // filter changes. A newly opened menu cannot navigate to the hidden row.
             current.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
@@ -161,22 +192,29 @@ internal static class ArchiveMediaCommandChecks
             string[] copyIds = link.Length > 0
                 ? ["post.copy-text", "post.copy-number", "post.copy-link"]
                 : ["post.copy-text", "post.copy-number"];
+            // Direct post actions lead, then the copies and the reply draft.
+            Require(post.ShowsMedia && post.HasActivatableMedia, "The fixture post lost its activatable attachment.");
             (string Id, string Label)[] expectedItems =
             [
+                .. (post.HasBacklinks && !post.SuppressReplyToggle
+                    ? new[] { ("reader.show-replies", post.RepliesExpanded ? Texts.T("reader.hideReplies") : CommandCatalog.Label("reader.show-replies")) }
+                    : []),
+                ("reader.media.activate", CommandCatalog.Label("reader.media.activate")),
+                .. (link.Length > 0 ? new[] { ("post.open-source", CommandCatalog.Label("post.open-source")) } : []),
                 .. copyIds.Select(id => (id, CommandCatalog.Label(id))),
-                ("post.pin-reference", Texts.T("reader.reference.pin")),
                 ("post.quote-in-draft", Texts.T("reader.replyDraft.quote")),
                 ("post.open-reply-draft", Texts.T("reader.replyDraft.open")),
+                ("post.pin-reference", Texts.T("reader.reference.pin")),
                 ("post-bookmarks.edit-post", CommandCatalog.Label("post-bookmarks.edit-post")),
                 ("post.hide", CommandCatalog.Label("post.hide")),
                 ("post.hide-replies", Texts.T("postFilter.hideWithReplies"))
             ];
-            int copyCount = copyIds.Length;
             Require(postItems.Select(item => (item.Tag as string ?? string.Empty, item.Header as string ?? string.Empty)).SequenceEqual(expectedItems),
                 "The post menu items are wrong: " + string.Join(" | ", postItems.Select(item => $"{item.Tag}: {item.Header}")));
-            foreach (MenuItem item in postItems.Take(copyCount))
+            MenuItem[] postCopies = copyIds.Select(id => postItems.Single(item => Equals(item.Tag, id))).ToArray();
+            foreach (MenuItem item in postCopies)
                 Require(item.IsEnabled && item.Command!.CanExecute(null), "A post copy action is disabled: " + item.Header);
-            foreach (MenuItem item in postItems.Take(copyCount)) item.Command!.Execute(null);
+            foreach (MenuItem item in postCopies) item.Command!.Execute(null);
             string[] expectedCopies = new[] { PostMenuText.Text(post), PostMenuText.Number(post.Id) }.Concat(link.Length > 0 ? new[] { link } : Array.Empty<string>()).ToArray();
             Require(copied.SequenceEqual(expectedCopies), "The post menu copied: " + string.Join(" | ", copied));
         }

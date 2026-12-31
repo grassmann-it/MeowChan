@@ -91,6 +91,13 @@ internal static class ReaderPreviewChecks
             }
             GatedMediaReader mediaReader = new(media);
             page = new ArchivePage(token => ArchiveReader.OpenAsync(profile, token), (_, _) => Task.CompletedTask, _ => { }, mediaReader.OpenAsync);
+            // Reserve room beside the text for a large inline preview. At the default
+            // split the 606 DIP post list selects the compact thumbnail instead.
+            if (!returnOnly)
+            {
+                ReaderSmokeSetup.Choose(page, sidebar: false);
+                page.ReaderThumbnailWidth = 320;
+            }
             Control pane = page.DetachReader();
             window = new Window { Width = 1120, Height = 820, Content = pane, Title = "Private reader regression" };
             window.Show(owner); page.IsAvailable = true;
@@ -124,14 +131,21 @@ internal static class ReaderPreviewChecks
                 .First(view => view.Thumbnail.Source is Bitmap && view.GetVisualAncestors().OfType<ListBoxItem>()
                     .Any(item => item.DataContext is ArchivePostRow row && row.Id == "110125033"));
             Require(preview.Thumbnail.Bounds.Height <= posts.Bounds.Height * 0.6 && preview.Thumbnail.Bounds.Height >= 120,
-                "The large inline image must leave room for post text within a bounded, useful preview.");
+                $"The large inline image must leave room for post text within a bounded, useful preview. Picture {preview.Thumbnail.Bounds.Size}, list {posts.Bounds.Size}.");
             Program.CaptureWindow(window, "smoke-reader-preview-stable.png");
             await page.FocusPostAsync("110125035"); await WaitPreviewAsync(posts, "110125035");
             await page.FocusPostAsync("110125033"); await WaitPreviewAsync(posts, "110125033");
             ScrollViewer scroll = posts.GetVisualDescendants().OfType<ScrollViewer>().First();
-            scroll.Offset = new Vector(scroll.Offset.X, scroll.Offset.Y + 208);
+            // With the full text column the last three posts fit almost completely.
+            // Reserve enough scroll range to put the viewport inside the third post.
+            window.Height = 620;
+            await Program.WaitUntilAsync(() => scroll.Extent.Height - scroll.Viewport.Height
+                >= scroll.Offset.Y + PostTop(posts, "110125033") + 208);
+            scroll.Offset = new Vector(scroll.Offset.X, scroll.Offset.Y + PostTop(posts, "110125033") + 208);
             await SmokeDispatcher.SettleAsync();
-            Require(PostTop(posts, "110125033") < -100, "Refresh regression did not start inside a partially scrolled post.");
+            double top = PostTop(posts, "110125033");
+            Require(top < -100 && top + PostHeight(posts, "110125033") > 0,
+                $"Refresh regression did not start inside a partially scrolled post (top {top}).");
             mediaReader.Hold();
             double refreshTop = PostTop(posts, "110125033");
             string refreshBefore = DescribeRefreshAnchor("before", window, pane, page, posts, refreshTop);

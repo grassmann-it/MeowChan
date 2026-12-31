@@ -207,8 +207,9 @@ internal sealed class MountedStackPanel : VirtualizingPanel
             presenter.BringDescendantIntoView(this, target.Height > presenter.Viewport.Height
                 ? new Rect(target.X, target.Y, target.Width, 1) : target);
             this.UpdateLayout();
-            if (_mounted.At(index) is not { } realized) return null;
-            if (!_viewport.Intersects(RowRect(index, Bounds.Width)))
+            // The first scroll works with estimated heights and can stop short of the row. The rows mounted on the way are
+            // measured now, so one more scroll to the corrected offset reaches it.
+            if (_mounted.At(index) is null || !_viewport.Intersects(RowRect(index, Bounds.Width)))
             {
                 presenter.BringDescendantIntoView(this, new Rect(0, TopOf(index), Bounds.Width, 1));
                 this.UpdateLayout();

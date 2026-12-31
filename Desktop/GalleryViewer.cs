@@ -1986,7 +1986,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private void BuildContext()
     {
         using var measurement = PerformanceDiagnostics.Measure("gallery.context.build", _navigationId, asset: _entry?.Asset.AssetId, epoch: _diagnosticEpoch, revision: AssociationRevision);
-        Control? focused = ReferenceEquals(_contextEntry, _entry) && _context.IsKeyboardFocusWithin
+        // A new post mapping replaces the entry object, not the shown entry: its equivalent action keeps the keyboard focus.
+        Control? focused = _entry != null && Equals(_contextEntry?.EntryKey, _entry.EntryKey) && _context.IsKeyboardFocusWithin
             ? TopLevel.GetTopLevel(_context)?.FocusManager?.GetFocusedElement() as Control : null;
         Control[] prior = _context.GetVisualDescendants().OfType<Control>().ToArray();
         int focusPosition = focused == null ? -1 : Array.IndexOf(prior.Where(value =>

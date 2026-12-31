@@ -181,17 +181,33 @@ internal static class DownloadSessionChecks
             initial.FindControl<MenuItem>("PauseMenuItem")!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await Program.WaitUntilAsync(() => !initial.SessionHost.IsPaused && pause.IsEnabled
                 && retained.Active == 1 && app.Transport.MediaRequests == 2);
+            // The store writes the fixture before the completed row reaches the UI.
+            // The rate can already be back at zero by then. Check the header from
+            // the moment the gated response is released, including that interval.
+            TextBlock diskLabel = initial.FindControl<TextBlock>("TransferDiskLabel")!;
+            TextBlock speedLabel = initial.FindControl<TextBlock>("TransferSpeedLabel")!;
+            long writtenBefore = initial.SessionHost.IoStats.Peek().Session.DiskWritten;
+            bool ShowsWrite() => diskLabel.IsEffectivelyVisible && diskLabel.Text is string disk
+                && disk.EndsWith("/s", StringComparison.Ordinal) && disk != "0 B/s"
+                && initial.SessionHost.IoStats.Peek().Session.DiskWritten - writtenBefore >= DownloadSessionTransport.Payload.Length;
+            bool sawWrite = false;
             app.Transport.AllowMedia();
-            await Program.WaitUntilAsync(() => retained.CompletedMedia == 1 && retained.Active == 0 && retained.Queued == 0);
+            await Program.WaitUntilAsync(() =>
+            {
+                sawWrite |= ShowsWrite();
+                return retained.CompletedMedia == 1 && retained.Active == 0 && retained.Queued == 0;
+            });
             Require(initial.SessionHost.ReceivedMediaBytes == DownloadSessionTransport.Payload.Length,
                 "Session transfer telemetry did not count the actual media response body.");
             // This fixture owns its transport, so the network meter is bypassed on purpose; the media store still counts
             // the file it wrote, and the header graph shows that as the disk write rate.
-            await Program.WaitUntilAsync(() => initial.FindControl<TextBlock>("TransferSpeedLabel")!.Text is string speed
+            await Program.WaitUntilAsync(() => speedLabel.Text is string speed
                 && speed.EndsWith("/s", StringComparison.Ordinal)
                 && StatisticsChecks.HeaderWordIs(initial, "TransferDownMark", "stats.header.down")
                 && StatisticsChecks.HeaderWordIs(initial, "TransferUpMark", "stats.header.up")
-                && initial.FindControl<TextBlock>("TransferDiskLabel")!.Text is string disk && disk.EndsWith("/s", StringComparison.Ordinal) && !string.Equals(disk, "0 B/s", StringComparison.Ordinal));
+                && (sawWrite || ShowsWrite()),
+                () => $"Speed {speedLabel.Text}, write {diskLabel.Text}, visible {diskLabel.IsEffectivelyVisible}, "
+                    + $"written {initial.SessionHost.IoStats.Peek().Session.DiskWritten - writtenBefore} bytes, saw write {sawWrite}.");
             Require(initial.SettingsPageVisible && settings.DownloadPath == settingsDraft,
                 "A background download discarded the settings page or its draft.");
             Click(initial.FindControl<Button>("DownloadsNavigationButton")!);
@@ -212,7 +228,16 @@ internal static class DownloadSessionChecks
 
             await CloseNormallyAsync(initial);
             using (ProfileLease lease = ProfileLease.Acquire(profile))
+            {
                 Console.WriteLine("SMOKE download session: first native close released the profile lease.");
+                // Include success toasts in the restored preferences. A pending layout
+                // save can otherwise overwrite an in-memory change as the inspector opens.
+                Config options = Config.LoadConfig(profile);
+                Require(options.Theme == "Light" && options.WorkspaceMode == "Advanced",
+                    "The first native close lost the presentation preferences.");
+                options.DownloadToastLevel = ToastLevel.IncludeSuccesses;
+                options.SaveConfig(profile);
+            }
 
             MainWindow restored = app.CreateRestoredWindow();
             restored.PropertyChanged += TraceGeometryChange;
@@ -247,13 +272,17 @@ internal static class DownloadSessionChecks
             Button check = restored.FindControl<Button>("InspectorCheckButton")!;
             Console.WriteLine("SMOKE restored inspector diagnostic: selection=" + restored.FindControl<DataGrid>("ThreadsDataGrid")!.SelectedItems.Count + "; inspector=" + restored.FindControl<Border>("WorkspaceInspector")!.IsVisible + "; checkvisible=" + check.IsEffectivelyVisible + "; checkenabled=" + check.IsEnabled + "; paused=" + restored.SessionHost.IsPaused);
             Program.CaptureWindow(restored, "smoke-download-inspector-selected.png");
-            await Program.WaitUntilAsync(() => check.IsEffectivelyVisible && check.IsEnabled);
-            restored.SessionHost.Config.DownloadToastLevel = ToastLevel.IncludeSuccesses;
+            await Program.WaitUntilAsync(() => !restored.SessionRowsApplying && check.IsEffectivelyVisible
+                && check.IsEffectivelyEnabled && ReferenceEquals(restoredGrid.SelectedItem, recovered));
+            Require(ToastPolicy.Allows(restored.SessionHost.Config, "selection.check", FeedbackCategory.Success, false),
+                "The restored preferences suppressed the requested Check notification.");
             Click(check);
             await Program.WaitUntilAsync(() => restored.GetVisualDescendants()
                 .OfType<Avalonia.Controls.Notifications.NotificationCard>().Any(card => card.IsEffectivelyVisible
-                    && card.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == Texts.T("check.scheduled")
-                        || text.Text == Texts.T("check.alreadyScheduled"))));
+                    && card.GetVisualDescendants().OfType<SelectableTextBlock>().Any(text => text.IsEffectivelyVisible
+                        && (text.Text == Texts.T("check.scheduled") || text.Text == Texts.T("check.alreadyScheduled")))),
+                () => $"Check notification missing. Busy: {restored.SessionRowsApplying}, enabled: {check.IsEffectivelyEnabled}, "
+                    + $"toasts: {string.Join(", ", restored.GetVisualDescendants().OfType<FeedbackToastContent>().Select(toast => toast.Message))}");
             Require(ReferenceEquals(restored.UrlList.Single(), recovered), "The real Check action replaced the restored watch row.");
             // The Check notification is already verified; dismiss it before archive visual checks.
             foreach (Avalonia.Controls.Notifications.NotificationCard notification in restored.GetVisualDescendants()
