@@ -346,24 +346,14 @@ internal static partial class BooruMediaChecks
 
     private static async Task<BooruMediaDetailsDialog> OpenDetailsAsync(MainWindow shell, MediaPage page, MediaLibraryTileRow row, string phase)
     {
-        MenuItem details = null!;
-        // The page drops an open menu whenever it presents its rows again (by design); a user simply opens it again.
-        for (int attempt = 1; ; attempt++)
-        {
-            await WaitForMediaPublicationAsync(page);
-            await SelectAsync(page, row);
-            details = await MenuItemAsync(page, "media.details");
-            Require(details.IsEnabled && details.Command!.CanExecute(null), phase + ": details must be offered for a downloaded provider file.");
-            details.Command.Execute(null);
-            page.MediaMenu!.Close();
-            try { await UntilAsync(() => shell.BooruDetailsWindow?.IsVisible == true); break; }
-            catch (TimeoutException) when (attempt < 3) { }
-            catch (TimeoutException)
-            {
-                throw new InvalidOperationException(phase + ": the details dialog did not open. Shell notice: '" + shell.FindControl<TextBlock>("ShellActionError")?.Text
-                    + "', owned windows: " + string.Join(",", shell.OwnedWindows.Select(window => window.GetType().Name)));
-            }
-        }
+        await WaitForMediaPublicationAsync(page);
+        await SelectAsync(page, row);
+        await page.PanelTask.WaitAsync(Deadline);
+        MenuItem details = await MenuItemAsync(page, "media.details");
+        Require(details.IsEnabled && details.Command!.CanExecute(null), phase + ": details must be offered for a downloaded provider file.");
+        details.Command!.Execute(null);
+        page.MediaMenu!.Close();
+        await UntilAsync(() => shell.BooruDetailsWindow?.IsVisible == true);
         return shell.BooruDetailsWindow!;
     }
 
@@ -863,19 +853,27 @@ internal static partial class BooruMediaChecks
 
     private static async Task TagActionAsync(MediaPage page, MediaLibraryTileRow row, DesktopSessionHost host, string phase)
     {
+        // The occurrence dialog returns focus on the next dispatcher turn. Wait for the
+        // live tile and its panel before starting the private edit from the grid menu.
+        await WaitForMediaPublicationAsync(page);
         await SelectAsync(page, row);
+        await page.PanelTask.WaitAsync(Deadline);
+        await Dispatcher.UIThread.InvokeAsync(page.UpdateLayout, DispatcherPriority.Background);
+        Require(page.Grid.ContainerFromIndex(page.Grid.SelectedIndex) is ListBoxItem { DataContext: MediaLibraryTileRow current } tile
+            && current.Entry == row.Entry && tile.Focus(), phase + ": could not focus the grouped tile.");
         MenuItem tags = await MenuItemAsync(page, "media.rating.edit");
         Require(row.State?.CanEditMediaTags == true && tags.IsEnabled && tags.Command!.CanExecute(null),
             phase + ": a saved provider original must offer private tags for its local media.");
-        tags.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        tags.Command!.Execute(null);
+        page.MediaMenu!.Close();
         await UntilAsync(() => page.SelectionTagPopover is { IsOpen: true });
         QuickTagPopover popover = page.SelectionTagPopover!;
         try
         {
-            await UntilAsync(() => popover.DecisionRow?.View.Available == true);
-            Require(popover is { Surface: { Session.IsSelection: true, AssignedButtons.Count: 0 },
+            await popover.MetadataTask.WaitAsync(Deadline);
+            Require(popover is { IsOpen: true, Surface: { Session.IsSelection: true, AssignedButtons.Count: 0 },
                     DecisionRow.View: { Available: true, Count: 1 } },
-                phase + ": the grouped tile must open one rating target and a tag editor with no provider tags assigned as private tags.");
+                $"{phase}: expected one rating target and no private tags on the group. Open={popover.IsOpen}, decision={popover.DecisionRow?.View}.");
             QuickTagSurface surface = popover.Surface!;
             Require(surface.Session.Target.Coverage().Total == 2,
                 phase + ": the tag editor must cover both local copies of the displayed bytes.");
