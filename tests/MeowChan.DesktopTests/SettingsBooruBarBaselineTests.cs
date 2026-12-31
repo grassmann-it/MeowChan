@@ -10,6 +10,39 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class SettingsBooruBarBaselineTests
 {
+    [Fact]
+    public void ShellQuickSaveUpdatesUntouchedDockFieldsAndPersistsWithoutCommittingTheOpenDraft() =>
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, shell) =>
+        {
+            QuickSettingsHost quick = Assert.IsType<QuickSettingsHost>(shell.ArchivePage.QuickSettingsHost);
+            shell.FindControl<Button>("SettingsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ContentControl page = shell.FindControl<ContentControl>("SettingsPageHost")!;
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                ContextGestures.CommitRender(shell);
+                return page is { IsEffectivelyVisible: true, Content: SettingsEditor { IsAvailable: true } };
+            }, "the shell's settings editor");
+            SettingsEditor editor = Assert.IsType<SettingsEditor>(page.Content);
+            bool open = !host.Config.BooruGalleryDockOpen;
+            editor.BooruGalleryDockHeight = 500;
+            await quick.SaveAsync(config =>
+            {
+                config.BooruGalleryDockOpen = open;
+                config.BooruGalleryDockView = BooruGalleryDockView.List;
+                config.BooruGalleryDockHeight = 411;
+            });
+            await host.FlushPreferencesAsync();
+            Config saved = Config.LoadConfig(host.ProfileDirectory);
+            Assert.Equal(open, saved.BooruGalleryDockOpen);
+            Assert.Equal(BooruGalleryDockView.List, saved.BooruGalleryDockView);
+            Assert.Equal(411, saved.BooruGalleryDockHeight);
+            Assert.Equal(open, editor.BooruGalleryDockOpen);
+            Assert.Equal(1, editor.BooruGalleryDockViewIndex);
+            Assert.Equal(500, editor.BooruGalleryDockHeight);
+            Assert.True(editor.HasUnsavedChanges);
+            editor.CancelChanges();
+        });
+
     private static void Save(SettingsEditor editor)
     {
         editor.FindControl<Button>("SaveSettingsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

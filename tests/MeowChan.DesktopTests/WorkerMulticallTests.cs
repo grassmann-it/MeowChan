@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using MeowChan.Desktop.Plugins;
+using MeowChan.PluginHost.Installation;
 using MeowChan.PluginHost.Compilation;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Runtime;
@@ -149,6 +151,39 @@ public sealed class WorkerMulticallTests
             build.Artifact!.ExecutionRevision, "config", "grant");
         Assert.Equal(ImageFilterOutcome.Match, (await worker.EvaluateAsync(request, new("4chan/g/42", 1, "rule", "grant"))).Outcome);
         Assert.True((await compiler.BuildAsync(source)).CacheHit);
+    }
+
+    [Fact]
+    public async Task FourChanSourceFallbackCanBeImportedCompiledAndReadOffline()
+    {
+        using TempDirectory workspace = new();
+        string folder = Directory.CreateDirectory(Path.Combine(workspace.Path, "plugins")).FullName;
+        static string Source([System.Runtime.CompilerServices.CallerFilePath] string file = "") =>
+            Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "../../plugins/Official/FourChan/FourChan.cs"));
+        string source = Source();
+        PluginFileImportResult imported = await PluginFileImport.ImportAsync(source, folder);
+        Assert.Equal(PluginFileImportStatus.Imported, imported.Status);
+        PluginInstallationCandidate candidate = Assert.Single((await new PluginInstallationInventory().ScanAsync(folder)).Candidates);
+        Assert.Equal(PluginCandidateKind.Source, candidate.Kind);
+        Assert.Equal(imported.CandidateId, candidate.CandidateId);
+        Assert.Empty(candidate.Diagnostics);
+        Assert.Equal(File.ReadAllBytes(source), File.ReadAllBytes(candidate.Path));
+
+        await using PluginCompilationService compiler = new(new PluginCompilerOptions(Apphost, Toolchain, Path.Combine(workspace.Path, "cache"))
+        {
+            EntryArgument = "--meowchan-plugin-compiler"
+        });
+        PluginBuildResult build = await compiler.BuildAsync(candidate.Path);
+        Assert.True(build.Succeeded, string.Join(Environment.NewLine, build.Diagnostics));
+        Assert.False(build.CacheHit);
+        await using PluginWorkerManager manager = new();
+        await using IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace), build.Artifact!, Configuration("4chan"), new FixtureServices());
+        Assert.Equal("meowchan.official.4chan", worker.Description.PluginId);
+        Assert.Equal("4chan", Assert.Single(worker.Description.Sources).SourceId);
+        var catalog = Assert.IsType<CatalogSnapshot>(await worker.ReadCatalogAsync(new(new("4chan", "g")), new("catalog", 1)));
+        Assert.Equal("42", Assert.Single(catalog.Snapshot.Threads).Id.ThreadId);
+        var thread = Assert.IsType<MeowChan.PluginSdk.ThreadSnapshot>(await worker.ReadThreadAsync(new(new("4chan", "g", "42")), new("thread", 1)));
+        Assert.Equal("42", Assert.Single(thread.Snapshot.Posts).PostId);
     }
 
     [Fact]
