@@ -9,7 +9,6 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -131,7 +130,9 @@ internal static class TaggingPageChecks
                 CommandLabel("tagging.mark-done"),
                 CommandLabel("tagging.mark-open"),
                 CommandLabel("tagging.mark-skipped"),
-                (TaggingCommands.GroupMenu, Texts.T("tagging.page.group.assign")),
+                // Fewer than three group choices stay inline, each naming its group command.
+                (TaggingCommands.GroupNew, Texts.T("tagging.page.group.assign") + ": " + Texts.T("tagging.page.group.newMenu")),
+                (TaggingCommands.GroupRemove, Texts.T("tagging.page.group.assign") + ": " + Texts.T("tagging.page.group.remove")),
                 CommandLabel("gallery.open"),
                 CommandLabel("media.similar.find"),
                 CommandLabel("gallery.show-in-thread"),
@@ -143,27 +144,43 @@ internal static class TaggingPageChecks
                 CommandLabel("tagging.move-down"),
                 CommandLabel("tagging.move-first"),
                 CommandLabel("tagging.move-last"),
-                (MediaSourceMenu.SearchId, Texts.T(MediaSourceMenu.SearchId))
+                (MediaSourceMenu.SearchId, Texts.T(MediaSourceMenu.SearchId)),
+                (MediaSourceMenu.SearchId + ".saucenao", "SauceNAO"),
+                (MediaSourceMenu.SearchId + ".iqdb", "IQDB"),
+                (MediaSourceMenu.SearchId + ".lens", "Google Lens")
             ];
-            if (expectsMd5Lookup) expectedSingle.Add((MediaSourceMenu.Md5Id, Texts.T(MediaSourceMenu.Md5Id)));
+            // The digest entries are built at once and stay hidden until the saved original's digest is read.
+            string[] md5Sources = MainWindow.Md5LookupFor(tagging)?.Sources("md5:" + new string('0', 32))
+                .Select(source => $"{MediaSourceMenu.Md5Id}.{source.Search.ProviderId}.{source.Search.InstanceId}").ToArray() ?? [];
+            expectedSingle.Add((MediaSourceMenu.CopyMd5Id, Texts.T(MediaSourceMenu.CopyMd5Id)));
+            if (expectsMd5Lookup)
+            {
+                Require(md5Sources.Length > 0, "The MD5 lookup offers no source.");
+                expectedSingle.Add((MediaSourceMenu.Md5Id, Texts.T(MediaSourceMenu.Md5Id)));
+                expectedSingle.AddRange(MainWindow.Md5LookupFor(tagging)!.Sources("md5:" + new string('0', 32)).Select(source =>
+                    ($"{MediaSourceMenu.Md5Id}.{source.Search.ProviderId}.{source.Search.InstanceId}",
+                        Texts.T(MediaSourceMenu.Md5Id + ".source", source.Search.ProviderName))));
+            }
             expectedSingle.Add(CommandLabel(MediaSourceMenu.CopyId));
             expectedSingle.Add(CommandLabel("tagging.remove"));
             var actualSingle = model.Entries.Select(item => (item.Id, item.Label)).ToArray();
             Require(actualSingle.SequenceEqual(expectedSingle), "Context menu: " + string.Join(" | ", actualSingle));
-            if (expectsMd5Lookup)
-                Require(model.Entries.Single(item => item.Id == MediaSourceMenu.Md5Id)
-                    is { Kind: ContextMenuEntryKind.Submenu, Available: false, Children.Count: 0 },
-                    "MD5 lookup should wait for a digest before offering a source.");
-            Require(model.OversizedSections.Count == 0 && model.Entries.Where(item => !item.Available && item.Id != MediaSourceMenu.Md5Id)
+            string[] digestIds = [MediaSourceMenu.CopyMd5Id, MediaSourceMenu.Md5Id, .. md5Sources];
+            Require(model.Entries.Where(item => digestIds.Contains(item.Id) && item.Kind != ContextMenuEntryKind.GroupHeading)
+                .All(item => !(item.Availability?.Invoke() ?? item.Available)), "MD5 lookup should wait for a digest before offering a source.");
+            Require(model.OversizedSections.Count == 0 && model.Entries.Where(item => !item.Available && !digestIds.Contains(item.Id)
+                    && item.Kind != ContextMenuEntryKind.GroupHeading)
                 .All(item => !string.IsNullOrEmpty(item.Reason)),
                 "A disabled entry of the tagging menu has no reason, or a section is too long.");
             Require(!model.Entries.Single(item => item.Id == "tagging.tag-together").Available, "Tag together is on for a single entry.");
             await ReviewArtifacts.GestureAsync(window, "tagging-open-list-menu", () => tagging.ShowListMenu(),
                 () => tagging.OpenListMenu is { IsOpen: true }, () => SettleAsync(window));
             Require(tagging.OpenListMenu is { IsOpen: true }, "The context menu did not open on the list.");
-            MenuItem[] listItems = tagging.OpenListMenu!.Items.OfType<MenuItem>().ToArray();
-            MenuItem? md5 = listItems.SingleOrDefault(item => AutomationProperties.GetAutomationId(item) == MediaSourceMenu.Md5Id);
-            Require(expectsMd5Lookup ? md5 is { IsVisible: false, IsEnabled: false, ItemCount: 0 } : md5 == null,
+            // Copy and search commands sit in group submenus.
+            MenuItem[] listItems = MeowChan.Desktop.MediaActions.MediaMenuBuilder.MenuItems(tagging.OpenListMenu!).ToArray();
+            MenuItem[] digestRows = listItems.Where(item => digestIds.Contains(AutomationProperties.GetAutomationId(item))).ToArray();
+            Require(digestRows.Length == model.Entries.Count(item => digestIds.Contains(item.Id))
+                && digestRows.All(item => !item.IsVisible),
                 "A queue entry without a saved original offered MD5 lookup.");
             MenuItem copyTags = listItems.Single(item => AutomationProperties.GetAutomationId(item) == MediaSourceMenu.CopyId);
             Require(!copyTags.IsEnabled && ToolTip.GetShowOnDisabled(copyTags), "The untagged fixture can copy tags or has no disabled tooltip.");
@@ -201,8 +218,9 @@ internal static class TaggingPageChecks
             Require(selectionMenu.Entries.Select(entry => entry.Id).SequenceEqual(new[]
             {
                 TaggingCommands.ApplyStamp, TaggingCommands.MarkSkipped, TaggingCommands.MarkOpen,
-                TaggingCommands.ContinueHere, TaggingCommands.GroupMenu, TaggingCommands.Remove
-            }), "The selection menu has unexpected entries.");
+                // Fewer than three group choices stay inline instead of a group submenu.
+                TaggingCommands.ContinueHere, TaggingCommands.GroupNew, TaggingCommands.GroupRemove, TaggingCommands.Remove
+            }), "The selection menu has unexpected entries: " + string.Join(", ", selectionMenu.Entries.Select(entry => entry.Id)));
             tagging.ShowSelectionMenu();
             await SettleAsync(window);
             Require(tagging.OpenSelectionMenu is { IsOpen: true }, "The selection menu did not open under More.");
@@ -233,19 +251,23 @@ internal static class TaggingPageChecks
             foreach (TaggingQueueTileView gridTile in tagging.TileGrid.GetVisualDescendants().OfType<TaggingQueueTileView>().Where(tile => tile.Row != null && tile.Badges.View.IsVisible))
             {
                 Rect slot = SlotRect(gridTile.Preview, gridTile), view = SlotRect(gridTile.Badges.View, gridTile);
-                Require(gridTile.Badges.View.Options.Anchor == MeowChan.Desktop.Controls.MediaBadgeAnchor.Slot
+                Require(gridTile.Badges.View.Options == MeowChan.Desktop.Controls.MediaBadgeOptions.TaggingGrid
+                    && gridTile.Badges.View.FixedSlot
                     && Math.Abs(view.X - slot.X) < 1.5 && Math.Abs(view.Y - slot.Y) < 1.5 && Math.Abs(view.Width - slot.Width) < 1.5 && Math.Abs(view.Height - slot.Height) < 1.5,
                     "The tile's badge view " + view + " is not on the tile's slot " + slot + ".");
                 Rect check = SlotRect(gridTile.SelectedMark, gridTile);
                 foreach (MeowChan.Desktop.Controls.PlacedBadge placed in gridTile.Badges.View.Plan.Badges)
                 {
                     Require(new Rect(default, slot.Size).Inflate(0.5).Contains(placed.Bounds), "Badge " + placed.Badge.Id + " " + placed.Bounds + " is outside the slot " + slot + ".");
+                    if (placed.Badge.Id == MeowChan.Desktop.Controls.MediaBadgeId.PlayMark)
+                        Require(MeowChan.Desktop.Controls.MediaBadgeLayout.PictureIn(slot.Size, gridTile.Preview.PictureSize)
+                            .Inflate(0.5).Contains(placed.Bounds), "The play mark must stay on the fitted picture.");
                     Require(!gridTile.SelectedMark.IsVisible || placed.Badge.Id == MeowChan.Desktop.Controls.MediaBadgeId.PlayMark
                         || !check.Intersects(placed.Bounds.Translate(new Vector(view.X, view.Y))), "The selection check " + check + " covers badge " + placed.Badge.Id + " " + placed.Bounds + ".");
                 }
                 if (gridTile.SelectedMark.IsVisible) Require(slot.Inflate(0.5).Contains(check), "The selection check " + check + " is outside the slot " + slot + ".");
             }
-            var expectedMultiple = expectedSingle.Where(item => item.Id is not (suggestionsId or MediaSourceMenu.Md5Id));
+            var expectedMultiple = expectedSingle.Where(item => item.Id != suggestionsId && !digestIds.Contains(item.Id));
             Require(tagging.ListMenuModel() is { } gridMenu
                 && gridMenu.Entries.Select(item => (item.Id, item.Label)).SequenceEqual(expectedMultiple),
                 "The two-item grid menu has an unexpected command roster.");
@@ -480,13 +502,17 @@ internal static class TaggingPageChecks
         double originalMaxWidth = tagging.MaxWidth;
         TaggingViewMode mode = tagging.ViewMode;
         QuickTagStamp? originalStamp = tagging.Stamp;
-        bool originalPanelEnabled = tagging.PanelToggle.IsChecked == true;
+        bool originalPanelEnabled = window.SessionHost.Config.TaggingPagePanel;
+        ReaderMediaPreferences originalInfo = ReaderMediaPreferences.From(window.SessionHost.Config);
         Func<MediaPageLayout>? originalPanelLayout = tagging.ReadPanelLayout;
         ProgressBar bar = ProgressTrack(tagging);
         Exception? checkFailure = null;
         try
         {
             tagging.Stamp = null;
+            // Measure the full header separately from the docked layouts below.
+            // A wide window otherwise reopens the sidebar on its own.
+            tagging.ConfigurePanelInfo(originalInfo with { WideSidebarAutoOpen = false });
             tagging.RestorePanelEnabled(false);
             await ResizeAsync(window, 1280);
             Program.CaptureWindow(window, "smoke-tagging-page-1280-de.png");
@@ -495,16 +521,52 @@ internal static class TaggingPageChecks
             double trackAt1280 = CheckArrangedTrack(1280);
 
             await ResizeAsync(window, 1920);
+            Require(!tagging.IsPanelShown, "The full-width track was measured with the sidebar open.");
             Program.CaptureWindow(window, "smoke-tagging-page-1920-de.png");
             CheckHeaderGeometry(tagging, 1, "1920 DIP");
             CheckViewActions(tagging);
             double trackAt1920 = CheckArrangedTrack(1920);
-            Require(Math.Abs(trackAt1920 - 360) <= 1 && trackAt1920 > trackAt1280 + 1,
-                $"The progress track did not grow to 360 DIP at 1920 (rendered {trackAt1920} DIP, 1280 rendered {trackAt1280} DIP).");
+            Require(trackAt1920 > trackAt1280 + 1,
+                $"The progress track did not grow at 1920 (rendered {trackAt1920} DIP, 1280 rendered {trackAt1280} DIP).");
             Require(InlineQueueActions(tagging).Count() == 3 && !tagging.SelectionMoreButton.IsEffectivelyVisible,
                 "The wide header still puts queue actions in More.");
             Require(InlineQueueActions(tagging).All(button => button.Content is IconLabel { ShowLabel: true }),
                 "The wide header lost a queue action label.");
+            // The default German group and state choices reserve their localized
+            // widths. Exercise the full track at the same width with the Add icon,
+            // retaining all three queue labels, and with the default English row.
+            ToolbarLayoutSet originalToolbar = ToolbarCustomization.Current;
+            string originalLanguage = Texts.Language;
+            try
+            {
+                ToolbarCustomization.Load(originalToolbar.With("TaggingAddAndHelp", new ToolbarLayout(ToolbarLabels.Icons, [], [])).Format());
+                await SettleAsync(window);
+                CheckFullTrack(addLabel: false);
+                ToolbarCustomization.Load(originalToolbar.Format());
+                Texts.SetLanguage("en");
+                await SettleAsync(window);
+                CheckFullTrack(addLabel: true);
+            }
+            finally
+            {
+                Texts.SetLanguage(originalLanguage);
+                ToolbarCustomization.Load(originalToolbar.Format());
+                await SettleAsync(window);
+            }
+
+            void CheckFullTrack(bool addLabel)
+            {
+                CheckHeaderGeometry(tagging, 1, Texts.Language + " 1920 DIP");
+                CheckViewActions(tagging);
+                Require(tagging.AddButton is { IsEffectivelyVisible: true, Content: IconLabel add } && add.ShowLabel == addLabel,
+                    $"{Texts.Language}: unexpected Add button presentation at 1920 DIP.");
+                double full = CheckArrangedTrack(1920);
+                Require(Math.Abs(full - 360) <= 1 && full > trackAt1280 + 1,
+                    $"The progress track did not grow to 360 DIP at 1920 ({Texts.Language}: {full} DIP).");
+                Require(InlineQueueActions(tagging).Count() == 3 && !tagging.SelectionMoreButton.IsEffectivelyVisible
+                    && InlineQueueActions(tagging).All(button => button.Content is IconLabel { ShowLabel: true }),
+                    "The full progress track displaced a queue action or its label.");
+            }
 
             int dockWidth = 360;
             tagging.ReadPanelLayout = () => MediaPageLayout.Standard with { PanelWidth = dockWidth, PanelSide = MediaPanelSide.Right };
@@ -515,9 +577,17 @@ internal static class TaggingPageChecks
                 tagging.ApplyPanelLayout();
                 await ResizeAsync(window, width);
                 CheckHeaderGeometry(tagging, lines, $"{width} DIP, panel {panelWidth} DIP");
-                Require(tagging.IsPanelShown && Math.Abs(tagging.PanelForTests!.TranslatePoint(default, tagging)!.Value.Y) <= .5,
-                    "The sidebar does not start at the top of Tagging.");
-                Point alignment = tagging.PanelForTests!.HeaderRow.TranslatePoint(new Point(0, WorkspaceMetrics.InputHeight / 2), tagging.PanelToggle)!.Value;
+                Require(tagging.IsPanelShown && !tagging.IsPanelAtBottom, $"Expected a side dock at {width} DIP, panel {panelWidth} DIP.");
+                var panel = tagging.PanelForTests!;
+                Point origin = panel.TranslatePoint(default, tagging)!.Value;
+                double headerTop = tagging.Header.TranslatePoint(default, tagging)!.Value.Y;
+                Require(Math.Abs(origin.Y - WorkspacePageGrid.TopInset) <= .5 && Math.Abs(origin.Y - headerTop) <= .5
+                    && Math.Abs(tagging.Bounds.Height - origin.Y - panel.Bounds.Height - WorkspacePageGrid.TopInset) <= .5,
+                    $"The side dock at {origin} ({panel.Bounds.Size}) must share the page inset and the toolbar top {headerTop}.");
+                Require(Math.Abs(panel.HeaderRow.TranslatePoint(default, panel)!.Value.Y) <= .5
+                    && Math.Abs(panel.HeaderRow.Bounds.Height - DockStageMetrics.HeaderHeight) <= .5,
+                    "The stage header must start at the top of the sidebar and keep its full height.");
+                Point alignment = panel.HeaderRow.TranslatePoint(new Point(0, WorkspaceMetrics.InputHeight / 2), tagging.PanelToggle)!.Value;
                 Require(Math.Abs(alignment.Y - tagging.PanelToggle.Bounds.Height / 2) <= .5, "The sidebar and toolbar controls do not align.");
             }
             await ResizeAsync(window, 950);
@@ -570,6 +640,7 @@ internal static class TaggingPageChecks
             {
                 tagging.Stamp = originalStamp;
                 tagging.ReadPanelLayout = originalPanelLayout;
+                tagging.ConfigurePanelInfo(originalInfo);
                 tagging.RestorePanelEnabled(originalPanelEnabled);
                 tagging.Filter = TaggingQueueFilter.All;
                 tagging.MaxWidth = originalMaxWidth;
@@ -583,7 +654,9 @@ internal static class TaggingPageChecks
             double planned = tagging.Header.Plan?.Track ?? throw new InvalidOperationException("Tagging header has no plan.");
             double arranged = bar.Bounds.Width;
             Console.WriteLine($"SMOKE tagging header at {width} DIP: header {tagging.Header.Bounds.Width} DIP, progress track planned {planned} DIP, arranged {arranged} DIP.");
-            Require(Math.Abs(planned - arranged) <= 1, $"{width} DIP: progress track differed from the plan by more than 1 DIP.");
+            Require(Math.Abs(planned - arranged) <= 1,
+                $"{Texts.Language} at {width} DIP: progress track planned {planned}, arranged {arranged}, "
+                + $"start button {tagging.StartButton.Bounds.Width}, counter {tagging.ProgressText.Bounds.Width} DIP.");
             return arranged;
         }
     }
@@ -591,8 +664,28 @@ internal static class TaggingPageChecks
     private static async Task ResizeAsync(MainWindow window, double width)
     {
         window.Width = width;
-        await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Width - width) < 0.5);
-        await SettleAsync(window);
+        // ClientSize changes before the compositor has presented the new column widths.
+        // Let the resize and its shared title-bar columns complete a frame before the
+        // next screenshot or resize. Do not force two synchronous layout passes here.
+        TextBlock read = window.FindControl<TextBlock>("TransferDiskReadLabel")!;
+        TextBlock write = window.FindControl<TextBlock>("TransferDiskLabel")!;
+        bool requested = false, presented = false;
+        await Program.WaitUntilAsync(() =>
+        {
+            if (Math.Abs(window.ClientSize.Width - width) >= 0.5) return false;
+            if (!requested)
+            {
+                requested = true;
+                window.RequestAnimationFrame(_ => window.RequestAnimationFrame(_ => presented = true));
+            }
+            return presented && window.IsMeasureValid && window.IsArrangeValid
+                && (!read.IsEffectivelyVisible || read.IsMeasureValid && read.IsArrangeValid && write.IsMeasureValid && write.IsArrangeValid);
+        }, () => $"Waiting for the {width} DIP frame, actual size {window.ClientSize}.");
+        if (read.IsEffectivelyVisible)
+        {
+            Require(read.Bounds.Width > 0 && read.Bounds.Height > 0 && Math.Abs(read.Bounds.Width - write.Bounds.Width) < 1,
+                $"The disk rates did not share a measured width at {width} DIP: {read.Bounds} and {write.Bounds}.");
+        }
     }
 
     private static ProgressBar ProgressTrack(TaggingPage tagging) =>
@@ -692,7 +785,11 @@ internal static class TaggingPageChecks
             tagging.Refresh();
             tagging.GroupBox.SelectedItem = tagging.GroupChoices.Single(choice => choice.Id == group);
             await SettleAsync(window);
-            Require(tagging.GroupBox.Bounds.Width <= 160 && Equals(ToolTip.GetTip(tagging.GroupBox), longName), "A long group name took over the filter line.");
+            CheckFilterWidth(tagging.GroupBox, 120, 160, "long group name");
+            Require(Equals(ToolTip.GetTip(tagging.GroupBox), longName)
+                && tagging.GroupBox.GetVisualDescendants().OfType<TrimTipTextBlock>()
+                    .Any(label => label.IsEffectivelyVisible && label.Text == longName && label.IsTrimmed),
+                "The long group name must be trimmed and the tooltip must keep the full name.");
             Require(tagging.Rows.Count == 1, "The named group did not narrow the results.");
             CheckProgress(tagging, open: 0, finished: 1);
             CheckGroupMenu(namedGroup: true);
@@ -720,6 +817,21 @@ internal static class TaggingPageChecks
             Require(actual?.SequenceEqual(expected) == true,
                 $"Manage groups has wrong commands or availability (named group: {namedGroup}): {string.Join(", ", actual ?? [])}.");
         }
+    }
+
+    private static void CheckFilterWidth(ComboBox field, double minimum, double maximumWithoutIcon, string stage)
+    {
+        // The folder and filter symbols have a dedicated slot. Keep the original
+        // width budget for the rest of the closed field, including its chevron.
+        IconLabel face = field.GetVisualDescendants().OfType<IconLabel>()
+            .Single(item => item.IsEffectivelyVisible && item.Label is TrimTipTextBlock);
+        double slot = face.IconSlot.Bounds.Width;
+        double gap = face.Label.Bounds.Left - face.IconSlot.Bounds.Right;
+        Require(face.IconSlot.IsEffectivelyVisible && face.Label.IsEffectivelyVisible && slot > 0
+            && Math.Abs(slot - face.SlotWidth) <= .5 && Math.Abs(gap - WorkspaceMetrics.IconTextGap) <= .5
+            && field.MaxWidth == maximumWithoutIcon + WorkspaceMetrics.IconNormal + WorkspaceMetrics.IconTextGap
+            && field.Bounds.Width >= minimum - 1 && field.Bounds.Width - slot - gap <= maximumWithoutIcon,
+            $"{stage}: field {field.Bounds.Width} DIP, icon {slot}, gap {gap}, maximum without icon {maximumWithoutIcon}.");
     }
 
     private static async Task CheckResponsiveMatrixAsync(MainWindow window, TaggingPage tagging)
@@ -768,9 +880,9 @@ internal static class TaggingPageChecks
                             CheckProgress(tagging, open: 201, finished: 0);
                             Require(AutomationProperties.GetName(tagging.StartButton) == Texts.T("tagging.page.continue", 26),
                                 stage + ": Start did not preserve queue position 26.");
-                            Require(tagging.GroupBox.Bounds.Width is >= 119 and <= 161
-                                && tagging.FilterBox.Bounds.Width is >= 111 and <= 145
-                                && Equals(ToolTip.GetTip(tagging.GroupBox), groupName)
+                            CheckFilterWidth(tagging.GroupBox, 120, 160, stage + " group");
+                            CheckFilterWidth(tagging.FilterBox, 112, 144, stage + " filter");
+                            Require(Equals(ToolTip.GetTip(tagging.GroupBox), groupName)
                                 && AutomationProperties.GetHelpText(tagging.GroupBox) == groupName,
                                 stage + ": filters lost their bounded geometry or full value.");
                             Require(tagging.GroupBox.GetVisualDescendants().OfType<TrimTipTextBlock>()
@@ -990,8 +1102,7 @@ internal static class TaggingPageChecks
                 ? new(window) : null;
             GalleryViewer viewer = await StartWalkAsync(native);
             CheckPosition(viewer, a, 2, 201);
-            Require(ReferenceEquals(window.FocusManager?.GetFocusedElement(), viewer),
-                "Starting the queue with Space must give keyboard focus to the gallery stage.");
+            await CheckEntryFocusAsync(viewer);
             Program.CaptureWindow(window, "smoke-tagging-queue-position.png");
             if (native != null) await native.KeyAsync(MediaNativeInput.Right);
             else Press(viewer, Key.Right);
@@ -1033,9 +1144,11 @@ internal static class TaggingPageChecks
                 "The group or status filter was lost on return.");
             CheckProgress(tagging, open: 1, finished: 1);
 
-            viewer = await StartWalkAsync();
+            viewer = await StartWalkAsync(native);
             CheckPosition(viewer, a, 1, 2);
-            viewer.Focus();
+            await CheckEntryFocusAsync(viewer);
+            Require(!viewer.IsFilmstripVisible && ReferenceEquals(window.FocusManager?.GetFocusedElement(), viewer),
+                "Starting the single remaining entry with Space must focus the gallery stage directly.");
             Press(viewer, Key.S);
             await Program.WaitUntilAsync(() => State(a) == TagQueueState.Skipped && window.GalleryTagging is { Busy: false, Steps: 1 });
             await ReturnAsync(viewer, null);
@@ -1070,6 +1183,22 @@ internal static class TaggingPageChecks
 
         TagQueueState? State(TagQueueItem item) =>
             session.GetTagQueue()?.Items.FirstOrDefault(entry => entry.Key == item.Key)?.State;
+
+        async Task CheckEntryFocusAsync(GalleryViewer gallery)
+        {
+            // Entry focus is queued at Loaded. A visible strip owns the keys
+            // on its selected tile, a one-picture walk on the stage itself.
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            await Program.WaitUntilAsync(() =>
+            {
+                var focused = window.FocusManager?.GetFocusedElement();
+                if (!gallery.IsFilmstripVisible) return ReferenceEquals(focused, gallery);
+                int index = gallery.Filmstrip.CurrentIndex;
+                return index >= 0 && gallery.Filmstrip.TileControl(index) is { IsEffectivelyVisible: true, Bounds.Width: > 0 } tile
+                    && ReferenceEquals(focused, tile);
+            }, () => $"Starting the queue with Space focused {window.FocusManager?.GetFocusedElement()}, "
+                + $"filmstrip visible {gallery.IsFilmstripVisible}, selected tile {gallery.Filmstrip.CurrentIndex}.");
+        }
 
         async Task<GalleryViewer> StartWalkAsync(MediaNativeInput? input = null)
         {
@@ -1261,7 +1390,7 @@ internal static class TaggingPageChecks
                 await Program.WaitUntilAsync(() => PanelControl<Control>(media, "MediaPanel").IsEffectivelyVisible == false);
                 Require(session.Config.TaggingPagePanel, "The Media shortcut changed the Tagging panel preference.");
                 await ReopenAsync(window, tagging);
-                await CheckSharedSidebarSettingsAsync(media, panel);
+                await CheckSharedSidebarSettingsAsync(media);
 
                 foreach (string variant in new[] { "Light", "Dark" })
                 {
@@ -1305,6 +1434,13 @@ internal static class TaggingPageChecks
                     await Program.WaitUntilAsync(() => list.SelectedItems?.Count == 3);
                     await WaitForPictureAsync(images[2]);
                     Program.CaptureWindow(window, "multi-select-3.png", folder);
+                    await input.KeyAsync('r');
+                    await Program.WaitUntilAsync(() => tagging.TagPopover is { } popup && popup == QuickTagPopover.Current
+                        && PanelControlOrDefault<Control>(window, "TaggingTagPopoverFrame") is { IsEffectivelyVisible: true, Bounds.Height: > 0 });
+                    Program.CaptureWindow(window, "tag-popover-selection.png", folder);
+                    await input.KeyAsync(MediaNativeInput.Escape);
+                    await Program.WaitUntilAsync(() => tagging.TagPopover == null && QuickTagPopover.Current == null);
+                    Require(list.SelectedItems?.Count == 3, "Closing the tag popover lost the selected entries.");
 
                     await ShowEntryAsync(1, images[0]);
                     ReaderMediaPreferences preferences = ReaderMediaPreferences.From(session.Config);
@@ -1314,49 +1450,75 @@ internal static class TaggingPageChecks
                         await WaitForPictureAsync(images[0]);
                         ReaderMediaSidebar sidebar = tagging.PanelForTests!;
                         Require(!sidebar.FactsFlyout.IsOpen, $"The saved {mode} state opened the file details.");
-                        await Program.WaitUntilAsync(() => PanelControl<Control>(tagging, "ReaderMediaSidebarInfoBar").IsEffectivelyVisible);
-                        await input.ClickButtonAsync(sidebar.InfoToggle);
-                        await Program.WaitUntilAsync(() => sidebar.FactsFlyout.IsOpen);
+                        ToggleButton file = PanelControl<ToggleButton>(sidebar, "MediaSectionFile");
+                        // The picture can precede its file metadata. The section replaces its
+                        // loading header and moves when the tag editor finishes binding.
+                        bool FileReady() => sidebar.CanExposeStageSections && !sidebar.IsReadingMetadata
+                            && file.FindAncestorOfType<MediaInfoSection>() is { HasContent: true }
+                            && file is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, IsArrangeValid: true };
+                        async Task ToggleFileAsync()
+                        {
+                            await input.MoveAsync(file);
+                            await Program.WaitUntilAsync(() => file.IsPointerOver && FileReady());
+                            await input.ClickButtonAsync(file);
+                        }
+                        await Program.WaitUntilAsync(FileReady, () => $"File details for {images[0].Name} were not ready in {mode}.");
+                        bool expanded = file.IsChecked == true;
+                        if (expanded) await ToggleFileAsync();
+                        await Program.WaitUntilAsync(() => file.IsChecked == false);
+                        await ToggleFileAsync();
+                        await Program.WaitUntilAsync(() => file.IsChecked == true && sidebar.GetVisualDescendants()
+                            .OfType<MediaFactGrid>().Any(grid => grid.IsEffectivelyVisible && grid.Bounds.Height > 0));
                         Program.CaptureWindow(window, $"info-{mode.ToLowerInvariant()}.png", folder);
-                        await input.KeyAsync(MediaNativeInput.Escape);
-                        await Program.WaitUntilAsync(() => !sidebar.FactsFlyout.IsOpen);
+                        if (!expanded) await ToggleFileAsync();
+                        await Program.WaitUntilAsync(() => (file.IsChecked == true) == expanded && !sidebar.FactsFlyout.IsOpen);
                     }
 
                     tagging.ConfigurePanelInfo(preferences with { MediaSidebarInfo = "Always", MediaSidebarFacts = true });
-                    Button editor = PanelControl<Button>(panel, "ReaderMediaSidebarEditTags");
-                    await Program.WaitUntilAsync(() => editor.IsEffectivelyVisible && editor.IsEffectivelyEnabled);
-                    await input.ClickButtonAsync(editor);
-                    await Program.WaitUntilAsync(() => Popup() is { IsEffectivelyVisible: true });
-                    Control popover = Popup()!;
-                    using (RenderTargetBitmap screenshot = new(new PixelSize((int)Math.Ceiling(popover.Bounds.Width),
-                        (int)Math.Ceiling(popover.Bounds.Height)), new Vector(96, 96)))
-                    {
-                        screenshot.Render(popover);
-                        screenshot.Save(Path.Combine(folder, "tag-popover-from-panel.png"), PngBitmapEncoderOptions.Default);
-                    }
+                    ReaderMediaSidebar stage = tagging.PanelForTests!;
+                    await Program.WaitUntilAsync(() => stage.CanUseMediaActions && stage.OpenTagsAsync != null);
+                    await input.ClickButtonAsync(stage.StageBar!.More!);
+                    MenuItem? Edit() => stage.Frame.ContextMenu?.Items.OfType<MenuItem>()
+                        .SingleOrDefault(item => Equals(item.Tag, "media.rating.edit") && item.Command?.CanExecute(null) == true);
+                    await Program.WaitUntilAsync(() => Edit() is { IsEffectivelyVisible: true, Bounds.Height: > 0 });
+                    await input.ClickAsync(Edit()!);
+                    QuickTagSurface? Editor() => stage.GetVisualDescendants().OfType<QuickTagSurface>()
+                        .SingleOrDefault(editor => editor.IsEffectivelyVisible);
+                    await Program.WaitUntilAsync(() => Editor() is { Session.Ready: true, Input.IsKeyboardFocusWithin: true });
+                    Require(Editor()!.Session.Target.Coverage().Total == 1 && QuickTagPopover.Current == null,
+                        "The stage must focus the inline tag editor for exactly the selected file.");
+                    Program.CaptureWindow(window, "tag-editor-from-panel.png", folder);
                     await input.KeyAsync(MediaNativeInput.Escape);
-                    await Program.WaitUntilAsync(() => Popup() == null);
+                    await Program.WaitUntilAsync(() => Editor() == null);
 
+                    await ShowEntryAsync(1, images[0]);
+                    ContentControl gallery = window.FindControl<ContentControl>("GalleryHost")!;
+                    await input.ClickAsync(stage.Picture);
+                    await CheckOpenedMediaAsync(images[0]);
                     await ShowEntryAsync(4, video);
                     Image poster = PanelControl<Image>(panel, "ReaderMediaSidebarPicture");
-                    Require(PanelControl<Control>(panel, "ReaderMediaSidebarPlay").IsEffectivelyVisible
-                        && !PanelControl<Control>(panel, "ReaderMediaSidebarVideoRow").IsEffectivelyVisible,
+                    await Program.WaitUntilAsync(() => tagging.PanelVideo is { IsOffered: true, Activator.IsEffectivelyVisible: true });
+                    Require(tagging.PanelVideo!.Player == null && !stage.VideoRow.IsEffectivelyVisible,
                         "The tagging sidebar must show a video poster without inline playback.");
                     Program.CaptureWindow(window, "video-poster.png", folder);
-                    ContentControl gallery = window.FindControl<ContentControl>("GalleryHost")!;
-                    Control frame = PanelControl<Control>(panel, "ReaderMediaSidebarFrame");
-                    await input.ClickAsync(poster);
-                    await Program.WaitUntilAsync(() => frame.IsFocused);
-                    Require(!gallery.IsVisible, "A single poster click must stay in the Tagging preview.");
+                    async Task CheckOpenedMediaAsync(MediaLibraryEntry entry)
+                    {
+                        await Program.WaitUntilAsync(() => gallery.IsVisible && gallery.Content is GalleryViewer viewer
+                            && viewer.CaptureState().PostId == entry.PostId && window.GalleryTagging == null);
+                        GalleryViewerChecksAccess.Click((GalleryViewer)gallery.Content!, "GalleryClose");
+                        await window.GalleryCleanupTask.WaitAsync(TimeSpan.FromSeconds(15));
+                    }
+                    await input.KeyAsync(MediaNativeInput.F6);
+                    await Program.WaitUntilAsync(() => stage.IsFocused);
+                    Require(!gallery.IsVisible, "Moving keyboard focus to the stage opened the gallery.");
                     await input.KeyAsync(MediaNativeInput.Enter);
-                    await Program.WaitUntilAsync(() => gallery.IsVisible && gallery.Content is GalleryViewer viewer
-                        && viewer.CaptureState().PostId == video.PostId && window.GalleryTagging == null);
-                    GalleryViewerChecksAccess.Click((GalleryViewer)gallery.Content!, "GalleryClose");
-                    await window.GalleryCleanupTask.WaitAsync(TimeSpan.FromSeconds(15));
+                    await CheckOpenedMediaAsync(video);
 
                     await ShowEntryAsync(4, video);
-                    await tagging.PanelVideo!.PlayAsync();
+                    await Program.WaitUntilAsync(() => tagging.PanelVideo!.Activator.IsEffectivelyVisible);
+                    await input.ClickButtonAsync(tagging.PanelVideo!.Activator);
                     await Program.WaitUntilAsync(() => tagging.PanelVideo?.Player is { CanSeekNow: true, IsPlayingNow: true });
+                    Require(!gallery.IsVisible, "Clicking Play left the Tagging preview.");
                     GalleryVideoPlayer playing = tagging.PanelVideo!.Player!;
                     Require(playing.SeekRelative(TimeSpan.FromSeconds(6)), "The A3 video fixture could not seek.");
                     await Program.WaitUntilAsync(() => playing.PositionMs >= 5500 && !playing.IsSeekInteracting);
@@ -1398,6 +1560,7 @@ internal static class TaggingPageChecks
                 config.TaggingPagePanel = before.TaggingPagePanel;
                 config.MediaSidebarFacts = before.MediaSidebarFacts;
                 config.MediaSidebarAutoHide = before.MediaSidebarAutoHide;
+                config.ReaderSidebarVideoLoop = before.ReaderSidebarVideoLoop;
             });
             tagging.RestorePanelEnabled(before.TaggingPagePanel);
             tagging.ConfigurePanelInfo(ReaderMediaPreferences.From(before));
@@ -1408,7 +1571,7 @@ internal static class TaggingPageChecks
             if (double.IsFinite(oldWidth)) await ResizeAsync(window, oldWidth);
         }
 
-        async Task CheckSharedSidebarSettingsAsync(MediaPage media, Control panel)
+        async Task CheckSharedSidebarSettingsAsync(MediaPage media)
         {
             await ShowEntryAsync(1, images[0]);
             bool facts = session.Config.MediaSidebarFacts;
@@ -1424,36 +1587,86 @@ internal static class TaggingPageChecks
             await input.ChordAsync('i', MediaNativeInput.ShiftLeft);
             await Program.WaitUntilAsync(() => !sidebar.FactsFlyout.IsOpen && (fileSection.IsChecked == true) == fileWasOpen,
                 () => "Shift+I did not restore the Tagging sidebar file section.");
-            Button settings = PanelControl<Button>(panel, "ReaderMediaSidebarSettings");
-            await input.ClickButtonAsync(settings);
-            MenuItem? autohideChoice = null;
-            await Program.WaitUntilAsync(() =>
-            {
-                autohideChoice = PanelControlOrDefault<MenuItem>(window, "ReaderMediaSidebarSettingsAutoHide");
-                return autohideChoice is { IsEffectivelyVisible: true };
-            });
-            await input.ClickAsync(autohideChoice!);
-            await Program.WaitUntilAsync(() => session.Config.MediaSidebarAutoHide == autohide,
-                () => "The Tagging sidebar gear did not persist Autohide.");
+            // The Tagging header offers dock placement. Shared playback preferences live in the
+            // stage's Video submenu, while Auto-hide belongs to the compact Media overlay.
+            bool loop = !session.Config.ReaderSidebarVideoLoop;
+            await Program.WaitUntilAsync(() => sidebar.CanUseMediaActions);
+            await input.ClickAsync(await OpenLoopSettingAsync(sidebar, !loop));
+            await Program.WaitUntilAsync(() => session.Config.ReaderSidebarVideoLoop == loop,
+                () => "The Tagging video menu did not persist Loop.");
 
             SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Media);
-            await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Media);
+            await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Media
+                && media is { IsEffectivelyVisible: true, Snapshot.Complete: true, BuildTask.IsCompletedSuccessfully: true,
+                    PresentTask.IsCompletedSuccessfully: true });
             media.ApplyLayout(media.PageLayout with { Panel = true }, save: false);
-            await media.FocusExactEntryAsync(entry => entry.AssetId == images[0].AssetId, "Sidebar fixture missing");
-            await Program.WaitUntilAsync(() => PanelControlOrDefault<ToggleButton>(media, "ReaderMediaSidebarInfoToggle")
-                is { IsEffectivelyVisible: true, IsChecked: false });
-            Control mediaPanel = PanelControl<Control>(media, "MediaPanel");
-            Button mediaSettings = PanelControl<Button>(mediaPanel, "ReaderMediaSidebarSettings");
-            await input.ClickButtonAsync(mediaSettings);
-            await Program.WaitUntilAsync(() => window.OpenedPopups.SelectMany(popup =>
-                    popup.Child?.GetSelfAndVisualDescendants().OfType<MenuItem>() ?? [])
-                .Any(item => Equals(item.Tag, "autoHide") && item.IsChecked == autohide));
+            int index = Enumerable.Range(0, media.Tiles.Count).Single(position =>
+                media.Tiles[position].Entry.Thread == images[0].Thread && media.Tiles[position].Entry.AssetId == images[0].AssetId);
+            media.Grid.ScrollIntoView(index);
+            ListBoxItem? tile = null;
+            Point point = default;
+            await Program.WaitUntilAsync(() =>
+            {
+                tile = media.Grid.ContainerFromIndex(index) as ListBoxItem;
+                if (tile is not { IsArrangeValid: true, DataContext: MediaLibraryTileRow row } || row.Entry.AssetId != images[0].AssetId)
+                    return false;
+                point = new Point(tile.Bounds.Width / 2, 55);
+                return tile.TranslatePoint(point, window) is Point client && window.InputHitTest(client) is Visual hit
+                    && hit.GetSelfAndVisualAncestors().Contains(tile);
+            }, () => "The saved sidebar picture was not reachable in the Media grid.");
+            await input.ClickAsync(tile!, point);
+            await Program.WaitUntilAsync(() => media.SelectedTiles.Count == 1
+                && media.SelectedTiles.Single().Entry.AssetId == images[0].AssetId && media.IsPanelShown
+                && media.Panel is { IsEffectivelyVisible: true, CanUseMediaActions: true, Picture.Source: not null },
+                () => $"Expected {images[0].Name} on the Media stage. Selected {media.Grid.Selection.Count}, header {media.Panel?.HeaderLine}.");
+            ReaderMediaSidebar mediaPanel = media.Panel!;
+            Require(!mediaPanel.FactsFlyout.IsOpen && mediaPanel.InfoToggle.IsChecked != true,
+                "Toggling the Tagging file section opened the Media file details.");
+            await OpenLoopSettingAsync(mediaPanel, loop);
+            await input.KeyAsync(MediaNativeInput.Escape);
+            await input.KeyAsync(MediaNativeInput.Escape);
+
+            async Task<MenuItem> OpenAutoHideAsync(bool expected)
+            {
+                await input.ClickButtonAsync(mediaPanel.SettingsButton);
+                var menu = (MenuFlyout)mediaPanel.SettingsButton.Flyout!;
+                await Program.WaitUntilAsync(() => menu.IsOpen);
+                var item = menu.Items.OfType<MenuItem>().Single(row => Equals(row.Tag, "autoHide"));
+                await Program.WaitUntilAsync(() => item.IsEffectivelyVisible && item.IsEffectivelyEnabled && item.Bounds.Height > 0);
+                Require(item.IsChecked == expected, "Media's Auto-hide choice did not reflect the saved value.");
+                return item;
+            }
+            await input.ClickAsync(await OpenAutoHideAsync(!autohide));
+            await Program.WaitUntilAsync(() => session.Config.MediaSidebarAutoHide == autohide);
+            await OpenAutoHideAsync(autohide);
             await input.KeyAsync(MediaNativeInput.Escape);
 
             Config reopened = Config.LoadConfig(session.ProfileDirectory);
-            Require(reopened.MediaSidebarFacts == facts && reopened.MediaSidebarAutoHide == autohide,
-                "The Tagging sidebar settings did not survive reopening the saved profile.");
+            Require(reopened.MediaSidebarFacts == facts && reopened.MediaSidebarAutoHide == autohide
+                && reopened.ReaderSidebarVideoLoop == loop,
+                "The shared sidebar settings did not survive reopening the saved profile.");
             await ReopenAsync(window, tagging);
+        }
+
+        async Task<MenuItem> OpenLoopSettingAsync(ReaderMediaSidebar sidebar, bool expected)
+        {
+            // Media mounts the first selection's action templates over several input turns.
+            await Program.WaitUntilAsync(() => sidebar.StageBar?.More is
+                { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, IsArrangeValid: true, Bounds.Width: > 0 } more
+                && TopLevel.GetTopLevel(more) == window, () => "No attached stage menu on " + sidebar.Name);
+            await input.ClickButtonAsync(sidebar.StageBar!.More!);
+            MenuItem? Video() => window.OpenedPopups.SelectMany(popup =>
+                    popup.Child?.GetSelfAndVisualDescendants().OfType<MenuItem>() ?? [])
+                .FirstOrDefault(row => Equals(row.Tag, "media.stage.video") && row.IsEffectivelyVisible && row.Bounds.Height > 0);
+            await Program.WaitUntilAsync(() => Video() != null, () => "No Video submenu on " + sidebar.Name);
+            MenuItem group = Video()!;
+            group.IsSubMenuOpen = true;
+            MenuItem loop = group.Items.OfType<MenuItem>().Single(row => Equals(row.Tag, SettingsFieldId.ReaderSidebarVideoLoop));
+            await Program.WaitUntilAsync(() => loop.IsAttachedToVisualTree() && loop.IsEffectivelyVisible
+                && loop.IsEffectivelyEnabled && loop.Bounds.Height > 0);
+            Require(loop.ToggleType == MenuItemToggleType.CheckBox && loop.IsChecked == expected,
+                "The Video submenu on " + sidebar.Name + " lost the shared Loop setting.");
+            return loop;
         }
 
         async Task ReplaceQueueAsync(TagQueueItem[] entries)
@@ -1480,7 +1693,6 @@ internal static class TaggingPageChecks
                 && host is ReaderMediaSidebar sidebar && sidebar.HeaderLine.Contains(name, StringComparison.Ordinal);
         });
 
-        Control? Popup() => PanelControlOrDefault<Control>(window, "TaggingTagPopoverFrame");
     }
 
     private static T PanelControl<T>(Control root, string id) where T : Control =>
