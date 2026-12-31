@@ -27,13 +27,12 @@ internal sealed class ShortcutsWindow : Window
         Name = "ShortcutsWindow";
         Title = Texts.T("shortcuts.title");
         DialogWindow.Configure(this, DialogSize.L, modal: false);
-        Editor = new ShortcutBindingsEditor(host.ShortcutSession)
+        Editor = new ShortcutBindingsEditor(host.ShortcutSession, context, () => host.VideoSteps)
         {
-            VideoSteps = () => host.VideoSteps,
             SaveHandler = host.CommitShortcutsAsync,
             IsSaveBlocked = () => host.IsShortcutCommitBlocked
         };
-        Editor.ApplyContext(context);
+        Editor.RefreshFooter();
         ApplyTexts();
         DialogWindow.Frame(this, DialogFrame.Build(header: null, Editor, footer: null, fillBody: true), modal: false);
         DialogEscape.Attach(this, Editor.TryCancelLocal, () => Editor.IsSaving);

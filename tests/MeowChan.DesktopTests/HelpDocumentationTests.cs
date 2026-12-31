@@ -702,7 +702,13 @@ public sealed class HelpDocumentationTests
         string text = Plain(Section(Read(Help), "Images, search and navigation"));
         // Fable #1: document the heart and rating stars beside Back to ….
         Assert.Contains("far left of the header, before the title. The favorite heart and rating stars sit beside it when space permits.", text);
-        Assert.Contains("Zoom steps, original export, frame saving, video rules, overlays and fullscreen stay under More in every view", text);
+        Assert.Contains("Choose View on the bar or under More to change the playback mode and the slideshow's video rule", text);
+        Assert.Contains("Zoom steps, original export, frame saving, overlays and fullscreen stay under More in every view", text);
+        var playback = CSharpSource.Parse(Read("Desktop/GalleryViewer.ViewFlyout.cs"));
+        var choices = playback.DescendantNodes().OfType<InvocationExpressionSyntax>().ToArray();
+        foreach (string choice in new[] { "PlaybackModeId(GalleryPlaybackMode.Manual)", "PlaybackModeId(GalleryPlaybackMode.Slideshow)",
+            "VideoRuleId(SlideshowVideoRule.PlayOnce)", "VideoRuleId(SlideshowVideoRule.LoopAtLeastSeconds)", "VideoRuleId(SlideshowVideoRule.RepeatTimes)" })
+            Assert.Contains(choices, call => SyntaxFactory.AreEquivalent(call, SyntaxFactory.ParseExpression(choice)));
         Assert.Contains("Back to {target}", text);
         Assert.Contains("Post | Tags are on the left of the header, followed by the position pill and the close button", text);
         Assert.Contains("Both tabs show the same position, including the queue position in Tag mode", text);
@@ -1006,7 +1012,7 @@ public sealed class HelpDocumentationTests
         // Source contracts only. Do not construct a window/editor, mutate language state or save a profile.
         string window = Read("Desktop/Views/Shortcuts/ShortcutsWindow.cs");
         foreach (string connection in new[] { "ConditionalWeakTable<Window, ShortcutsWindow>",
-            "DialogWindow.Configure(this, DialogSize.L, modal: false)", "new ShortcutBindingsEditor(host.ShortcutSession)",
+            "DialogWindow.Configure(this, DialogSize.L, modal: false)", "new ShortcutBindingsEditor(host.ShortcutSession, context, () => host.VideoSteps)",
             "SaveHandler = host.CommitShortcutsAsync", "window.Show(owner);", "if (For(owner) is { } open)",
             "IsPassive(Window window) => window is ShortcutsWindow",
             "DialogEscape.Attach(this, Editor.TryCancelLocal, () => Editor.IsSaving)", "Editor.AskBeforeClose(close =>" })

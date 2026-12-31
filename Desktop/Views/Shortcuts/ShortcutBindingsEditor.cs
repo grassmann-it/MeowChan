@@ -109,9 +109,14 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
 
     public ShortcutBindingsEditor() : this(new ShortcutDraftSession(new ShortcutBindingsSection())) { }
 
-    public ShortcutBindingsEditor(ShortcutDraftSession session)
+    public ShortcutBindingsEditor(ShortcutDraftSession session) : this(session, ShortcutHelpContext.Settings) { }
+
+    internal ShortcutBindingsEditor(ShortcutDraftSession session, ShortcutHelpContext context,
+        Func<VideoStepLimitOptions>? videoSteps = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
+        _context = context;
+        VideoSteps = videoSteps;
         _model = BuildModel();
         Name = "ShortcutBindingsEditor";
         _errors.Classes.Add("workspace-error");
@@ -172,8 +177,11 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _syncingFilters = true;
         try { BuildFrame(); }
         finally { _syncingFilters = false; }
-        RefreshList();
-        Localize();
+        // Opening help during playback must not build the full Settings table
+        // only to discard it before the first frame of the gallery view.
+        SetContextFilters();
+        PopulateRows();
+        RefreshLocalizedControls();
     }
 
     public ShortcutDraftSession Session => _session;
@@ -207,6 +215,13 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     {
         ArgumentNullException.ThrowIfNull(context);
         _context = context;
+        SetContextFilters();
+        RefreshList();
+    }
+
+    private void SetContextFilters()
+    {
+        ShortcutHelpContext context = _context;
         _syncingFilters = true;
         try
         {
@@ -220,7 +235,6 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _collapsed.Clear();
         if (context.Area is { } area)
             foreach (string group in ShortcutGroups.Order.Where(g => g != area && context.ExpandedAreas?.Contains(g) != true)) _collapsed.Add(group);
-        RefreshList();
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e) => Localize();
@@ -274,6 +288,11 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         // pending explanation below the viewport without changing focus.
         QueueValidationViewportReveal(request);
         _model = BuildModel();
+        RefreshLocalizedControls();
+    }
+
+    private void RefreshLocalizedControls()
+    {
         _search.PlaceholderText = Texts.T("settings.shortcutsEditor.search");
         AutomationProperties.SetName(_search, _search.PlaceholderText?.ToString());
         AutomationProperties.SetName(_actions, Texts.T("settings.shortcutsEditor.actions"));
@@ -646,8 +665,13 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
 
     private void RefreshList()
     {
-        _rowTexts.Clear();
         _model = BuildModel();
+        PopulateRows();
+    }
+
+    private void PopulateRows()
+    {
+        _rowTexts.Clear();
         ShortcutTableQuery query = CurrentQuery();
         // A search or the conflict filter shows every hit, also in collapsed groups.
         bool showAll = query.Text.Trim().Length > 0 || query.ConflictsOnly || query.Area != null;
@@ -1155,7 +1179,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _closeDecision?.Invoke(saved);
     }
 
-    private void RefreshFooter()
+    internal void RefreshFooter()
     {
         bool editable = _session.IsEditable && !_saving;
         _undo.IsEnabled = editable && _session.CanUndo;

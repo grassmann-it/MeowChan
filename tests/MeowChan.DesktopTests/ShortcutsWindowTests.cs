@@ -275,6 +275,29 @@ public sealed class ShortcutsWindowTests : IDisposable
     }
 
     [Fact]
+    public void OpeningGalleryHelpBuildsTheRequestedTableOnceAndKeepsTheActiveDraft()
+    {
+        var session = new ShortcutDraftSession(new ShortcutBindingsSection());
+        session.Clear("navigation.archive");
+        var lookups = new List<string>();
+        var context = new ShortcutHelpContext(ShortcutGroups.Gallery, ["gallery.next", "gallery.previous"],
+            id => { lookups.Add(id); return id == "gallery.next"; }, ExpandedAreas: [ShortcutGroups.TagPanel]);
+        using var editor = new ShortcutBindingsEditor(session, context) { SaveHandler = _ => Task.CompletedTask };
+        editor.RefreshFooter();
+        Assert.Equal(CommandCatalog.All.Select(command => command.Id), lookups);
+        Assert.Same(session, editor.Session);
+        Assert.True(editor.SaveButton.IsEnabled);
+        Assert.True(editor.Model.Rows.Single(row => row.CommandId == "gallery.next").UnderMore);
+        Assert.Equal("gallery.next", editor.ActionList.Items.OfType<ListBoxItem>().First(item => item.Tag is string).Tag);
+        Assert.Contains(ShortcutGroups.Reader, editor.CollapsedGroups);
+        Assert.DoesNotContain(ShortcutGroups.TagPanel, editor.CollapsedGroups);
+        editor.ApplyContext(ShortcutHelpContext.Settings);
+        Assert.Empty(editor.CollapsedGroups);
+        Assert.Equal(CommandCatalog.All.Count, editor.ActionList.Items.OfType<ListBoxItem>().Count(item => item.Tag is string));
+        Assert.True(session.IsDirty);
+    }
+
+    [Fact]
     public void TheGalleryContextOpensTheGalleryGroupThenTheTagPanelAndKeepsTheWayBackNote()
     {
         var context = new ShortcutHelpContext(ShortcutGroups.Gallery, new[] { "gallery.next", "gallery.previous" },
