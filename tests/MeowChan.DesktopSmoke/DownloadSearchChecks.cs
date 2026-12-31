@@ -242,10 +242,22 @@ internal static class DownloadSearchChecks
             ComboBox modes = window.FindControl<ComboBox>("WorkspaceModeComboBox")!;
             double footerHeight = window.FindControl<Border>("WorkspaceNavigation")!.Bounds.Height;
             modes.IsDropDownOpen = true;
-            await Task.Delay(60);
-            Require(modes.Items.OfType<ComboBoxItem>().All(item => item.Content is string
-                && item.GetVisualDescendants().OfType<TextBlock>().Count(text => text.IsEffectivelyVisible) == 3),
-                "Opened modes did not show their title, description and same-session hint.");
+            ComboBoxItem[] options = modes.Items.OfType<ComboBoxItem>().ToArray();
+            Require(options.Length == 3, "Expected all three work views.");
+            await Program.WaitUntilAsync(() => options.All(item => item.IsEffectivelyVisible && item.Bounds.Height > 0));
+            foreach (ComboBoxItem option in options)
+            {
+                string key = ((string)option.Tag!).ToLowerInvariant();
+                string title = Texts.T("mode." + key);
+                Require(Equals(option.Content, title) && option.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible && text.Bounds.Height > 0).Select(text => text.Text)
+                    .SequenceEqual(new[] { title, Texts.T("workview.description." + key) }),
+                    "Missing title or description in " + key + ".");
+            }
+            Border popup = options[0].GetVisualAncestors().OfType<Border>().Single(border => border.Name == "PopupBorder");
+            Require(popup.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible && text.Bounds.Height > 0 && text.Text == Texts.T("mode.sameSession"))
+                .Single().Name == "PART_PopupFooterText", "Expected one visible same-session hint in the footer.");
             Require(Math.Abs(window.FindControl<Border>("WorkspaceNavigation")!.Bounds.Height - footerHeight) < 1,
                 "Opening mode descriptions enlarged the footer.");
             modes.IsDropDownOpen = false;
@@ -298,7 +310,7 @@ internal static class DownloadSearchChecks
                         .Where(control => control.Name == part).All(control => control.Opacity == 0),
                     $"A realized Downloads cell exposes {part}.");
             }
-            Thickness expected = keyboard ? new Thickness(3, 1, 1, 1) : new Thickness(3, 0, 0, 0);
+            Thickness expected = keyboard ? new Thickness(2) : new Thickness(3, 0, 0, 0);
             Border border = RowBackground(row);
             Require(border.IsEffectivelyVisible && border.BorderBrush is ISolidColorBrush { Color.A: > 0, Opacity: > 0 }
                 && border.BorderThickness == expected,
@@ -375,8 +387,8 @@ internal static class DownloadSearchChecks
             // Row actions use the shared inset keyboard focus ring.
             Require(rings.Length == 1 && rings[0] is { IsEffectivelyVisible: true, Opacity: > 0,
                 Bounds: { Width: > 0, Height: > 0 }, BorderBrush: ISolidColorBrush { Color.A: > 0, Opacity: > 0 } }
-                && rings[0].BorderThickness == new Thickness(1),
-                $"The priority action needs one visible 1-DIP focus ring. Observed: {string.Join(", ", rings.Select(ring => $"{ring.BorderThickness}, bounds={ring.Bounds}, visible={ring.IsEffectivelyVisible}"))}.");
+                && rings[0].BorderThickness == new Thickness(2),
+                $"The priority action needs one visible 2-DIP focus ring. Observed: {string.Join(", ", rings.Select(ring => $"{ring.BorderThickness}, bounds={ring.Bounds}, visible={ring.IsEffectivelyVisible}"))}.");
             AssertRowFocus(Row(first));
         }
         finally { first.ApplyUserPriority(false); }
@@ -393,8 +405,11 @@ internal static class DownloadSearchChecks
         Require(new[] { first, second }.All(item => RowBackground(Row(item)).BorderThickness == new Thickness(3, 0, 0, 0)),
             "Moving focus out of the table did not leave both selection strips.");
         await ClickTitleAsync();
-        Require(!Row(second).IsSelected && RowBackground(Row(second)).BorderThickness == new Thickness(1, 0, 0, 0),
-            "The pointer selection left a keyboard ring or selection strip on the previous Downloads row.");
+        // At rest every row keeps the 3-DIP start edge reserved, transparent, so selecting it does not move its text.
+        Border rested = RowBackground(Row(second));
+        Require(!Row(second).IsSelected && rested.BorderThickness == new Thickness(3, 0, 0, 0)
+            && rested.BorderBrush is ISolidColorBrush { Color.A: 0 },
+            $"The pointer selection left a keyboard ring or selection strip on the previous Downloads row ({rested.BorderThickness}, {rested.BorderBrush}).");
         Console.WriteLine("SMOKE Downloads row focus: native click, Tab, arrows, priority action, and pointer reselection passed.");
     }
 
@@ -414,8 +429,10 @@ internal static class DownloadSearchChecks
         {
             Point? right = control.TranslatePoint(new Point(control.Bounds.Width, 0), header);
             Require(right is { } edge && edge.X <= header.Bounds.Width - header.Padding.Right + 1,
-                $"The Downloads header control {control.Name} is clipped or outside the header "
-                + $"(edge {right?.X}, header {header.Bounds.Width}, toolbar {toolbar.Bounds.Width}, fit {toolbar.LabelDecisionWidth} DIP).");
+                $"The Downloads header control {control.Name} is clipped or outside the header at window width {window.ClientSize.Width} "
+                + $"(tabs {tabs.Bounds}, toolbar slot {(toolbar.Parent is Control slot ? slot.Bounds : default)}, shown "
+                + string.Join(", ", toolbar.DirectHost.Children.Where(child => child.IsVisible).Select(child => $"{child.Name ?? child.GetType().Name} {child.Bounds.Width}"))
+                + $"; edge {right?.X}, header {header.Bounds.Width}, toolbar {toolbar.Bounds.Width}, fit {toolbar.LabelDecisionWidth} DIP).");
             Require(Math.Abs(Centre(firstTab, window) - Centre(control, window)) <= 1,
                 $"The Downloads header control {control.Name} is vertically misaligned ({Centre(control, window)} vs {Centre(firstTab, window)}).");
             Require(Math.Abs(firstTab.Bounds.Height - control.Bounds.Height) <= 1,

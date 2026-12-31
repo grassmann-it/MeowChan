@@ -447,6 +447,8 @@
                                         <desktop:ActionToolBar.Styles>
                                             <Style Selector=":is(Button):not(:in-overflow)">
                                                 <Setter Property="MaxHeight" Value="{DynamicResource Workspace.Size.Input}" />
+                                            </Style>
+                                            <Style Selector=":is(Button):not(:in-overflow):not(.bar-label-compact):not(.bar-icons-only)">
                                                 <Setter Property="Padding" Value="12,4" />
                                             </Style>
                                         </desktop:ActionToolBar.Styles>

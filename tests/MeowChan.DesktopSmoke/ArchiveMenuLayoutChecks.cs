@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -69,7 +70,11 @@ internal static class ArchiveMenuLayoutChecks
                                 : table.ContextMenu;
                             return menu?.IsOpen == true;
                         });
-                        try { await CheckBoundsAsync(menu!, scene); }
+                        try
+                        {
+                            await CheckBoundsAsync(menu!, scene);
+                            await CheckSubmenusAsync(menu!, scene);
+                        }
                         catch (TimeoutException) { failures.Add(scene); }
                         finally
                         {
@@ -118,7 +123,12 @@ internal static class ArchiveMenuLayoutChecks
                 MenuItem[] items = menu.Items.OfType<MenuItem>().Where(item => item.IsVisible).ToArray();
                 geometry = $"{scene}: menu={menu.Bounds}; popup={popup?.Bounds}; items={items.Length}; " +
                     string.Join("; ", items.Select(item => $"{(item.Header is TextBlock text ? text.Text : item.Header)}: {item.Bounds}, at={item.TranslatePoint(default, menu)}, visible={item.IsEffectivelyVisible}"));
-                return items.Length >= 12 && menu.IsEffectivelyVisible && menu.Bounds.Width > 0 && menu.Bounds.Height > 0
+                // Export and Open now own several of the actions. Check the full command
+                // set and measure each opened submenu in its own popup below.
+                return MediaMenuBuilder.MenuItems(menu).Count(item => item.IsVisible) >= 12
+                    && items.Any(item => Equals(item.Tag, "archive.menu.export"))
+                    && items.Any(item => Equals(item.Tag, "archive.menu.open"))
+                    && menu.IsEffectivelyVisible && menu.Bounds.Width > 0 && menu.Bounds.Height > 0
                     && popup != null && items.All(item => Fits(item, menu) && Fits(item, popup));
             });
             Console.WriteLine("SMOKE archive menu full bounds PASS " + geometry);
@@ -127,6 +137,27 @@ internal static class ArchiveMenuLayoutChecks
         {
             Console.WriteLine("SMOKE archive menu full bounds FAIL " + geometry);
             throw;
+        }
+    }
+
+    // Opening a submenu moves keyboard focus. Keep it separate from the live
+    // language and eligibility checks which must observe the original focus.
+    private static async Task CheckSubmenusAsync(ContextMenu menu, string scene)
+    {
+        foreach (MenuItem group in menu.Items.OfType<MenuItem>().Where(item => item.IsVisible && item.ItemCount > 0))
+        {
+            group.IsSubMenuOpen = true;
+            try
+            {
+                await Program.WaitUntilAsync(() =>
+                {
+                    MenuItem[] children = group.Items.OfType<MenuItem>().Where(child => child.IsVisible).ToArray();
+                    return menu.IsOpen && group.IsSubMenuOpen && children.Length > 0
+                        && children.All(child => child.IsAttachedToVisualTree() && TopLevel.GetTopLevel(child) is { } popup
+                            && Fits(child, popup) && child.GetVisualAncestors().OfType<ScrollViewer>().All(scroll => Fits(child, scroll)));
+                }, () => scene + ": clipped or missing submenu " + group.Tag);
+            }
+            finally { group.IsSubMenuOpen = false; }
         }
     }
 

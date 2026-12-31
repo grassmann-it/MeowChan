@@ -31,7 +31,7 @@ public partial class MainWindow
         _downloadsView = new("DownloadsViewFlyout", ReadDownloadsView, ApplyDownloadsView, "view.allSettings",
             () => ShowSettingsAt(nameof(Config.LocalMediaPreviewPrivacyDownloads)));
         PopupToggle.Prepare(DownloadsColumnsButton);
-        ViewFlyout.SetTrigger(DownloadsColumnsButton, _downloadsViewLabel);
+        ViewFlyout.SetTrigger(DownloadsColumnsButton, _downloadsViewLabel, WorkspaceMetrics.IconTextGap);
         _downloadsView.Flyout.Opened += (_, _) => PopupToggle.Present(DownloadsColumnsButton, true);
         _downloadsView.Flyout.Closed += (_, _) => PopupToggle.Present(DownloadsColumnsButton, false);
         _downloadsView.Surface.AddHandler(InputElement.KeyDownEvent, (_, e) =>

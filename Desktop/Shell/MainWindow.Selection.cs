@@ -333,6 +333,11 @@ public partial class MainWindow
             && (e.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown
                 || DownloadsMatches(e, "selection.select-all")))
         { e.Handled = true; return; }
+        // Enter reads the selected thread. While rows or a row command are still at work it does nothing: left to the table, it would move
+        // to the next row and drop a multiple selection.
+        if (e.Key == Key.Enter && !e.Handled && (_sessionRowsApplying || RowCommandBusy || _selectionCommandRunning)
+            && sender is DataGrid busyGrid && IsListCommandSource(e.Source, busyGrid))
+        { e.Handled = true; return; }
         if (sender is not DataGrid grid || e.Handled || !IsListCommandSource(e.Source, grid)
             || _largeReaderOpen || (_gallery != null && !_gallerySuspended) || !IsEnabled
             || _selectedPage != WorkspacePage.Downloads || IsDownloadsWatcherTab || RowCommandBusy || _selectionCommandRunning) return;

@@ -183,11 +183,11 @@ internal sealed class ViewFlyout
         button.Focusable = true;
     }
 
-    internal static void SetTrigger(Button button, TextBlock label)
+    internal static void SetTrigger(Button button, TextBlock label, double labelGap = WorkspaceMetrics.IconTextGapCompact)
     {
         IconButtons.Record(button, Icon);
         button.Content = new IconLabel(CommandBindings.ButtonIcon(Icon, 16, label, byKey: true),
-            label, trailingIcon: WorkspaceIcons.CreateMenuChevron(label)) { LabelGap = WorkspaceMetrics.Space4 };
+            label, trailingIcon: WorkspaceIcons.CreateMenuChevron(label)) { LabelGap = labelGap };
         button.Focusable = true;
     }
 
