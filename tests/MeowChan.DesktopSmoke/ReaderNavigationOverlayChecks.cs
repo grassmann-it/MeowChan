@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Notifications;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Presenters;
 using Avalonia.Interactivity;
@@ -96,6 +97,15 @@ internal static class ReaderNavigationOverlayChecks
             await PresentationChecks.SwitchModeAsync(window, "Barebones");
             window.Width = 640; window.Height = 480;
             await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window, 640, 480));
+            // At 640 DIP the switch notice covers the navigation capsule. Dismiss
+            // just that notice before testing the actual window hit targets.
+            foreach (NotificationCard card in window.GetVisualDescendants().OfType<NotificationCard>()
+                .Where(card => card.Content is FeedbackToastContent toast
+                    && toast.Title == Desktop.Localization.WorkViewSwitchCatalog.T("workview.switch.title")).ToArray())
+            {
+                card.Close();
+                await Program.WaitUntilAsync(() => !card.IsAttachedToVisualTree() || !card.IsEffectivelyVisible);
+            }
             foreach (string code in new[] { "en", "de" })
             foreach (ThemeVariant variant in new[] { ThemeVariant.Dark, ThemeVariant.Light })
             {
@@ -493,7 +503,15 @@ internal static class ReaderNavigationOverlayChecks
         Point imageTop = view.Thumbnail.TranslatePoint(default, view)!.Value;
         Require(starTop.Y + star.Bounds.Height <= imageTop.Y + 1 && Math.Abs((starTop.Y + star.Bounds.Height / 2) - (labelTop.Y + label.Bounds.Height / 2)) < 6,
             $"The star did not share the file-line row: star {starTop}/{star.Bounds.Size}, label {labelTop}/{label.Bounds.Size}, image {imageTop}.");
-        Require(imageTop.Y <= star.Bounds.Height + 8, $"The thumbnail floated below the file line: top {imageTop.Y}.");
+        // A file name can wrap onto two lines. Measure from the bottom of that
+        // row to the frame, then check the letterboxed image within the frame.
+        Grid fileLine = (Grid)star.Parent!;
+        double lineBottom = fileLine.TranslatePoint(new Point(0, fileLine.Bounds.Height), view)!.Value.Y;
+        double frameTop = view.PreviewButton.TranslatePoint(default, view)!.Value.Y;
+        Require(ReferenceEquals(label.Parent, fileLine) && Math.Abs(frameTop - lineBottom - WorkspaceMetrics.Space4) <= 1,
+            $"Expected a 4 DIP gap below the file line, got {frameTop - lineBottom}.");
+        Require(Math.Abs(imageTop.Y + view.Thumbnail.Bounds.Height / 2 - frameTop - view.PreviewButton.Bounds.Height / 2) <= 1,
+            $"The image was not centered in its preview frame: image {imageTop}, frame top {frameTop}.");
         Require(view.Thumbnail.Bounds.Height > 0 && view.Thumbnail.Bounds.Height <= view.Thumbnail.Bounds.Width * 9 / 16 + 1,
             "The thumbnail slot was taller than 16:9: " + view.Thumbnail.Bounds);
         ReaderBodyTextBlock body = item.GetVisualDescendants().OfType<ReaderBodyTextBlock>().First();
@@ -621,14 +639,6 @@ internal static class ReaderNavigationOverlayChecks
         pad = Bounds(navigation, window);
         Rect separator = Bounds(page.FindControl<Border>("ReaderNavigationSeparator")!, window);
         Point gap = new(separator.Center.X, pad.Top + 5);
-        Visual? gapHit = window.InputHitTest(gap) as Visual;
-        Console.WriteLine("SMOKE NAVBAR-05 hit state: " + System.Text.Json.JsonSerializer.Serialize(new
-        {
-            navigation.IsHitTestVisible, navigation.Opacity, navigation.IsVisible,
-            surface = Bounds(page.FindControl<Border>("ReaderNavigationHitSurface")!, window).ToString(),
-            gapHit = gapHit?.GetType().Name, gapHitName = (gapHit as Control)?.Name,
-            ancestors = gapHit?.GetSelfAndVisualAncestors().OfType<Control>().Select(control => control.Name ?? control.GetType().Name).ToArray()
-        }));
         // The window hit-tests the renderer's scene, which takes the bar's shown state (opacity, hit-test visibility) only with its next frame:
         // the point is asked again until a frame has passed (as the export-dialog hit check above does), and fails with what it hit.
         await RequireHitAsync(window, gap, navigation, () => "NAVBAR-05: a click beside the separator inside the capsule passed through to the content: " + gap + " in " + pad);

@@ -309,6 +309,8 @@ internal static partial class ReaderIdeaChecks
         ListBox list = fixture.List;
         ArchivePostRow[] rows = list.ItemsSource!.Cast<ArchivePostRow>().ToArray();
         ArchivePostRow reply = rows.Single(row => row.Id == "321");
+        // The reply counts change the height of the opening card above the hover target.
+        await page.InlineReplyCountsTask;
         await Dispatcher.UIThread.InvokeAsync(fixture.Window.UpdateLayout, DispatcherPriority.Background);
         string op = MeowChan.Desktop.Localization.Texts.T("reader.quote.opMarker"), cross = MeowChan.Desktop.Localization.Texts.T("reader.quote.crossMarker");
         ReaderBodyTextBlock body = Body(fixture, "321");
@@ -328,9 +330,13 @@ internal static partial class ReaderIdeaChecks
         // Enter the card before moving onto its link. The virtualized list can update its extent on
         // first hover, which dismisses transient controls just like a scroll.
         int plain = body.PlainText.IndexOf("opening post", StringComparison.Ordinal);
-        Point approach = body.TextLayout.HitTestTextRange(plain, 1).First().Center + new Vector(body.Padding.Left, body.Padding.Top);
-        await native.MoveAsync(fixture.Window, body.TranslatePoint(approach, fixture.Window)!.Value);
-        await Program.WaitUntilAsync(() => body.IsPointerOver);
+        Point Approach() => body.TextLayout.HitTestTextRange(plain, 1).First().Center + new Vector(body.Padding.Left, body.Padding.Top);
+        await Program.WaitUntilAsync(() => body.IsArrangeValid && body.TranslatePoint(Approach(), fixture.Window) is Point client
+            && fixture.Window.InputHitTest(client) is Visual hit && hit.GetSelfAndVisualAncestors().Contains(body),
+            () => "The text of reply 321 was not under its rendered approach point.");
+        await native.MoveAsync(body, Approach());
+        await Program.WaitUntilAsync(() => body.IsPointerOver && ReferenceEquals(body, Body(fixture, "321")),
+            () => "The pointer did not enter the current body of reply 321.");
         await Dispatcher.UIThread.InvokeAsync(fixture.Window.UpdateLayout, DispatcherPriority.Background);
         ArchiveQuoteRow toOpening = reply.Quotes.Single(quote => quote.TargetsOpeningPost);
         await HoverQuoteAsync(native, body, toOpening);
