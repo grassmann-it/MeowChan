@@ -37,8 +37,7 @@
     <category>Network</category>
   </categories>
   <releases>
-    <!-- 1.2.2 is unreleased: add date="YYYY-MM-DD" here and change the CHANGELOG heading to "## 1.2.2 – YYYY-MM-DD" (the same date) when it is published. -->
-    <release version="1.2.2">
+    <release version="1.2.2" date="2026-12-31">
       <url>https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.2</url>
     </release>
     <release version="1.2.1" date="2026-12-19">

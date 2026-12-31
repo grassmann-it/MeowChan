@@ -90,6 +90,13 @@ behaves as if it never happened. `MEOWCHAN_DISABLE_UPDATE_CHECK=1` still wins.
 
 ## First steps in 1.2.2
 
+### Before updating from 1.2.0 or 1.2.1
+
+MeowChan does not back up your profile automatically for this update.
+In your current version, open **Settings → Profile backups** and choose
+**Create a backup on next startup**. Restart that version and verify the
+backup before opening the profile in 1.2.2. Back up your media folders separately.
+
 ### Upgrade a 1.1.3 profile
 
 1. Close 1.1.3 and any other application writing to the profile. Keep a separate
@@ -253,6 +260,14 @@ next profile start. Generating tag suggestions for real images requires a
 separately approved model and CPU inference adapter.
 
 ## Erste Schritte mit 1.2.2
+
+### Vor dem Update von 1.2.0 oder 1.2.1
+
+Bei diesem Update sichert MeowChan dein Profil nicht automatisch.
+Öffne in der bisherigen Version **Einstellungen → Profilsicherungen** und wähle
+**Sicherung beim nächsten Start anlegen**. Starte die bisherige Version neu
+und prüfe die Sicherung, bevor du das Profil mit 1.2.2 öffnest.
+Sichere deine Medienordner separat.
 
 Zum Importieren, Verschieben und Sichern von Dateien siehe
 [Verwaltete Bilder und Papierkörbe](#verwaltete-bilder-und-papierkörbe).
@@ -1959,7 +1974,10 @@ More defaults that are easy to miss (F1 lists every key of the current area):
 | F6 / Shift+F6 | Move focus to the next / previous visible area of the current page; hidden areas are skipped |
 | Esc (in Media, Tagging or Booru sidebar) | Return focus to the grid, list or gallery stage and keep the sidebar open |
 
-The video keys belong to the gallery; play/pause, mute, repeat, the step keys, speed and the next frame also act on the video of the reader and of the Media page's sidebar.
+Play/pause, mute, repeat, the step keys, speed and the next frame also work in
+the Reader and the Media sidebar. **X** and **C** also control the speed of a
+running video in Tagging, Downloads, Booru and media dialogs. A key assigned
+to a command in the focused view keeps that assignment.
 
 Text fields and embedded controls retain their own keys. Across the workspace,
 Ctrl+L focuses the URL input, Ctrl+, opens Settings and Ctrl+F focuses the active

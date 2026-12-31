@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.2 – Unreleased
+## 1.2.2 – 2026-12-31
 
 ### Highlights
 
@@ -9,9 +9,9 @@
   **U** to remove it. In the Reader, Media, Archive and Tagging, **F** still
   toggles favorites.
 - **X and C change the video speed**
-  **X** slows a video down and **C** speeds it up, in the gallery, the Reader,
-  Media and Booru. If you used `[` and `]` for the speed before, they no longer
-  change it; use **X** and **C**, or bind your own keys in the shortcut settings.
+  **X** slows a video down and **C** speeds it up in the gallery, the Reader,
+  Media, Booru, Tagging, Downloads and media dialogs. Your own shortcuts
+  for commands in the current view take priority.
 - **Sidebars open on wide pages**
   On wide pages, sidebars may reopen once after the update. Close a sidebar
   there to keep it closed on wide pages, including after a restart.
