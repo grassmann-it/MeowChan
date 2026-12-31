@@ -104,6 +104,14 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         // that a saved binding took away only elsewhere (a partial yield) stays active here (EffectiveShortcutBindings.EnterKeyContext).
         _keyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "tagging");
         _header = BuildHeader();
+        // A translated Continue button can grow inside the same walk slot.
+        // The pair then takes the difference from the track without changing
+        // its own desired size, so the header needs the new button width.
+        _start.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged && Math.Abs(e.NewSize.Width - _startNaturalWidth) > 1)
+                _header.InvalidateMetrics();
+        };
         Content = BuildLayout();
         AttachedToVisualTree += (_, _) => AttachLocalPreviewPrivacy();
         DetachedFromVisualTree += (_, _) => DetachLocalPreviewPrivacy();
