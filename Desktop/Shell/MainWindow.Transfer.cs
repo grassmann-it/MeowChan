@@ -345,17 +345,33 @@ public partial class MainWindow
     private double ReserveHeaderRateWidth()
     {
         var key = (Style: HeaderTextStyle.For(TransferSpeedLabel), DecimalSeparator: Texts.Culture.NumberFormat.NumberDecimalSeparator);
-        if (_headerRateWidthKey == key) return _headerRateWidth;
+        if (_headerRateWidthKey != key)
+        {
+            double width = HeaderMonitorFit.RateMinimum;
+            // The labels share their typography. Check every digit for custom fonts without tabular figures.
+            for (char digit = '0'; digit <= '9'; digit++)
+                foreach (string sample in ByteUnits.RateWidthSamples(fixedDecimals: true, key.DecimalSeparator, digit))
+                    width = Math.Max(width, MeasureHeaderText(sample, key.Style));
 
-        double width = HeaderMonitorFit.RateMinimum;
-        // The labels share their typography. Check every digit for custom fonts without tabular figures.
-        for (char digit = '0'; digit <= '9'; digit++)
-            foreach (string sample in ByteUnits.RateWidthSamples(fixedDecimals: true, key.DecimalSeparator, digit))
-                width = Math.Max(width, MeasureHeaderText(sample, key.Style));
+            TransferSpeedLabel.Width = TransferUploadLabel.Width = TransferDiskReadLabel.Width = TransferDiskLabel.Width = width;
+            _headerRateWidthKey = key;
+            _headerRateWidth = width;
+        }
 
-        TransferSpeedLabel.Width = TransferUploadLabel.Width = TransferDiskReadLabel.Width = TransferDiskLabel.Width = width;
-        _headerRateWidthKey = key;
-        return _headerRateWidth = width;
+        // Fit and arrange use the same reserved width. A live text change during
+        // resize must not start another auto-size pass across both rate grids.
+        // Switching between rows and blocks creates new columns even on a cache hit.
+        GridLength reserved = new(_headerRateWidth);
+        Reserve(TransferSpeedText);
+        Reserve(TransferDiskText);
+        return _headerRateWidth;
+
+        void Reserve(Grid grid)
+        {
+            foreach (ColumnDefinition column in grid.ColumnDefinitions)
+                if (column.SharedSizeGroup == "HeaderIoRate" && column.Width != reserved)
+                    column.Width = reserved;
+        }
     }
 
     /// <summary>The natural width of <paramref name="text"/> in the font of <paramref name="reference"/> (tabular figures included), cached.</summary>

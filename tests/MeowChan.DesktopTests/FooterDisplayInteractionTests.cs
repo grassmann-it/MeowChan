@@ -514,6 +514,36 @@ public sealed class FooterDisplayInteractionTests
     }, headerGraph: headerGraph);
 
     [Fact]
+    public void LiveDiskReadsKeepTheirReservedColumnsAcrossHeaderResizes() => WithWindow((window, _, source, clock) =>
+    {
+        TextBlock read = Find<TextBlock>(window, "TransferDiskReadLabel");
+        TextBlock write = Find<TextBlock>(window, "TransferDiskLabel");
+        long bytes = 0;
+        foreach (int width in new[] { 1260, 1280, 1600, 1920, 1260 })
+        {
+            // Deliver the next rate and resize together, including switches
+            // between the four-column row and the two-column block.
+            bytes = bytes == 0 ? 999L * 1024 * 1024 : 0;
+            source.Add("fixture", diskRead: bytes);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            BooruReviewTestPlatform.Resize(window, width);
+            ContextGestures.Settle(window);
+            Assert.True(read.IsEffectivelyVisible && write.IsEffectivelyVisible);
+            Assert.Equal(bytes == 0 ? "0 B/s" : "999.00 MiB/s", read.Text);
+            Assert.Equal("0 B/s", write.Text);
+            Assert.Equal(read.Width, read.Bounds.Width);
+            Assert.Equal(read.Width, write.Bounds.Width);
+            foreach (string name in new[] { "TransferSpeedText", "TransferDiskText" })
+            {
+                var columns = Find<Grid>(window, name).ColumnDefinitions.Where(c => c.SharedSizeGroup == "HeaderIoRate").ToArray();
+                Assert.Equal(width < IoStatsDisplay.HeaderBlocksMinimumWidth ? 2 : 1, columns.Length);
+                Assert.All(columns, column => Assert.Equal(new GridLength(read.Width), column.Width));
+            }
+        }
+        return Task.CompletedTask;
+    }, headerGraph: IoStatsDisplay.HeaderGraphAuto, workspaceMode: "Simple");
+
+    [Fact]
     public void TheTitleBarSwitchUsesTheSettingsDraftWithoutAddingAFooterFallback() => WithWindow(async (window, session, _, _) =>
     {
         StackPanel status = Find<StackPanel>(window, "TitleBarStatus");
