@@ -342,7 +342,7 @@ public partial class ArchivePage
         sidebar.FrameArea.Children.Add(postDetail);
         sidebar.Close.Click += (_, e) => { e.Handled = true; CloseMediaSidebar(); };
         // The sidebar's keys reach the reader's view shortcuts too (the toggle, the reader's other switches), in either host.
-        // M / U / F act on the medium it shows (revision 20), like the stars of its header.
+        // M / U act on the medium it shows (revision 20), like the stars of its header.
         // R, the rating keys and the media menu's keys act on it too (audit 16.11.2026: in the large reader they reached nothing from here).
         // The strip is a ListBox: its type-ahead can consume a letter before a bubble
         // handler reaches the sidebar. Route the page-owned routes in the tunnel,
@@ -401,7 +401,7 @@ public partial class ArchivePage
         sidebar.AddHandler(PointerReleasedEvent, OnSidebarMiddleReleased, RoutingStrategies.Tunnel);
         sidebar.AddHandler(KeyDownEvent, OnArchiveMediaContextKey, RoutingStrategies.Tunnel);
         // Its keys run in the reader's context in either host: in the large reader the sidebar sits beside the pane, outside the pane's own host, and its
-        // keys (M / U / F, the media keys) asked without a context, so a default yielded elsewhere went dead there. Installed after its tunnel handlers
+        // keys (M / U, the media keys) asked without a context, so a default yielded elsewhere went dead there. Installed after its tunnel handlers
         // (Avalonia runs one element's tunnel handlers in reverse order), like the pane's (WireReaderSurface).
         _sidebarKeyContext?.Dispose();
         _sidebarKeyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(sidebar, _ => "reader");

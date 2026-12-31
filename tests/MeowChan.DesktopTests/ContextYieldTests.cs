@@ -5,14 +5,14 @@ using MeowChan.Desktop.Commands;
 namespace MeowChan.DesktopTests;
 
 // Opus review 15.11. (finding 5): a changed default is per command, not per context. A saved binding of another command that collides with it in only
-// some of the command's contexts (a saved archive command on F against favorites.toggle, which also runs in the reader) used to silence the default
+// some of the command's contexts (a saved archive command on F against window.fullscreen, which also runs in the reader) used to silence the default
 // everywhere. It now gives way only where the two meet; the default stays active in every other context, and the conflict check no longer rejects
 // either of them. A saved binding in the shell (or in every context of the command) still takes the default away completely. Plain objects; no window.
 public sealed class ContextYieldTests
 {
     public static IEnumerable<object[]> Platforms() => Enum.GetValues<ShortcutPlatform>().Select(platform => new object[] { platform });
 
-    private static readonly string[] FavoriteContexts = { "archive", "gallery", "media", "reader" };
+    private static readonly string[] FavoriteContexts = { "archive", "gallery", "media", "reader", "tagging" };
 
     private static KeyEventArgs Press(Key key, KeyModifiers modifiers = KeyModifiers.None) => new() { Key = key, KeyModifiers = modifiers };
 
@@ -60,11 +60,8 @@ public sealed class ContextYieldTests
     [Fact]
     public void FavoriteToggleAlsoRunsInTaggingAndSavedCommandsUseTheirOwnContexts()
     {
-        foreach (string id in new[] { "favorites.add", "favorites.remove" })
+        foreach (string id in GalleryShortcutScheme.FavoriteKeyIds)
             Assert.Equal(FavoriteContexts, EffectiveShortcutBindings.ConflictContexts(id).Order(StringComparer.Ordinal));
-        // W112-73 §2: F applies to the cursor medium when the Tagging list/grid has focus.
-        string[] toggleContexts = [.. FavoriteContexts, "tagging"];
-        Assert.Equal(toggleContexts, EffectiveShortcutBindings.ConflictContexts("favorites.toggle").Order(StringComparer.Ordinal));
         Assert.Equal(new[] { "archive" }, EffectiveShortcutBindings.ConflictContexts("archive.refresh"));
         Assert.Equal(new[] { "gallery", CommandCatalog.BooruInlineGallery, CommandCatalog.BooruViewer },
             EffectiveShortcutBindings.ConflictContexts("gallery.close"));
@@ -77,20 +74,20 @@ public sealed class ContextYieldTests
         ShortcutBindingsSection section = new ShortcutBindingsSection().Set("archive.refresh", [ShortcutGesture.Parse("F")]);
         string before = section.Raw.GetRawText();
         EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(section, platform);
-        ShortcutGesture f = Assert.Single(bindings.For("favorites.toggle"), gesture => gesture.Key == "F");
-        Assert.Equal(new[] { "archive", "gallery" }, bindings.YieldedContexts("favorites.toggle", f).Order(StringComparer.Ordinal));
+        ShortcutGesture f = Assert.Single(bindings.For("window.fullscreen", "reader"), GalleryShortcutScheme.IsFullscreenKey);
+        Assert.Equal(new[] { "archive" }, bindings.YieldedContexts("window.fullscreen", f).Order(StringComparer.Ordinal));
         KeyEventArgs key = Press(Key.F);
         Assert.True(bindings.Matches(key, "window.fullscreen", "gallery"));
         Assert.False(bindings.Matches(key, "favorites.toggle", "gallery"));
         foreach (string context in new[] { "media", "reader", "tagging" })
-            Assert.True(bindings.Matches(key, "favorites.toggle", context), context);
-        Assert.False(bindings.Matches(key, "favorites.toggle", "archive"));
+            Assert.True(bindings.Matches(key, "window.fullscreen", context), context);
+        Assert.False(bindings.Matches(key, "window.fullscreen", "archive"));
         // A caller that does not say where it runs never overrides the saved binding.
-        Assert.False(bindings.Matches(key, "favorites.toggle"));
+        Assert.False(bindings.Matches(key, "window.fullscreen"));
         // The saved command keeps its key, nothing is rejected, and the profile is untouched.
         Assert.True(bindings.Matches(key, "archive.refresh"));
         Assert.DoesNotContain(bindings.Issues, issue => issue.BlocksSave || issue.Reason?.Code == "conflictingActions");
-        Assert.Contains(bindings.Issues, issue => issue.CommandId == "favorites.toggle" && issue.OtherCommandId == "archive.refresh"
+        Assert.Contains(bindings.Issues, issue => issue.CommandId == "window.fullscreen" && issue.OtherCommandId == "archive.refresh"
             && issue.Reason?.Code == "defaultYields" && !issue.BlocksSave);
         Assert.Equal(before, section.Raw.GetRawText());
     }
@@ -102,7 +99,7 @@ public sealed class ContextYieldTests
             new ShortcutBindingsSection().Set("archive.refresh", [ShortcutGesture.Parse("U")]), platform);
         Assert.True(removeSaved.Matches(Press(Key.U), "favorites.remove", "gallery"));
         Assert.False(removeSaved.Matches(Press(Key.U), "favorites.remove", "archive"));
-        Assert.True(removeSaved.Matches(Press(Key.F), "favorites.toggle", "archive")); // F was not saved: it works in the archive too
+        Assert.True(removeSaved.Matches(Press(Key.F), "window.fullscreen", "archive")); // F was not saved: it works in the archive too
         EffectiveShortcutBindings addSaved = EffectiveShortcutBindings.Build(
             new ShortcutBindingsSection().Set("archive.refresh", [ShortcutGesture.Parse("M")]), platform);
         Assert.True(addSaved.Matches(Press(Key.M), "favorites.add", "gallery"));
@@ -117,13 +114,13 @@ public sealed class ContextYieldTests
     {
         EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(new ShortcutBindingsSection()
             .Set("archive.refresh", [ShortcutGesture.Parse("F")]).Set("gallery.close", [ShortcutGesture.Parse("F")]), ShortcutPlatform.Linux);
-        ShortcutGesture f = Assert.Single(bindings.For("favorites.toggle"), gesture => gesture.Key == "F");
-        Assert.Equal(new[] { "archive", "gallery" }, bindings.YieldedContexts("favorites.toggle", f).Order(StringComparer.Ordinal));
-        Assert.True(bindings.Matches(Press(Key.F), "favorites.toggle", "reader"));
-        Assert.True(bindings.Matches(Press(Key.F), "favorites.toggle", "media"));
-        Assert.True(bindings.Matches(Press(Key.F), "favorites.toggle", "tagging"));
-        Assert.False(bindings.Matches(Press(Key.F), "favorites.toggle", "gallery"));
-        Assert.False(bindings.Matches(Press(Key.F), "favorites.toggle", "archive"));
+        ShortcutGesture f = Assert.Single(bindings.For("window.fullscreen", "reader"), GalleryShortcutScheme.IsFullscreenKey);
+        Assert.Equal(new[] { "archive", "gallery" }, bindings.YieldedContexts("window.fullscreen", f).Order(StringComparer.Ordinal));
+        Assert.True(bindings.Matches(Press(Key.F), "window.fullscreen", "reader"));
+        Assert.True(bindings.Matches(Press(Key.F), "window.fullscreen", "media"));
+        Assert.True(bindings.Matches(Press(Key.F), "window.fullscreen", "tagging"));
+        Assert.False(bindings.Matches(Press(Key.F), "window.fullscreen", "gallery"));
+        Assert.False(bindings.Matches(Press(Key.F), "window.fullscreen", "archive"));
         Assert.True(bindings.Matches(Press(Key.F), "archive.refresh", "archive"));
         Assert.True(bindings.Matches(Press(Key.F), "gallery.close", "gallery"));
         // The explicit bindings remain usable on their disjoint runtime surfaces, but the editor still blocks saving
@@ -140,15 +137,17 @@ public sealed class ContextYieldTests
         // A page of the footer (shell) is reachable from every context: no context is left where the default would not collide.
         EffectiveShortcutBindings shell = EffectiveShortcutBindings.Build(
             new ShortcutBindingsSection().Set("navigation.archive", [ShortcutGesture.Parse("F")]), ShortcutPlatform.Linux);
-        Assert.Empty(shell.For("favorites.toggle"));
-        Assert.Contains(shell.Issues, issue => issue.CommandId == "favorites.toggle" && issue.Reason?.Code == "defaultYields");
-        Assert.False(shell.Matches(Press(Key.F), "favorites.toggle", "gallery"));
+        foreach (string context in FavoriteContexts)
+            Assert.False(shell.Matches(Press(Key.F), "window.fullscreen", context));
+        Assert.Contains(shell.Issues, issue => issue.CommandId == "window.fullscreen" && issue.Reason?.Code == "defaultYields");
+        Assert.True(shell.Matches(Press(Key.F11), "window.fullscreen", "gallery"));
         // Saved commands in every context leave nothing either.
         EffectiveShortcutBindings all = EffectiveShortcutBindings.Build(new ShortcutBindingsSection()
             .Set("archive.refresh", [ShortcutGesture.Parse("F")]).Set("gallery.close", [ShortcutGesture.Parse("F")])
             .Set("media.folders", [ShortcutGesture.Parse("F")]).Set("reader.quick-settings", [ShortcutGesture.Parse("F")])
             .Set("tagging.start", [ShortcutGesture.Parse("F")]), ShortcutPlatform.Linux);
-        Assert.Empty(all.For("favorites.toggle"));
+        foreach (string context in FavoriteContexts)
+            Assert.False(all.Matches(Press(Key.F), "window.fullscreen", context));
     }
 
     [Theory, MemberData(nameof(Platforms))]
@@ -181,20 +180,19 @@ public sealed class ContextYieldTests
         EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(
             new ShortcutBindingsSection().Set("archive.refresh", [ShortcutGesture.Parse("F")]), ShortcutPlatform.Linux);
         KeyEventArgs key = Press(Key.F);
-        Assert.False(bindings.Matches(key, "favorites.toggle"));
+        Assert.False(bindings.Matches(key, "window.fullscreen"));
         using (EffectiveShortcutBindings.EnterKeyContext("reader"))
         {
-            Assert.True(bindings.Matches(key, "favorites.toggle"));
+            Assert.True(bindings.Matches(key, "window.fullscreen"));
             using (EffectiveShortcutBindings.EnterKeyContext("gallery"))
             {
                 Assert.False(bindings.Matches(key, "favorites.toggle"));
                 Assert.True(bindings.Matches(key, "window.fullscreen"));
             }
-            Assert.False(bindings.Matches(key, "window.fullscreen"));
-            using (EffectiveShortcutBindings.EnterKeyContext("archive")) Assert.False(bindings.Matches(key, "favorites.toggle"));
-            Assert.True(bindings.Matches(key, "favorites.toggle"));
+            using (EffectiveShortcutBindings.EnterKeyContext("archive")) Assert.False(bindings.Matches(key, "window.fullscreen"));
+            Assert.True(bindings.Matches(key, "window.fullscreen"));
         }
-        Assert.False(bindings.Matches(key, "favorites.toggle"));
+        Assert.False(bindings.Matches(key, "window.fullscreen"));
     }
 
     [Fact]

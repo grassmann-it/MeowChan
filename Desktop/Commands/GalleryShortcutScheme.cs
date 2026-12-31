@@ -13,7 +13,7 @@ namespace MeowChan.Desktop.Commands;
 /// <c>Shift+I</c> facts and <c>Shift+A</c> post-panel placement in the gallery.</item>
 /// <item><b>Plain letters</b> include <c>L</c> repeat, <c>A</c> the A–B loop and <c>F</c> fullscreen (revision 51).
 /// Plain F conflicts with no macOS system or menu shortcut. The window keeps ⌃⌘F and F11.</item>
-/// <item><b>Favourites</b>: <c>M</c> adds and <c>U</c> removes. <c>F</c> toggles only in the reader, media, archive and tagging by default.</item>
+/// <item><b>Favourites</b>: <c>M</c> adds and <c>U</c> removes. The toggle remains assignable.</item>
 /// <item><b>Exceptions to the Shift rule</b>: <c>Shift+M</c> mutes (revision 20; <c>M</c> is "add favourite") and <c>Shift+R</c> turns the medium. Snapshot uses <c>Shift+S</c> and slideshow <c>Shift+D</c> (revision 22; S skips and D marks tagging items done). These act on the
 /// shown medium rather than showing or hiding a block (<see cref="ShiftLetterActionIds"/>).</item>
 /// <item><b>Ctrl (⌘)</b> stays for commands of the whole application; inside the gallery ⌘ is never used for panels (macOS owns ⌘H, ⌘M, ⌘Q, ⌘W). The one panel switch with
@@ -51,6 +51,9 @@ public static class GalleryShortcutScheme
 
     /// <summary>The Shift-letter switches available only outside the gallery: the Media page's focus mode (Shift+F).</summary>
     public static IReadOnlyList<string> ShiftLetterOtherPanelIds { get; } = Array.AsReadOnly(new[] { "media.focus-mode" });
+
+    internal static IReadOnlyList<string> MediaContexts { get; } =
+        Array.AsReadOnly(new[] { "reader", "gallery", "media", "archive", "tagging" });
 
     internal static ShortcutGesture FullscreenKey { get; } = ShortcutGesture.Parse("F");
     internal static bool IsFullscreenKey(ShortcutGesture gesture) => gesture.Key == FullscreenKey.Key && IsPlainLetter(gesture);

@@ -10,9 +10,9 @@ namespace MeowChan.Desktop;
 internal enum FavoriteKeyAction { None, Add, Remove, Toggle }
 
 /// <summary>
-/// The favourite keys outside the gallery (pure; Tom's decision of 15.11.2026, defaults revision 20): M adds, U removes and F toggles, uniformly on every
+/// The favourite keys outside the gallery (revision 53): M adds, U removes and an explicit binding can toggle on every
 /// surface that shows or selects a medium (the reader's post with the medium of <see cref="ReaderMediaActivation.Choose"/>, its media sidebar, the archive's
-/// media tiles and list, the Media page's grid and panel). The keys are always read from the bindings. The gallery uses F for fullscreen. A custom toggle there asks
+/// media tiles and list, the Media page's grid and panel). The keys are always read from the bindings. F switches fullscreen. A custom toggle in the gallery asks
 /// before it removes. A selection of several media is written as one decision: add touches only the ones that are no favourites, remove only the ones that
 /// are, and the toggle removes all when every one is a favourite and otherwise adds the missing ones. A medium whose state is unknown is never written.
 /// </summary>
@@ -78,7 +78,7 @@ internal static class FavoriteKeys
     /// <summary>
     /// The tooltip of a favourite star (every star of the app that toggles), on one line: what a click does now, then the key that does the same in
     /// <paramref name="context"/> and every active alias: the toggle first, then add
-    /// while it is no favourite or remove while it is: "Add to favorites · F / M", "Remove from favorites · F / U". A key that does nothing in this state
+    /// while it is no favourite or remove while it is: "Add to favorites · M", "Remove from favorites · U". A key that does nothing in this state
     /// (U on a medium that is no favourite) is not named. Only the effective bindings of that context count (<see cref="EffectiveKeys"/>), so a rebinding or a
     /// key yielded to another command never makes it lie. A surface that knows where it runs names it (the Media tile "media", the gallery "gallery", the
     /// reader's stars "reader").

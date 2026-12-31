@@ -27,7 +27,7 @@ public sealed class DefaultsRevision21Tests : IDisposable
         Assert.Empty(bindings.Issues);
         Assert.Equal(new[] { "M" }, bindings.For("favorites.add").Select(gesture => gesture.Key).ToArray());
         Assert.Equal(new[] { "U" }, bindings.For("favorites.remove").Select(gesture => gesture.Key).ToArray());
-        Assert.Equal(new[] { "F" }, bindings.For("favorites.toggle").Select(gesture => gesture.Key).ToArray());
+        Assert.Empty(bindings.For("favorites.toggle"));
         Assert.Equal("M", bindings.Display("favorites.add"));
         foreach (string context in FavoriteContexts)
         {
@@ -88,7 +88,17 @@ public sealed class DefaultsRevision21Tests : IDisposable
     {
         EffectiveShortcutBindings own = EffectiveShortcutBindings.Build(new ShortcutBindingsSection().Set("favorites.add", [ShortcutGesture.Parse("F9")]), platform);
         Assert.Equal(new[] { "F9" }, own.For("favorites.add").Select(gesture => gesture.Key).ToArray());
-        Assert.Empty(own.Issues);
+        // F9 also reaches the Tagging list now. Its stamp default must yield to the saved key.
+        ShortcutIssue issue = Assert.Single(own.Issues);
+        Assert.Equal("tagging.stamp", issue.CommandId);
+        Assert.Equal("favorites.add", issue.OtherCommandId);
+        Assert.Equal("defaultYields", issue.Reason?.Code);
+        Assert.False(issue.BlocksSave);
+        Assert.True(own.Matches(new KeyEventArgs { Key = Key.F9 }, "favorites.add", "tagging"));
+        Assert.False(own.Matches(new KeyEventArgs { Key = Key.F9 }, "tagging.stamp", "tagging"));
+        var independent = EffectiveShortcutBindings.Build(new ShortcutBindingsSection().Set("favorites.add", [ShortcutGesture.Parse("Primary+Shift+F8")]), platform);
+        Assert.Empty(independent.Issues);
+        Assert.Equal("F8", Assert.Single(independent.For("favorites.add")).Key);
         EffectiveShortcutBindings unbound = EffectiveShortcutBindings.Build(new ShortcutBindingsSection().Set("favorites.add", []), platform);
         Assert.Empty(unbound.For("favorites.add"));
         Assert.Empty(unbound.Issues);
@@ -103,6 +113,6 @@ public sealed class DefaultsRevision21Tests : IDisposable
         // A profile with the old frozen list (M and B) keeps both saved gestures visible: current UX names every active alias.
         EffectiveShortcutBindings frozen = EffectiveShortcutBindings.Build(
             new ShortcutBindingsSection().Set("favorites.add", [ShortcutGesture.Parse("M"), ShortcutGesture.Parse("B")]), ShortcutPlatform.Linux);
-        Assert.Equal(Texts.T("viewer.favorite.add") + " · F / M / B", FavoriteKeys.Tooltip(false, "media", frozen));
+        Assert.Equal(Texts.T("viewer.favorite.add") + " · M / B", FavoriteKeys.Tooltip(false, "media", frozen));
     }
 }

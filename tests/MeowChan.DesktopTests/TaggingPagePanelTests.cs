@@ -492,7 +492,7 @@ public sealed class TaggingPagePanelTests
         Assert.Equal(4, fixture.FocusedNumber());
         await fixture.ShowsAsync(4);
         await fixture.WaitForTagTargetAsync();
-        fixture.Key(PhysicalKey.F);
+        fixture.Key(PhysicalKey.M);
         fixture.Key(PhysicalKey.Digit3);
         Assert.Empty(fixture.Session.GetMediaRatings());
         Assert.Empty(fixture.Session.GetFavorites());
@@ -546,8 +546,8 @@ public sealed class TaggingPagePanelTests
         Assert.Equal("3", fixture.Find<TextBlock>(fixture.Entry(4), "TaggingQueueRowRating").Text);
 
         fixture.ClickEntry(4);
-        fixture.Key(PhysicalKey.F);
-        await fixture.WaitAsync(() => fixture.Session.GetFavorites().Any(entry => entry.Key == key), "favorite from F");
+        fixture.Key(PhysicalKey.M);
+        await fixture.WaitAsync(() => fixture.Session.GetFavorites().Any(entry => entry.Key == key), "favorite from M");
         await fixture.WaitAsync(() => fixture.Find<ToggleButton>(fixture.Panel, FavoriteId).IsChecked == true, "sidebar favorite");
         await fixture.WaitAsync(() => fixture.FindOrDefault<ListBoxItem>(fixture.List, "TaggingListEntry4") is { IsKeyboardFocusWithin: true } entry
             && fixture.FindOrDefault<Control>(entry, "TaggingQueueRowFavorite") is { IsEffectivelyVisible: true }, "favorite on the focused row");
@@ -672,7 +672,7 @@ public sealed class TaggingPagePanelTests
                 Assert.False(fixture.Find<ToggleButton>(fixture.Panel, FavoriteId).IsEffectivelyEnabled);
                 Assert.False(fixture.Find<ToggleButton>(fixture.Panel, ThirdStarId).IsEffectivelyEnabled);
                 fixture.ClickEntry(1);
-                fixture.Key(PhysicalKey.F);
+                fixture.Key(PhysicalKey.M);
                 fixture.Key(PhysicalKey.Digit3);
                 Assert.Empty(fixture.Session.GetFavorites());
                 Assert.Null(fixture.Session.GetMediaRating(AssetKey(fixture.Items[0])));
@@ -701,7 +701,7 @@ public sealed class TaggingPagePanelTests
         Assert.False(fixture.Find<ToggleButton>(panel, FavoriteId).IsEffectivelyEnabled);
         Assert.False(fixture.Find<ToggleButton>(panel, ThirdStarId).IsEffectivelyEnabled);
         fixture.ClickEntry(1);
-        fixture.Key(PhysicalKey.F);
+        fixture.Key(PhysicalKey.M);
         fixture.Key(PhysicalKey.Digit3);
         Assert.Empty(fixture.Session.GetFavorites());
         Assert.Null(fixture.Session.GetMediaRating(AssetKey(fixture.Items[0])));
@@ -1424,9 +1424,9 @@ public sealed class TaggingPagePanelTests
                     {
                         Assert.True(current());
                         FavoriteAssetKey key = MediaLibraryFilterEngine.AssetKey(media)!;
-                        if (id == "favorites.toggle")
+                        if (id is "favorites.add" or "favorites.remove" or "favorites.toggle")
                             await session.SetFavoriteAsync(new FavoriteEntry(key, media.Length!.Value, media.Name),
-                                !session.GetFavorites().Any(entry => entry.Key == key));
+                                id == "favorites.add" || id == "favorites.toggle" && !session.GetFavorites().Any(entry => entry.Key == key));
                         else
                             await session.SetMediaRatingAsync(key, id == "media.rating.clear" ? null : id[^1] - '0');
                     }

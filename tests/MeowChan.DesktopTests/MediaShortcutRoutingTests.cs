@@ -8,7 +8,7 @@ using MeowChan.Desktop.Commands;
 namespace MeowChan.DesktopTests;
 
 // BeginCapture is application-wide. Do not let this fixture's capture lease
-// interfere with other shortcut tests; no profile or committed binding is changed.
+// interfere with other shortcut tests. Any temporary binding is restored in the same dispatcher call.
 [CollectionDefinition("Media shortcut routing", DisableParallelization = true)]
 public sealed class MediaShortcutRoutingCollection;
 
@@ -63,24 +63,38 @@ public sealed class MediaShortcutRoutingTests
         BooruComponentDispatcher.Run(() =>
         {
             int calls = 0;
-            MenuItem action = CommandBindings.CreateMenuItem(command, () => calls++);
-            MenuItem atTop = nested ? new MenuItem { ItemsSource = new[] { action } } : action;
-            var menu = new ContextMenu { ItemsSource = new[] { atTop } };
-            KeyGesture key = Assert.IsType<KeyGesture>(action.InputGesture);
-            // The real reader installs this scope on the pane, including when detached.
+            var previous = ShortcutService.CurrentSection;
             if (command == "favorites.toggle")
             {
-                Assert.Equal(Key.F, key.Key);
-                Assert.Equal(KeyModifiers.None, key.KeyModifiers);
-                using var gallery = EffectiveShortcutBindings.EnterKeyContext("gallery");
-                Assert.False(CommandBindings.RouteMenuAction(menu, Press(new Border(), key.Key, key.KeyModifiers)));
+                var unbound = CommandBindings.CreateMenuItem(command, () => calls++);
+                Assert.Null(unbound.InputGesture);
+                var menuWithoutKey = new ContextMenu { ItemsSource = new[] { unbound } };
+                foreach (string context in new[] { "reader", "gallery" })
+                {
+                    using var scope = EffectiveShortcutBindings.EnterKeyContext(context);
+                    Assert.False(CommandBindings.RouteMenuAction(menuWithoutKey, Press(new Border(), Key.F, KeyModifiers.None)));
+                }
                 Assert.Equal(0, calls);
             }
-            using var reader = EffectiveShortcutBindings.EnterKeyContext("reader");
-            var press = Press(new Border(), key.Key, key.KeyModifiers);
-            Assert.True(CommandBindings.RouteMenuAction(menu, press));
-            Assert.True(press.Handled);
-            Assert.Equal(1, calls);
+            try
+            {
+                if (command == "favorites.toggle") ShortcutService.Publish(previous.Set(command, [ShortcutGesture.Parse("F")]));
+                MenuItem action = CommandBindings.CreateMenuItem(command, () => calls++);
+                MenuItem atTop = nested ? new MenuItem { ItemsSource = new[] { action } } : action;
+                var menu = new ContextMenu { ItemsSource = new[] { atTop } };
+                KeyGesture key = Assert.IsType<KeyGesture>(action.InputGesture);
+                if (command == "favorites.toggle")
+                {
+                    Assert.Equal(Key.F, key.Key);
+                    Assert.Equal(KeyModifiers.None, key.KeyModifiers);
+                }
+                using var reader = EffectiveShortcutBindings.EnterKeyContext("reader");
+                var press = Press(new Border(), key.Key, key.KeyModifiers);
+                Assert.True(CommandBindings.RouteMenuAction(menu, press));
+                Assert.True(press.Handled);
+                Assert.Equal(1, calls);
+            }
+            finally { if (command == "favorites.toggle") ShortcutService.Publish(previous); }
         });
     }
 

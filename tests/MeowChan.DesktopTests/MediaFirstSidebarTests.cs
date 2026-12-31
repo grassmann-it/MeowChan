@@ -167,7 +167,9 @@ public sealed class MediaFirstSidebarTests
         {
             Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.T, KeyModifiers = KeyModifiers.Meta | KeyModifiers.Shift },
                 "media.tags.edit", context));
-            Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.F }, "favorites.toggle", context));
+            Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.F }, "window.fullscreen", context));
+            Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.M }, "favorites.add", context));
+            Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.U }, "favorites.remove", context));
             for (int value = 0; value <= 5; value++)
                 Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.D0 + value, KeyModifiers = KeyModifiers.Shift },
                     value == 0 ? "media.rating.clear" : "media.rating.set-" + value, context));

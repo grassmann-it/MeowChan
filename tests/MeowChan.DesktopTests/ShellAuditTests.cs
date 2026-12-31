@@ -191,15 +191,15 @@ public sealed class ShellAuditTests
     }
 
     // S3 P2-2: "Change theme" on F was accepted (settings against gallery, media, reader and archive) and then toggled the theme from the gallery,
-    // swallowing the favourite key. As a shell command the check sees the collision: the newer favourite default yields to the saved key, and two
+    // swallowing the favourite key. As a shell command the check sees the collision: the local fullscreen default yields to the saved key, and two
     // saved keys conflict.
     [Fact]
     public void AThemeKeyOnFIsComparedWithThePageKeys()
     {
         ShortcutGesture f = ShortcutGesture.Parse("F");
         EffectiveShortcutBindings yielded = EffectiveShortcutBindings.Build(new ShortcutBindingsSection().Set("appearance.theme", [f]), ShortcutPlatform.Linux);
-        Assert.Contains(yielded.Issues, issue => issue.CommandId == "favorites.toggle" && issue.OtherCommandId == "appearance.theme");
-        Assert.DoesNotContain(yielded.For("favorites.toggle"), gesture => EffectiveShortcutBindings.Equivalent(gesture, f, ShortcutPlatform.Linux));
+        Assert.Contains(yielded.Issues, issue => issue.CommandId == "window.fullscreen" && issue.OtherCommandId == "appearance.theme");
+        Assert.DoesNotContain(yielded.For("window.fullscreen", "gallery"), gesture => EffectiveShortcutBindings.Equivalent(gesture, f, ShortcutPlatform.Linux));
         EffectiveShortcutBindings both = EffectiveShortcutBindings.Build(
             new ShortcutBindingsSection().Set("appearance.theme", [f]).Set("favorites.toggle", [f]), ShortcutPlatform.Linux);
         Assert.Contains(both.Issues, issue => issue.Reason?.Code == "conflictingActions"

@@ -157,6 +157,51 @@ public sealed class GalleryFilmstripInteractionTests
         }
     }, thirdImage: true);
 
+    [Theory]
+    [InlineData("archive")]
+    [InlineData("reader")]
+    [InlineData("media")]
+    public void PlainFSwitchesFullscreenOnlyInTheActiveMediaContext(string context) => WithShell(1440, 900, async main =>
+    {
+        Button archive = main.FindControl<Button>("ArchiveNavigationButton")!;
+        Assert.True(archive.Focus());
+        Press(main, Key.F, PhysicalKey.F);
+        Assert.Equal(WindowState.Normal, main.WindowState);
+        Control target;
+        if (context == "media")
+        {
+            Click(main.FindControl<Button>("MediaNavigationButton")!);
+            MediaPage media = Assert.IsType<MediaPage>(main.MediaPageForTests);
+            await media.BuildTask;
+            await media.PresentTask;
+            Settle(main);
+            target = Assert.IsAssignableFrom<Control>(media.Grid.ContainerFromIndex(0));
+        }
+        else
+        {
+            Click(archive);
+            ArchivePage page = main.ArchivePage;
+            target = archive;
+            if (context == "reader")
+            {
+                await page.OpenReaderOnThreadAsync(ThreadId, () => page.OpenReaderRequested!.Invoke(null));
+                await page.MediaLoadTask;
+                Settle(main);
+                target = SidePanelDesignTests.ById<ListBox>(main, "ArchivePosts");
+            }
+        }
+        Assert.True(target.Focus(NavigationMethod.Tab));
+        var before = main.SessionHost.GetFavorites().ToArray();
+        main.KeyPress(Key.F, RawInputModifiers.None, PhysicalKey.F, null);
+        main.KeyPress(Key.F, RawInputModifiers.None, PhysicalKey.F, null);
+        main.KeyRelease(Key.F, RawInputModifiers.None, PhysicalKey.F, null);
+        Settle(main);
+        Assert.Equal(WindowState.FullScreen, main.WindowState);
+        Press(main, Key.F, PhysicalKey.F);
+        Assert.Equal(WindowState.Normal, main.WindowState);
+        Assert.Equal(before, main.SessionHost.GetFavorites().ToArray());
+    });
+
     [Fact]
     public void PlainFSwitchesTheGalleryWindowAndEscapeLeavesTheViewerOpen() => WithShell(1440, 900, async main =>
     {

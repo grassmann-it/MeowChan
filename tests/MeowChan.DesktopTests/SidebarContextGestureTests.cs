@@ -868,7 +868,15 @@ public sealed class SidebarContextGestureTests
             {
                 case "right-click": ContextGestures.RightClick(picture); break;
                 case "menu-key": ContextGestures.MenuKey(frame); break;
-                case "favorite": ContextGestures.KeyStroke(frame, Key.F, PhysicalKey.F); break;
+                case "favorite":
+                    var previous = ShortcutService.CurrentSection;
+                    try
+                    {
+                        ShortcutService.Publish(previous.Set("favorites.toggle", [ShortcutGesture.Parse("F")]));
+                        ContextGestures.KeyStroke(frame, Key.F, PhysicalKey.F);
+                    }
+                    finally { ShortcutService.Publish(previous); }
+                    break;
                 case "mark": ContextGestures.KeyStroke(frame, Key.M, PhysicalKey.M); break;
                 case "unmark": ContextGestures.KeyStroke(frame, Key.U, PhysicalKey.U); break;
                 case "enter": ContextGestures.KeyStroke(frame, Key.Enter, PhysicalKey.Enter); break;

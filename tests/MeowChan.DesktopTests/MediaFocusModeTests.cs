@@ -190,8 +190,9 @@ public sealed class MediaFocusModeTests : IDisposable
         Assert.True(bindings.Matches(shiftF, "media.focus-mode"));
         Assert.False(bindings.Matches(plainF, "media.focus-mode"));
         // F (the favourite) is the other command of the same key and never fires on Shift+F.
-        Assert.Equal("F", CommandCatalog.Get("favorites.toggle").Shortcut);
-        Assert.True(bindings.Matches(plainF, "favorites.toggle", "media"));
+        Assert.Null(CommandCatalog.Get("favorites.toggle").Shortcut);
+        Assert.True(bindings.Matches(plainF, "window.fullscreen", "media"));
+        Assert.False(bindings.Matches(plainF, "favorites.toggle", "media"));
         Assert.False(bindings.Matches(shiftF, "favorites.toggle", "media"));
         Assert.Contains("media.focus-mode", EffectiveShortcutBindings.YieldingDefaultCommandIds);
     }

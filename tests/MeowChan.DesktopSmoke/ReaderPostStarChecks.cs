@@ -20,7 +20,7 @@ namespace MeowChan.DesktopSmoke;
 // One real main window over a seeded thread whose posts have saved pictures (the last one an unsaved file); the stars are clicked with OS input
 // (XTest, private Xvfb): in the embedded archive reader, on an archive media tile, in the large reader opened the Downloads way, far down the
 // recycled list, deep in the thread, with the media sidebar on (and its header star). Each click must reach the star (not the card behind it),
-// change the profile's favourite of exactly that file, and the star must show it; F on the selected post does the same; the unsaved file's
+// change the profile's favourite of exactly that file, and the star must show it; M/U on the selected post do the same; the unsaved file's
 // star is off, muted, and names the reason. A routed Click (the older smokes) never proved the pointer path: the star had no hit surface.
 internal static class ReaderPostStarChecks
 {
@@ -149,7 +149,7 @@ internal static class ReaderPostStarChecks
         await Settle(window);
     }
 
-    // F (favorites.toggle) on the selected post: the medium the post shows (FavoriteKeys); OS key input on the focused card.
+    // M/U on the selected post: the medium the post shows (FavoriteKeys); OS key input on the focused card.
     private static async Task ProbeKeyAsync(MainWindow window, ArchivePage page, MediaNativeInput input, string label, List<string> failures)
     {
         ListBox list = PostList(window);
@@ -162,12 +162,12 @@ internal static class ReaderPostStarChecks
         ArchiveAttachmentRow row = post.Attachments[0];
         GalleryEntry? entry = row.ResolveEntry == null ? null : await row.ResolveEntry(CancellationToken.None);
         bool before = entry != null && window.SessionHost.IsFavorite(entry);
-        await input.KeyAsync(0x66); // f
+        await input.KeyAsync(before ? 0x75UL : 0x6dUL); // U removes, M adds
         await page.FavoriteKeyTask;
         try { await Program.WaitUntilAsync(() => entry != null && window.SessionHost.IsFavorite(entry) != before); } catch (TimeoutException) { }
         bool after = entry != null && window.SessionHost.IsFavorite(entry);
         Console.WriteLine($"SMOKE star probe {label}: post={post.Id} favourite {before}->{after} focus={window.FocusManager?.GetFocusedElement()?.GetType().Name}");
-        if (after == before) failures.Add(label + ": F did not change the favourite of post " + post.Id);
+        if (after == before) failures.Add(label + ": M/U did not change the favourite of post " + post.Id);
         else if (entry != null) await RestoreAsync(window, entry, before);
         page.RefreshArchiveFavoriteControls();
         await Settle(window);

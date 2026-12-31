@@ -13,7 +13,7 @@ using MeowChan.Gallery;
 
 namespace MeowChan;
 
-// The favourite keys of the reader and the archive's media (Tom's decision of 15.11.2026, defaults revision 20): M adds, U removes, F toggles (FavoriteKeys).
+// The favourite keys of the reader and the archive's media (Tom's decision of 15.11.2026, defaults revision 20): M adds, U removes, a custom key toggles (FavoriteKeys).
 // The target follows the focus: the archive's media tiles and list write every selected file; the media sidebar (its picture, strip or header) the medium it
 // shows; a post the medium of the shared resolver (ReaderMediaActivation.Choose: a live player, else the sidebar's medium, else the focused tile, else the
 // first one). A post without a saved medium leaves the key alone. The write is the same favourite call as the stars' and the gallery's

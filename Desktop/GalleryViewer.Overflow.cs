@@ -55,7 +55,7 @@ internal sealed partial class GalleryViewer
         Name = "GalleryOverflowMenu", MinWidth = 280, MaxWidth = MenuLayout.DefaultMaximumWidth
     };
     private readonly Button _overflowButton = new() { Name = "GalleryMore", Classes = { "command-icon", "gallery-toolbar-action" } };
-    private readonly Flyout _overflowFlyout = new() { Placement = PlacementMode.TopEdgeAlignedRight };
+    private readonly Flyout _overflowFlyout = new() { Placement = PlacementMode.Custom, CustomPopupPlacementCallback = MenuLayout.PlaceInWindow };
     private readonly List<Button> _overflowButtons = new();
     private readonly TextBlock _playbackHeading = MenuGroupHeading("GalleryMenuPlayback");
     private readonly TextBlock _viewHeading = MenuGroupHeading("GalleryMenuView");
@@ -192,8 +192,16 @@ internal sealed partial class GalleryViewer
             CloseSlideshowMenu();
             if (MediaMenu?.IsOpen == true) InvalidateMediaMenu();
             HoldSlideshowAdvance();
-            if (_overflowFlyout.Content is ScrollViewer scroller)
-                scroller.MaxHeight = Math.Max(160, Bounds.Height - 72);
+            // This flyout is drawn inside the client. A monitor-sized menu leaves its
+            // last rows below the overlay even at the end of the scroll range.
+            if (_overflowFlyout.Content is ScrollViewer scroller && TopLevel.GetTopLevel(_overflowButton) is { } root
+                && _overflowButton.TranslatePoint(default, root) is { } anchor)
+            {
+                Rect area = ViewportToolTip.OverlayArea(root);
+                double available = Math.Max(anchor.Y - area.Top, area.Bottom - anchor.Y - _overflowButton.Bounds.Height);
+                scroller.MaxHeight = Math.Max(0, available - 36);
+                scroller.Offset = default;
+            }
             RefreshOverflowItems();
         };
         _overflowFlyout.Opened += (_, _) =>

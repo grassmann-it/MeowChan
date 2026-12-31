@@ -57,6 +57,7 @@ public partial class MainWindow
     {
         if (ShortcutService.IsCapturing || CommandRouter.IsNativeInput(e.Source, e.Key)) return false;
         using var context = EffectiveShortcutBindings.EnterKeyContext("media");
+        if (current() && TryMediaFullscreen(e)) return true;
         FavoriteKeyAction favorite = FavoriteKeys.Classify(id => CommandBindings.Matches(e, id));
         if (favorite != FavoriteKeyAction.None)
             return Run(() => WriteInspectorMediaFavoriteAsync(entry, favorite, current), "inspector.media-favorite", once: true);

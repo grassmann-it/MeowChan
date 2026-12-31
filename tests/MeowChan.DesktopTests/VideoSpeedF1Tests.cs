@@ -41,7 +41,7 @@ public sealed class VideoSpeedF1Tests
     public void V2_TheSpeedKeysAreOnlyXAndCOnEveryPlatformAndTheBracketsTriggerNothing()
     {
         // Tom's decision of 26.12.2026: X and C are the only default keys of video.speed-down / -up; [ and ] are no second key, no alias, nothing hidden.
-        Assert.Equal(52, MeowChan.Desktop.Commands.EffectiveShortcutBindings.DefaultsRevision);
+        Assert.Equal(53, MeowChan.Desktop.Commands.EffectiveShortcutBindings.DefaultsRevision);
         foreach (MeowChan.Desktop.Commands.ShortcutPlatform platform in Enum.GetValues<MeowChan.Desktop.Commands.ShortcutPlatform>())
         {
             var bindings = MeowChan.Desktop.Commands.EffectiveShortcutBindings.Build(null, platform);

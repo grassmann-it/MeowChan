@@ -308,6 +308,19 @@ public partial class MainWindow
         using (EffectiveShortcutBindings.EnterKeyContext(context)) return RouteWorkspaceShortcutInContext(e);
     }
 
+    private readonly HeldKeyLatch _mediaFullscreenKey = new();
+
+    // Resolve the local alias separately from the global F11 and macOS shell bindings.
+    private bool TryMediaFullscreen(KeyEventArgs e)
+    {
+        if (e.Key != Key.F || e.KeyModifiers != KeyModifiers.None || !CommandBindings.Matches(e, "window.fullscreen")
+            || TextComposition.IsComposing(e.Source)) return false;
+        e.Handled = true;
+        _mediaFullscreenKey.Observe(this);
+        if (!_mediaFullscreenKey.IsRepeat(e.Key)) ToggleFullscreen();
+        return true;
+    }
+
     private bool RouteWorkspaceShortcutInContext(KeyEventArgs e)
     {
         // An open gallery panel keeps the workspace shortcuts away, but not the gallery's own keys while nothing has the focus.

@@ -366,7 +366,7 @@ public partial class ArchivePage
             UpdateReaderNavigation();
             OnMediaSidebarSelectionChanged();
         };
-        // M / U / F on the selected post's medium (the shared resolver) first, then the media menu's other keys.
+        // M / U on the selected post's medium (the shared resolver) first, then the media menu's other keys.
         // These are page-owned shortcuts, not list type-ahead: enter the route before a ListBoxItem can consume a letter.
         // Each resolver keeps native editors, text selection, popups and foreign top-levels out of the route.
         posts.AddHandler(KeyDownEvent, (_, e) =>

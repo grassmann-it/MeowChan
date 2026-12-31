@@ -29,6 +29,6 @@ public sealed record ShortcutHelpContext(
     {
         if (largeReaderOpen) return ShortcutGroups.Reader;
         string key = pageName.ToLowerInvariant();
-        return ShortcutGroups.Order.Contains(key) ? key : null;
+        return key == "tagging" || ShortcutGroups.Order.Contains(key) ? key : null;
     }
 }

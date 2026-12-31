@@ -10,7 +10,7 @@ using MeowChan.Gallery;
 
 namespace MeowChan;
 
-// The favourite keys of the Media page (Tom's decision of 15.11.2026, defaults revision 20): M adds, U removes, F toggles (FavoriteKeys). In the grid they
+// The favourite keys of the Media page (Tom's decision of 15.11.2026, defaults revision 20): M adds, U removes, a custom key toggles (FavoriteKeys). In the grid they
 // write every selected tile (U only the selected favourites, M only the others, F removes all when all are favourites and otherwise adds the rest); in the
 // panel they write the medium it shows. A grouped tile, a file that is not saved and a tile whose state is not known yet are left alone. Each write is an
 // EXPLICIT target (M sets, U clears, F sets or clears relative to the effective value: the pending target when a write is pending, else the saved state) through

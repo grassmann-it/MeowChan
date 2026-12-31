@@ -261,7 +261,9 @@ public sealed class ShortcutsWindowTests : IDisposable
         Assert.Contains(Texts.T("viewer.help.fullscreen", "F"), editor.NoteLines);
         var rows = editor.Model.Query(new ShortcutTableQuery(Area: ShortcutGroups.Gallery)).Single().Rows;
         Assert.Contains("F", Assert.Single(rows, row => row.CommandId == "window.fullscreen").GestureTexts);
-        Assert.DoesNotContain(rows, row => row.CommandId == "favorites.toggle");
+        Assert.Empty(Assert.Single(rows, row => row.CommandId == "favorites.toggle").GestureTexts);
+        Assert.DoesNotContain(editor.Model.Query(new ShortcutTableQuery(Area: ShortcutGroups.Gallery, AssignedOnly: true)).Single().Rows,
+            row => row.CommandId == "favorites.toggle");
         string keys = EffectiveShortcutBindings.CurrentPlatform == ShortcutPlatform.MacOS ? "⌃⌘F / F11 (Fn) / F" : "F11 / F";
         Assert.Contains(CommandCatalog.Label("window.fullscreen") + "   " + keys, editor.PlainText);
         Assert.DoesNotContain(CommandCatalog.Label("favorites.toggle") + "   F", editor.PlainText);
@@ -272,6 +274,23 @@ public sealed class ShortcutsWindowTests : IDisposable
         Assert.DoesNotContain("F", Assert.Single(rows, row => row.CommandId == "window.fullscreen").GestureTexts);
         Assert.Equal("F", Assert.Single(Assert.Single(rows, row => row.CommandId == "favorites.toggle").GestureTexts));
         Assert.Contains(CommandCatalog.Label("favorites.toggle") + "   F", editor.PlainText);
+    }
+
+    [Theory]
+    [InlineData("media")]
+    [InlineData("archive")]
+    [InlineData("reader")]
+    [InlineData("tagging")]
+    public void MediaHelpShowsFullscreenAndBothFavoriteActions(string context)
+    {
+        using var editor = new ShortcutBindingsEditor();
+        editor.ApplyContext(new(context, ["window.fullscreen", "favorites.add", "favorites.remove", "favorites.toggle"]));
+        Assert.Contains("F", Assert.Single(editor.Model.Rows, row => row.CommandId == "window.fullscreen").GestureTexts);
+        Assert.Contains(CommandCatalog.Label("favorites.add") + "   M", editor.PlainText);
+        Assert.Contains(CommandCatalog.Label("favorites.remove") + "   U", editor.PlainText);
+        Assert.DoesNotContain(CommandCatalog.Label("favorites.toggle") + "   F", editor.PlainText);
+        editor.Session.Set("archive.refresh", [ShortcutGesture.Parse("F")]);
+        Assert.Equal(context != "archive", Assert.Single(editor.Model.Rows, row => row.CommandId == "window.fullscreen").GestureTexts.Contains("F"));
     }
 
     [Fact]

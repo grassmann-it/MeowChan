@@ -18,6 +18,20 @@ namespace MeowChan.DesktopSmoke;
 // This lane does not assert a Windows native-video overlay or physical keyboard.
 internal static class GalleryFavoriteChecks
 {
+    internal static async Task HideControlsAsync(GalleryViewer viewer)
+    {
+        viewer.FocusGallerySurface();
+        viewer.ConfigurePlayback(new(OverlayControls: false, MediaFocus: true));
+        viewer.ConfigurePlayback(new(OverlayControls: true, AutoHideControls: true, MediaFocus: true));
+        Control footer = viewer.GetGalleryVisualDescendants().OfType<Control>().Single(c => c.Name == "GalleryOverlayFooter");
+        ToggleButton favorite = viewer.GetGalleryVisualDescendants().OfType<ToggleButton>().Single(c => c.Name == "GalleryFavorite");
+        // Enabling the overlay starts it visible. Let the ordinary idle rule
+        // hide it before exercising the first shortcut on the picture.
+        Require(footer.IsEffectivelyVisible, "Enabling the controls must reveal the footer before idle.");
+        await Program.WaitUntilAsync(() => !footer.IsVisible && !favorite.IsEffectivelyVisible && viewer.IsFocused,
+            () => $"Waiting for idle hiding: footer={footer.IsVisible}, favorite={favorite.IsEffectivelyVisible}, focus={viewer.IsFocused}.");
+    }
+
     internal static async Task RunAsync(MainWindow window, GalleryViewer viewer, GalleryEntry entry)
     {
         // Key routing requires an active window; the window manager grants that asynchronously.
@@ -63,8 +77,7 @@ internal static class GalleryFavoriteChecks
         {
             await window.SessionHost.SetFavoriteAsync(entry, false);
             Refresh();
-            viewer.FocusGallerySurface();
-            HideControls();
+            await HideControlsAsync(viewer);
             RequireBadge(false);
             Program.CaptureWindow(window, "smoke-favorite-unmarked-hidden.png");
             hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -78,16 +91,21 @@ internal static class GalleryFavoriteChecks
             hold = null;
             Require(savedIntents.SequenceEqual(new[] { true, false }) && !window.SessionHost.IsFavorite(entry),
                 "Unmark during a pending mark was lost or inverted.");
-            HideControls(); RequireBadge(false);
+            await HideControlsAsync(viewer); RequireBadge(false);
             await ReviewArtifacts.GestureAsync(window, "gallery-mark-favorite", () => Press(Key.M),
                 () => Badge().IsChecked == true, async () => await latest);
-            HideControls(); RequireBadge(true);
+            await HideControlsAsync(viewer); RequireBadge(true);
             Program.CaptureWindow(window, "smoke-favorite-marked-hidden.png");
             Press(Key.M); await latest; RequireBadge(true); // idempotent repeat
+            int markedWrites = writes;
+            Press(Key.F);
+            Require(fullscreenRequests == 1 && writes == markedWrites && !viewer.IsFavoriteConfirmOpen
+                && window.SessionHost.IsFavorite(entry), "F must leave a saved favorite intact when requesting fullscreen.");
+            RequireBadge(true);
             Press(Key.U); await latest; RequireBadge(false);
             int beforeFullscreen = writes;
             Press(Key.F);
-            Require(fullscreenRequests == 1 && writes == beforeFullscreen && !viewer.IsFavoriteConfirmOpen,
+            Require(fullscreenRequests == 2 && writes == beforeFullscreen && !viewer.IsFavoriteConfirmOpen,
                 "Plain F must request fullscreen without writing a favorite.");
             RequireBadge(false);
             // A saved F toggle keeps the old confirmation and held-key behavior.
@@ -115,7 +133,7 @@ internal static class GalleryFavoriteChecks
             Require(writes == baseline + 1 && savedIntents[^1] == false && !window.SessionHost.IsFavorite(entry)
                 && !viewer.IsFavoriteConfirmOpen, "U in the confirmation did not remove exactly once.");
             RequireBadge(false);
-            Require(fullscreenRequests == 1, "The explicit F toggle also requested fullscreen.");
+            Require(fullscreenRequests == 2, "The explicit F toggle also requested fullscreen.");
             ShortcutService.Publish(new());
             // Decision #132 (defaults revision 21, eaafca362): B is no key of "Add favorite" any more, M alone adds; B writes nothing.
             int writesBeforeB = writes;
@@ -156,12 +174,12 @@ internal static class GalleryFavoriteChecks
                 "The favorite menu entry labelled 'add' inverted the pending mark and removed the favorite.");
             Press(Key.U); await latest; RequireBadge(false);
 
-            // GA-01: a mouse click on the star or the badge gives the keys back to the picture; Space then never un-favourites by pressing it again.
+            // GA-01: a mouse click on the heart or the favorite menu row gives the keys back to the picture; Space then never un-favourites by pressing it again.
             await GalleryPointerFocusChecks.CheckFavoriteControlsAsync(window, viewer, () => window.SessionHost.IsFavorite(entry), () => latest);
             Refresh();
             viewer.FocusGallerySurface();
             if (window.SessionHost.IsFavorite(entry)) { Press(Key.U); await latest; }
-            HideControls(); RequireBadge(false);
+            await HideControlsAsync(viewer); RequireBadge(false);
 
             await window.SessionHost.SetFavoriteAsync(entry, true);
             Refresh();
@@ -169,10 +187,10 @@ internal static class GalleryFavoriteChecks
             current = other;
             await viewer.ShowAsync(other, CancellationToken.None);
             Require(!Badge().IsVisible, "Navigation reused the previous item's favorite indicator before its state was read.");
-            Refresh(); HideControls(); RequireBadge(false);
+            Refresh(); await HideControlsAsync(viewer); RequireBadge(false);
             current = entry;
             await viewer.ShowAsync(entry, CancellationToken.None);
-            Refresh(); HideControls(); RequireBadge(true);
+            Refresh(); await HideControlsAsync(viewer); RequireBadge(true);
             Texts.SetLanguage("de");
             // Since the badge became a toggle (9eddfaccc, review 15.11.) its name is the thing, "Favorit", and the checked state says saved;
             // the old saved-state name ("Favorisiert") is gone. The German name follows the language with the state kept.
@@ -198,13 +216,6 @@ internal static class GalleryFavoriteChecks
         }
 
         ToggleButton Badge() => viewer.GetGalleryVisualDescendants().OfType<ToggleButton>().Single(c => c.Name == "GalleryFavoriteIndicator");
-        void HideControls()
-        {
-            viewer.ConfigurePlayback(new GalleryPlaybackPreferences { OverlayControls = false, AutoHideControls = true, MediaFocus = true });
-            viewer.ConfigurePlayback(new GalleryPlaybackPreferences { OverlayControls = true, AutoHideControls = true, MediaFocus = true });
-            Require(!viewer.GetGalleryVisualDescendants().OfType<Control>().Single(c => c.Name == "GalleryOverlayFooter").IsVisible,
-                "Favorite fixture did not actually hide the controls.");
-        }
         void RequireBadge(bool saved, bool pending = false)
         {
             ToggleButton badge = Badge();

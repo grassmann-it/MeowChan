@@ -12,7 +12,7 @@ namespace MeowChan.DesktopTests;
 
 // Integration of 16.11. (per-context yield + explicit favourite keys): the archive, reader and media pages run their key handlers in their own execution
 // context, as GalleryViewer.OnKeyDown does. Without it, CommandBindings.Matches(e, id) asks without a context, and a default that a saved binding took away
-// only in another context (favorites.toggle after a saved gallery command on F) went dead on these pages too.
+// only in another context (window.fullscreen after a saved gallery command on F) went dead on these pages too.
 [Collection("Avalonia global state")]
 public sealed class KeyContextHostTests
 {
@@ -115,24 +115,27 @@ public sealed class KeyContextHostTests
     [Fact]
     public void APartlyYieldedFavouriteKeyMatchesOnThePagesThatKeepIt()
     {
-        // A saved gallery command on F takes favorites.toggle's F from the gallery only.
+        // A saved gallery command on F takes window.fullscreen's F from the gallery only.
         EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(
             new ShortcutBindingsSection().Set("gallery.close", [ShortcutGesture.Parse("F")]), ShortcutPlatform.Linux);
         KeyEventArgs f = Press(Key.F);
-        Assert.False(bindings.Matches(f, "favorites.toggle")); // no context named: a saved binding is never overridden
+        Assert.False(bindings.Matches(f, "window.fullscreen")); // no context named: a saved binding is never overridden
         foreach (string page in new[] { "archive", "reader", "media" })
             using (EffectiveShortcutBindings.EnterKeyContext(page))
-                Assert.True(bindings.Matches(f, "favorites.toggle"), page);
+                Assert.True(bindings.Matches(f, "window.fullscreen"), page);
         using (EffectiveShortcutBindings.EnterKeyContext("gallery"))
-            Assert.False(bindings.Matches(f, "favorites.toggle"));
+            Assert.False(bindings.Matches(f, "window.fullscreen"));
     }
 
     [Fact]
     public void TheArchiveAndTheMediaPageInstallTheirContexts()
     {
         string archive = Source("Desktop/Views/Archive/ArchivePage.axaml.cs"), media = Source("Desktop/Views/Media/MediaPage.cs");
-        Assert.Contains("KeyContextHost.Install(this, e => e.Source is Visual source && ArchiveReaderPane is { } pane", archive);
-        Assert.Contains("? \"reader\" : \"archive\");", archive);
+        Assert.Contains("KeyContextHost.Install(this, MediaShortcutContext);", archive);
+        Assert.Contains("ArchiveListPane.IsVisualAncestorOf(source)) return \"archive\";", archive);
+        Assert.Contains("ArchiveReaderPane is { } pane && (ReferenceEquals(source, pane) || pane.IsVisualAncestorOf(source))", archive);
+        Assert.Contains("sidebar.IsVisualAncestorOf(source))) return \"reader\";", archive);
+        Assert.Contains("return _largeReader ? \"reader\" : \"archive\";", archive);
         // The large reader's pane carries the same context itself, installed after its own tunnel handlers (see TunnelHandlersOfOneElementRun...).
         string reader = Source("Desktop/Views/Archive/ArchivePage.Reader.cs");
         int wire = reader.IndexOf("private void WireReaderSurface", StringComparison.Ordinal);
@@ -172,16 +175,16 @@ public sealed class KeyContextHostTests
             EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(
                 new ShortcutBindingsSection().Set("gallery.close", [ShortcutGesture.Parse("F")]), ShortcutPlatform.Linux);
             string? context = null;
-            bool favorite = false;
+            bool fullscreen = false;
             source.AddHandler(InputElement.KeyDownEvent, (_, e) =>
             {
                 context = KeyContextHost.Current;
-                favorite = bindings.Matches(e, "favorites.toggle");
+                fullscreen = bindings.Matches(e, "window.fullscreen");
             }, RoutingStrategies.Tunnel, handledEventsToo: true);
             KeyEventArgs press = Press(Key.F);
             source.RaiseEvent(press);
             Assert.Equal("reader", context);
-            Assert.True(favorite, "A gallery-only rebind must not steal F from the detached reader sidebar.");
+            Assert.True(fullscreen, "A gallery-only rebind must not steal F from the detached reader sidebar.");
             Assert.Equal("reader", KeyContextHost.ContextOf(press));
             Assert.Null(KeyContextHost.Current);
             window.Content = null;

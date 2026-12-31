@@ -318,14 +318,27 @@ public sealed class TaggingPageShellTests
             && sidebar.DecisionRow.StarButtons[3].IsChecked == true, "rating from digit 4", milliseconds: BooruTestSupport.SlowCiWaitMs);
 
         Assert.True(Find<ListBoxItem>(window, "TaggingListEntry1").Focus());
-        Press(window, PhysicalKey.F);
+        Press(window, PhysicalKey.M);
         await WaitAsync(window, () => session.GetFavorites().Any(entry => entry.Key == key) && favorite.IsChecked == true,
-            "favorite from F", milliseconds: BooruTestSupport.SlowCiWaitMs);
+            "favorite from M", milliseconds: BooruTestSupport.SlowCiWaitMs);
         AssertFavoriteHelp(favorite, "viewer.favorite.remove");
+        WindowState before = window.WindowState;
+        Assert.NotEqual(WindowState.FullScreen, before);
+        foreach (WindowState expected in new[] { WindowState.FullScreen, before })
+        {
+            Press(window, PhysicalKey.F);
+            Assert.Equal(expected, window.WindowState);
+            Assert.Contains(session.GetFavorites(), entry => entry.Key == key);
+        }
+        Assert.True(Find<ListBoxItem>(window, "TaggingListEntry1").Focus());
+        Press(window, PhysicalKey.U);
+        await WaitAsync(window, () => session.GetFavorites().All(entry => entry.Key != key) && favorite.IsChecked == false,
+            "favorite removed by U", milliseconds: BooruTestSupport.SlowCiWaitMs);
+        AssertFavoriteHelp(favorite, "viewer.favorite.add");
 
         static void AssertFavoriteHelp(ToggleButton favorite, string labelKey)
         {
-            string tip = Texts.T(labelKey) + " · F";
+            string tip = Texts.T(labelKey) + (labelKey == "viewer.favorite.add" ? " · M" : " · U");
             Assert.Equal(tip, ToolTip.GetTip(favorite));
             Assert.Equal(tip, AutomationProperties.GetHelpText(favorite));
         }

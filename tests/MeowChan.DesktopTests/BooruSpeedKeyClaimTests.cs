@@ -11,6 +11,43 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class BooruSpeedKeyClaimTests
 {
+    [Theory]
+    [InlineData("FavoritesStage")]
+    [InlineData("FilenameSearchStage")]
+    public void DialogPreviewFRestoresItsOwnWindowBeforeEscapeDismissesThePreview(string name) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using DialogMediaStage stage = new(name, new InspectorMediaGrid(), new ThumbnailDecodeGate(1),
+                new(), "archive", openPicture: name == "FavoritesStage");
+            stage.EnableDecisions();
+            stage.IsVisible = true;
+            Window dialog = new() { Content = stage };
+            try
+            {
+                dialog.Show();
+                void PressF()
+                {
+                    var press = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F };
+                    stage.RaiseEvent(press);
+                    Assert.True(press.Handled);
+                    stage.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.F });
+                }
+                PressF();
+                Assert.Equal(WindowState.FullScreen, dialog.WindowState);
+                PressF();
+                Assert.Equal(WindowState.Normal, dialog.WindowState);
+                PressF();
+                Assert.True(stage.Dismiss());
+                Assert.Equal(WindowState.Normal, dialog.WindowState);
+                Assert.True(stage.IsVisible);
+                dialog.WindowState = WindowState.FullScreen;
+                PressF();
+                Assert.Equal(WindowState.Normal, dialog.WindowState);
+            }
+            finally { dialog.Close(); }
+        });
+
     private static KeyEventArgs C() => new() { Key = Key.C, KeyModifiers = KeyModifiers.None, Source = new Border() };
 
     [Theory]

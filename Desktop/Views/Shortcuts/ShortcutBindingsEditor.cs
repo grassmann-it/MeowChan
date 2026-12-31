@@ -233,7 +233,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         }
         finally { _syncingFilters = false; }
         _collapsed.Clear();
-        if (context.Area is { } area)
+        if (context.Area is { } contextArea && ShortcutGroups.AreaOf(contextArea) is { } area)
             foreach (string group in ShortcutGroups.Order.Where(g => g != area && context.ExpandedAreas?.Contains(g) != true)) _collapsed.Add(group);
     }
 
@@ -1257,12 +1257,13 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     {
         ShortcutHelpContext context = _context;
         EffectiveShortcutBindings bindings = _session.Snapshot();
-        string? Keys(string id) => context.Area == ShortcutGroups.Gallery
-            ? CommandCatalog.ShortcutTooltipDisplay(id, bindings.Platform == ShortcutPlatform.MacOS, "gallery", bindings)
+        bool localFullscreen = context.Area != null && GalleryShortcutScheme.MediaContexts.Contains(context.Area);
+        string? Keys(string id) => context.Area == ShortcutGroups.Gallery || localFullscreen && id == "window.fullscreen"
+            ? CommandCatalog.ShortcutTooltipDisplay(id, bindings.Platform == ShortcutPlatform.MacOS, context.Area!, bindings)
             : CommandCatalog.ShortcutDisplay(id);
         string[] ids = context.Preferred.Distinct(StringComparer.Ordinal)
             .Where(id => CommandCatalog.TryGet(id, out _) && Keys(id) != null).ToArray();
-        bool IsShellCommand(string id) => !(context.Area == ShortcutGroups.Gallery && id == "window.fullscreen")
+        bool IsShellCommand(string id) => !(localFullscreen && id == "window.fullscreen")
             && CommandCatalog.Get(id).ExecutionContexts.Contains("shell");
         string HelpLine(string id) => ActionLabel(id) + "   " + Keys(id)
             + (!CommandCatalog.HasGenericScope(id) && CommandCatalog.ScopeHint(id, context.ScopeContext) is string hint ? " · " + hint : string.Empty)

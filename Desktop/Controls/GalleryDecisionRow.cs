@@ -221,7 +221,7 @@ internal sealed class GalleryDecisionRow : StackPanel
     }
 
     /// <summary>
-    /// A favourite key (M adds, U removes, F toggles): the request the button makes, as an explicit flag. A key that changes nothing (add on a
+    /// A favourite key (M adds, U removes, a custom key toggles): the request the button makes, as an explicit flag. A key that changes nothing (add on a
     /// favourite) is the row's and does nothing; false when the row has no favourite call or cannot act.
     /// </summary>
     internal bool RequestFavorite(FavoriteKeyAction action)

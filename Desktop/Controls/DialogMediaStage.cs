@@ -36,8 +36,11 @@ internal sealed class DialogMediaStage : Grid, IDisposable
     private GalleryEntry? _entry;
     private readonly string _shortcutContext;
     private ArchiveFavoriteButton? _favorite;
+    private WindowState? _beforeFullscreen;
+    private readonly HeldKeyLatch _decisionKeys = new();
     internal Func<GalleryEntry, bool>? IsFavorite { get; set; }
     internal Func<GalleryEntry, Task>? ToggleFavoriteAsync { get; set; }
+    internal Func<GalleryEntry, bool, Task>? SetFavoriteAsync { get; set; }
     internal Func<GalleryEntry, int?>? ReadRating { get; set; }
     internal Func<GalleryEntry, int?, Task>? WriteRatingAsync { get; set; }
 
@@ -113,8 +116,14 @@ internal sealed class DialogMediaStage : Grid, IDisposable
             () => CurrentEntry() && IsFavorite?.Invoke(entry!) == true,
             async () =>
             {
-                if (CurrentEntry() && ToggleFavoriteAsync is { } toggle && await _picture.VerifyImageActionAsync() && CurrentEntry())
-                    await toggle(entry!);
+                if (!CurrentEntry() || ToggleFavoriteAsync is not { } toggle) return;
+                // Keep the requested state across asynchronous file verification.
+                bool? marked = IsFavorite?.Invoke(entry!);
+                if (await _picture.VerifyImageActionAsync() && CurrentEntry())
+                {
+                    if (marked.HasValue && SetFavoriteAsync is { } set) await set(entry!, !marked.Value);
+                    else if (IsFavorite?.Invoke(entry!) == marked) await toggle(entry!);
+                }
                 RefreshDecisions();
             });
         int? rating = null;
@@ -156,7 +165,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
             Header = Texts.T("detail.stageClose"), Icon = CommandBindings.NamedIcon("x"), InputGesture = new KeyGesture(Key.Escape)
         };
         AutomationProperties.SetAutomationId(close, Name + "Close");
-        close.Click += (_, _) => Dismiss();
+        close.Click += (_, _) => DismissStage();
         GalleryEntry? entry = _entry;
         ContextMenu menu = new();
         if (_openPicture)
@@ -218,8 +227,20 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         if (returnFocus) _list.FocusCursorContainer(NavigationMethod.Tab);
     }
 
-    internal bool Dismiss()
+    private bool LeaveFullscreen()
     {
+        if (_beforeFullscreen is not { } previous || TopLevel.GetTopLevel(this) is not Window dialog) return false;
+        _beforeFullscreen = null;
+        if (dialog.WindowState != WindowState.FullScreen) return false;
+        dialog.WindowState = previous;
+        return true;
+    }
+
+    internal bool Dismiss() => LeaveFullscreen() || DismissStage();
+
+    private bool DismissStage()
+    {
+        LeaveFullscreen();
         if (!IsVisible) return false;
         _dismissed = Selection;
         Refresh();
@@ -228,7 +249,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
 
     private void Toggle()
     {
-        if (Dismiss()) return;
+        if (DismissStage()) return;
         _dismissed = null;
         Refresh();
     }
@@ -250,7 +271,7 @@ internal sealed class DialogMediaStage : Grid, IDisposable
         if (_favorite is { IsEffectivelyEnabled: true })
         {
             using var context = EffectiveShortcutBindings.EnterKeyContext(_shortcutContext);
-            if (matches("favorites.toggle")) return true;
+            if (FavoriteKeys.Classify(matches) != FavoriteKeyAction.None) return true;
         }
         if (_bar[MediaStageSlot.Rating] == null) return false;
         using var rating = EffectiveShortcutBindings.EnterKeyContext("gallery");
@@ -263,14 +284,34 @@ internal sealed class DialogMediaStage : Grid, IDisposable
     {
         if (_bar.RoutePositionKey(e)) return;
         if (e.Handled || ShortcutService.IsCapturing || e.Source is not GalleryTransportSlider && CommandRouter.IsNativeInput(e.Source, e.Key)) return;
+        if (_favorite != null && e.Key == Key.F && e.KeyModifiers == KeyModifiers.None
+            && ShortcutService.Current.Matches(e, "window.fullscreen", _shortcutContext)
+            && TopLevel.GetTopLevel(this) is Window dialog && !CommandRouter.HasOpenPopup(dialog))
+        {
+            e.Handled = true;
+            _decisionKeys.Observe(this);
+            if (_decisionKeys.IsRepeat(e.Key) || LeaveFullscreen()) return;
+            if (dialog.WindowState == WindowState.FullScreen)
+            {
+                dialog.WindowState = WindowState.Normal;
+                return;
+            }
+            _beforeFullscreen = dialog.WindowState;
+            dialog.WindowState = WindowState.FullScreen;
+            return;
+        }
         if (_bar.RouteRatingKey(e)) { e.Handled = true; return; }
         if (StageVideoKeys.TryRoute(e, _video, OwnerClaims)) return;
         if (_favorite is { IsEffectivelyEnabled: true } favorite)
         {
-            if (ShortcutService.Current.Matches(e, "favorites.toggle", _shortcutContext))
+            var action = FavoriteKeys.Classify(id => ShortcutService.Current.Matches(e, id, _shortcutContext));
+            if (action != FavoriteKeyAction.None)
             {
-                favorite.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 e.Handled = true;
+                _decisionKeys.Observe(this);
+                if (!_decisionKeys.IsRepeat(e.Key) && _entry != null
+                    && (action == FavoriteKeyAction.Toggle || IsFavorite?.Invoke(_entry) == (action == FavoriteKeyAction.Remove)))
+                    favorite.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 return;
             }
         }

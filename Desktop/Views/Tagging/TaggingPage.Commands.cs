@@ -648,7 +648,7 @@ public sealed partial class TaggingPage
         else if (!string.IsNullOrWhiteSpace(reason)) ShowStatus(reason);
     }
 
-    private static readonly string[] PanelDecisionCommands = ["favorites.toggle", "media.rating.clear",
+    private static readonly string[] PanelDecisionCommands = [.. GalleryShortcutScheme.FavoriteKeyIds, "media.rating.clear",
         .. Enumerable.Range(1, 5).Select(number => "media.rating.set-" + number)];
 
     private (bool Favorite, int? Rating, string? Description) DecisionOf(TagQueueItem item)
@@ -672,7 +672,7 @@ public sealed partial class TaggingPage
             ShowStatus(Texts.T("tagging.page.panel.multi", Shortcut("media.rating.edit")));
             return true;
         }
-        if (id == "favorites.toggle")
+        if (GalleryShortcutScheme.FavoriteKeyIds.Contains(id))
         {
             _panelFavoriteKey.Observe(this);
             if (_panelFavoriteKey.IsRepeat(e.Key)) return true;
@@ -687,7 +687,7 @@ public sealed partial class TaggingPage
         MediaLibraryEntry entry = EntryOf(row.Item);
         MediaLibraryUserData? data = _userData;
         if (MediaLibraryFilterEngine.AssetKey(entry) == null || data == null) return;
-        bool available = id == "favorites.toggle" ? data.FavoritesAvailable
+        bool available = GalleryShortcutScheme.FavoriteKeyIds.Contains(id) ? data.FavoritesAvailable
             : id.StartsWith("media.label.", StringComparison.Ordinal) ? data.LabelSource != null : data.RatingsAvailable;
         if (!available || targetCurrent?.Invoke() == false) return;
         if (_panelRow?.Key == row.Key && _panelFileAvailable != true) return;

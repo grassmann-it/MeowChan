@@ -20,7 +20,7 @@ using MeowChan.Tests.Shared;
 namespace MeowChan.DesktopTests;
 
 /// <summary>
-/// Favourites everywhere (Tom's review of 15.11.2026, defaults revision 20): M adds, U removes, F toggles outside the gallery, mute
+/// Favourites everywhere (Tom's review of 15.11.2026, defaults revision 20): M adds, U removes, F toggles fullscreen, mute
 /// moved to Shift+M, and every favourite star toggles through the shared favourite call. The keys' table and its yield are in GalleryShortcutSchemeTests and
 /// GalleryFavoriteShortcutTests; the routing of a real window is the smokes' (this class proves the decisions and the wiring that needs no window).
 /// </summary>
@@ -45,7 +45,8 @@ public sealed class FavoritesEverywhereTests : IDisposable
         Assert.Equal(FavoriteKeyAction.Add, Of(Key.M));
         Assert.Equal(FavoriteKeyAction.None, Of(Key.B)); // revision 21: B is free
         Assert.Equal(FavoriteKeyAction.Remove, Of(Key.U));
-        Assert.Equal(FavoriteKeyAction.Toggle, Of(Key.F));
+        Assert.Equal(FavoriteKeyAction.None, Of(Key.F));
+        Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.F }, "window.fullscreen", "reader"));
         Assert.Equal(FavoriteKeyAction.None, Of(Key.M, KeyModifiers.Shift));
         Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.M, KeyModifiers = KeyModifiers.Shift }, "video.mute"));
         Assert.False(bindings.Matches(new KeyEventArgs { Key = Key.M }, "video.mute"));
@@ -95,8 +96,8 @@ public sealed class FavoritesEverywhereTests : IDisposable
         bool?[] mixed = { true, false, null, false };
         Assert.Equal(new[] { 1, 3 }, FavoriteKeys.Targets(FavoriteKeyAction.Add, mixed));      // M: only the ones that are no favourites
         Assert.Equal(new[] { 0 }, FavoriteKeys.Targets(FavoriteKeyAction.Remove, mixed));      // U: only the favourites
-        Assert.Equal(new[] { 1, 3 }, FavoriteKeys.Targets(FavoriteKeyAction.Toggle, mixed));   // F on a mixed selection adds the missing ones
-        Assert.Equal(new[] { 0, 1 }, FavoriteKeys.Targets(FavoriteKeyAction.Toggle, new bool?[] { true, true, null })); // all favourites: F removes all
+        Assert.Equal(new[] { 1, 3 }, FavoriteKeys.Targets(FavoriteKeyAction.Toggle, mixed));   // A custom toggle on a mixed selection adds the missing ones
+        Assert.Equal(new[] { 0, 1 }, FavoriteKeys.Targets(FavoriteKeyAction.Toggle, new bool?[] { true, true, null })); // all favourites: the toggle removes all
         Assert.Equal(new[] { 0 }, FavoriteKeys.Targets(FavoriteKeyAction.Toggle, new bool?[] { false }));
         Assert.Empty(FavoriteKeys.Targets(FavoriteKeyAction.Add, new bool?[] { true }));        // already a favourite: nothing to write
         Assert.Empty(FavoriteKeys.Targets(FavoriteKeyAction.Remove, new bool?[] { false }));
@@ -121,12 +122,12 @@ public sealed class FavoritesEverywhereTests : IDisposable
     public void TheStarTooltipIsOneLineWithExactlyTheKeysThatDoWhatTheClickDoesInTheReader(ShortcutPlatform platform)
     {
         // Tom's screenshot (16.11.): the Media tab tile's star said "Add to favorites · F" and, on a second line, "Add favorite · M / B · Remove favorite · U".
-        // F and M act on that tile (the reader's keys, TryRouteFavoriteKey; B went in revision 21); U does nothing on a medium that is no favourite. One line, effective keys only.
+        // M acts on that tile (the reader's keys, TryRouteFavoriteKey; B went in revision 21); U does nothing on a medium that is no favourite. One line, effective keys only.
         EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(null, platform);
         string[] add = FavoriteKeys.EffectiveKeys(FavoriteKeys.AddId, "reader", bindings).ToArray();
         string[] toggle = FavoriteKeys.EffectiveKeys(FavoriteKeys.ToggleId, "reader", bindings).ToArray();
         string[] remove = FavoriteKeys.EffectiveKeys(FavoriteKeys.RemoveId, "reader", bindings).ToArray();
-        Assert.Equal(new[] { "F" }, toggle);
+        Assert.Empty(toggle);
         Assert.Equal(new[] { "M" }, add);
         Assert.Equal(new[] { "U" }, remove);
         // Every named key really acts in the reader's context, as the action the tooltip implies.
@@ -146,10 +147,10 @@ public sealed class FavoritesEverywhereTests : IDisposable
         ArchiveFavoriteButton star = new();
         star.Configure(() => true, () => marked, () => { marked = !marked; return Task.CompletedTask; });
 
-        Assert.Equal(Texts.T("viewer.favorite.add") + " · F / M", Assert.IsType<string>(ToolTip.GetTip(star)));
+        Assert.Equal(Texts.T("viewer.favorite.add") + " · M", Assert.IsType<string>(ToolTip.GetTip(star)));
         Click(star);
         Assert.True(star.IsChecked);
-        Assert.Equal(Texts.T("viewer.favorite.remove") + " · F / U", Assert.IsType<string>(ToolTip.GetTip(star)));
+        Assert.Equal(Texts.T("viewer.favorite.remove") + " · U", Assert.IsType<string>(ToolTip.GetTip(star)));
 
         Texts.SetLanguage("de");
         var rebound = new ShortcutBindingsSection().Set(FavoriteKeys.ToggleId, [ShortcutGesture.Parse(reboundKey.ToString())]);

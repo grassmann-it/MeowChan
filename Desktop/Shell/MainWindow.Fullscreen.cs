@@ -1034,6 +1034,20 @@ public partial class MainWindow
         }
         if (HasBlockingPageDecision()) return;
         if (!tagWriting && RouteDownloadsDetailsSizeKey(e)) return;
+        // A list can consume letters for type-ahead before the window's bubble handler.
+        // The Downloads inspector and gallery each resolve their own media context.
+        if (gallery == null && !tagWriting && e.Key == Key.F && e.KeyModifiers == KeyModifiers.None
+            && (_largeReaderOpen || _selectedPage is WorkspacePage.Media or WorkspacePage.Archive or WorkspacePage.Tagging)
+            && CanExecuteShellPowerCommand(e) && CommandRouter.IsRoutingContextActive(this, e.Source))
+        {
+            string? context = _largeReaderOpen || _selectedPage == WorkspacePage.Archive
+                ? _archivePage?.MediaShortcutContext(e) : ShellKeyContext(e);
+            if (context != null)
+            {
+                using var scope = EffectiveShortcutBindings.EnterKeyContext(context);
+                if (TryMediaFullscreen(e)) return;
+            }
+        }
         if (allowTagShellKey && CommandBindings.Matches(e, "window.fullscreen"))
         {
             if (_archivePage?.IsReaderDialogOpen == true) return;

@@ -1186,8 +1186,17 @@ internal sealed class QuickTagPopover
             return true;
         }
         if (inField) return false;
-        if (!row.IsKeyboardFocusWithin) return false; // M, U and F are letters: they only mean "favourite" while the keyboard is on the row, never in the field
-        FavoriteKeyAction action = FavoriteKeys.Classify(id => bindings.Matches(e, id, _options.TooltipKeyContext ?? EffectiveShortcutBindings.CurrentKeyContext));
+        if (!row.IsKeyboardFocusWithin) return false;
+        string? context = _options.TooltipKeyContext ?? EffectiveShortcutBindings.CurrentKeyContext;
+        if (_options.Decision.SetFavorite != null && e.Key == Key.F && e.KeyModifiers == KeyModifiers.None
+            && bindings.Matches(e, "window.fullscreen", context ?? "gallery") && TopLevel.GetTopLevel(_anchor) is MainWindow shell)
+        {
+            // The popover can live on a separate root. Its latch sees KeyUp on either root.
+            _openingKeys.Add(e.Key);
+            shell.ToggleFullscreen();
+            return true;
+        }
+        FavoriteKeyAction action = FavoriteKeys.Classify(id => bindings.Matches(e, id, context));
         return action != FavoriteKeyAction.None && row.RequestFavorite(action);
     }
 

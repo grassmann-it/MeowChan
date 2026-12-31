@@ -112,18 +112,15 @@ public sealed class ShortcutTableModel
             IReadOnlyList<string> areas = ShortcutGroups.Areas(command);
             if (command.Id == "window.fullscreen")
             {
-                areas = [.. areas, ShortcutGroups.Gallery];
-                if (currentArea == ShortcutGroups.Gallery)
+                areas = areas.Concat(GalleryShortcutScheme.MediaContexts.Select(ShortcutGroups.AreaOf).OfType<string>()).Distinct().ToArray();
+                if (currentArea != null && GalleryShortcutScheme.MediaContexts.Contains(currentArea))
                 {
-                    group = ShortcutGroups.Gallery;
+                    group = ShortcutGroups.AreaOf(currentArea) ?? group;
                     if (!draft.HasOverride(command.Id)) gestures = snapshot.For(command.Id, currentArea);
                 }
             }
-            else if (command.Id == "favorites.toggle" && !draft.HasOverride(command.Id))
-            {
-                areas = areas.Where(area => area != ShortcutGroups.Gallery).ToArray();
-                if (group == ShortcutGroups.Gallery) group = ShortcutGroups.Primary(command);
-            }
+            if (currentArea == "tagging" && GalleryShortcutScheme.FavoriteKeyIds.Contains(command.Id))
+                group = ShortcutGroups.Application;
             string[] texts = gestures.Select(g => SafeDisplay(g, platform)).ToArray();
             ShortcutRowStatus status = !command.IsImplemented || command.Contexts.All(x => x.EndsWith(":planned", StringComparison.Ordinal))
                 ? ShortcutRowStatus.Unavailable : draft.HasOverride(command.Id) ? ShortcutRowStatus.Custom : ShortcutRowStatus.Default;
@@ -134,7 +131,7 @@ public sealed class ShortcutTableModel
                 underMore?.Invoke(command.Id) == true,
                 preference.TryGetValue(command.Id, out int rank) ? rank : int.MaxValue, currentArea, videoSteps));
         }
-        return new ShortcutTableModel(currentArea, platform, rows.AsReadOnly());
+        return new ShortcutTableModel(currentArea == "tagging" ? ShortcutGroups.Application : currentArea, platform, rows.AsReadOnly());
 
         void AddConflict(string id, string other, bool blocks)
         {

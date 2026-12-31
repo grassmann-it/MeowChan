@@ -70,15 +70,19 @@ public sealed class DefaultShortcutInvariantTests
     {
         var bindings = EffectiveShortcutBindings.Build(platform: platform);
         var f = new KeyEventArgs { Key = Key.F };
-        Assert.Equal("window.fullscreen", Assert.Single(CommandCatalog.All,
-            command => bindings.Matches(f, command.Id, "gallery")).Id);
+        foreach (string context in new[] { "gallery", "media", "archive", "reader", "tagging" })
+            Assert.Equal("window.fullscreen", Assert.Single(CommandCatalog.All,
+                command => bindings.Matches(f, command.Id, context)).Id);
+        foreach (string context in new[] { "downloads", "booru", "settings", CommandCatalog.BooruInlineGallery, CommandCatalog.BooruViewer })
+            Assert.False(bindings.Matches(f, "window.fullscreen", context));
         Assert.False(bindings.Matches(f, "window.fullscreen"));
         Assert.False(bindings.Matches(f, "window.fullscreen", "shell"));
         Assert.Null(EffectiveShortcutBindings.InvalidReason(GalleryShortcutScheme.FullscreenKey, platform));
         Assert.DoesNotContain(bindings.RequestedGestures["window.fullscreen"], GalleryShortcutScheme.IsFullscreenKey);
         Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.F11 }, "window.fullscreen", "gallery"));
         var off = EffectiveShortcutBindings.Build(new ShortcutBindingsSection().WithSingleKeyShortcuts(false), platform);
-        Assert.False(off.Matches(f, "window.fullscreen", "gallery"));
+        foreach (string context in new[] { "gallery", "media", "archive", "reader", "tagging" })
+            Assert.False(off.Matches(f, "window.fullscreen", context));
         Assert.False(off.Matches(f, "favorites.toggle", "reader"));
         Assert.True(off.Matches(new KeyEventArgs { Key = Key.F11 }, "window.fullscreen", "gallery"));
     }

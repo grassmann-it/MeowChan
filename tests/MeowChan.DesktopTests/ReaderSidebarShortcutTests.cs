@@ -26,6 +26,35 @@ public sealed class ReaderSidebarShortcutTests
             return ReaderSidebarStepKeys.Direction(e, posts, strip, id => bindings.Matches(e, id));
     }
 
+    [Theory]
+    [InlineData(ShortcutPlatform.Linux)]
+    [InlineData(ShortcutPlatform.Windows)]
+    [InlineData(ShortcutPlatform.MacOS)]
+    public void LocalFullscreenFStaysTextInEditorsWhileF11Works(ShortcutPlatform platform)
+    {
+        FieldInfo current = typeof(ShortcutService).GetField("_current", BindingFlags.Static | BindingFlags.NonPublic)!;
+        EffectiveShortcutBindings original = ShortcutService.Current;
+        try
+        {
+            current.SetValue(null, EffectiveShortcutBindings.Build(platform: platform));
+            Control[] editors = [new TextBox(), new ComboBox(), new NumericUpDown()];
+            foreach (string context in new[] { "gallery", "media", "archive", "reader", "tagging" })
+            {
+                using var scope = EffectiveShortcutBindings.EnterKeyContext(context);
+                Assert.True(CommandBindings.Matches(new KeyEventArgs { Key = Key.F, Source = new ListBoxItem() }, "window.fullscreen"));
+                foreach (Control source in editors)
+                {
+                    KeyEventArgs f = new() { Key = Key.F, Source = source };
+                    Assert.False(CommandBindings.Matches(f, "window.fullscreen"));
+                    Assert.False(CommandBindings.Matches(f, "favorites.toggle"));
+                    Assert.False(f.Handled);
+                    Assert.True(CommandBindings.Matches(new KeyEventArgs { Key = Key.F11, Source = source }, "window.fullscreen"));
+                }
+            }
+        }
+        finally { current.SetValue(null, original); }
+    }
+
     // The tunnel changes only event ordering. Every owned family must still use effective bindings and
     // the shared native-editor guard (the source contracts below/RateAndTagSurfaceTests pin the wiring).
     public static IEnumerable<object[]> OwnedCommands() => new[]

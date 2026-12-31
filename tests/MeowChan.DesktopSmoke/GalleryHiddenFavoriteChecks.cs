@@ -222,9 +222,7 @@ internal static class GalleryHiddenFavoriteChecks
                 && viewer.CaptureState().PostId == entry.Post!.PostId, "Viewer lost the exact fixture target/post association.");
             async Task HideAsync()
             {
-                viewer.FocusGallerySurface();
-                viewer.ConfigurePlayback(new(OverlayControls: false, MediaFocus: true));
-                viewer.ConfigurePlayback(new(OverlayControls: true, AutoHideControls: true, MediaFocus: true));
+                await GalleryFavoriteChecks.HideControlsAsync(viewer);
                 await LayoutAsync();
                 Require(!Find<StackPanel>("GalleryOverlayFooter").IsEffectivelyVisible
                     && !Find<ToggleButton>("GalleryFavorite").IsEffectivelyVisible,

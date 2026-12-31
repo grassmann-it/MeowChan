@@ -133,6 +133,8 @@ public sealed class MediaMultiSelectionCommandTests
     [InlineData(Key.Delete, KeyModifiers.None)]
     [InlineData(Key.R, KeyModifiers.None)]
     [InlineData(Key.T, KeyModifiers.Control | KeyModifiers.Shift)]
+    [InlineData(Key.M, KeyModifiers.None)]
+    [InlineData(Key.U, KeyModifiers.None)]
     [InlineData(Key.F, KeyModifiers.None)]
     public void UnavailableBatchShortcutsGiveAVisibleHint(Key key, KeyModifiers modifiers) => MediaTileEnterTests.Run(fixture =>
     {
@@ -143,7 +145,13 @@ public sealed class MediaMultiSelectionCommandTests
         fixture.Page.Presenter!.UpdateChild();
         Assert.Contains(fixture.Page, fixture.Grid.GetVisualAncestors());
         KeyModifiers resolvedModifiers = WithPlatformPrimary(modifiers);
-        fixture.Press(fixture.Container(0), key, resolvedModifiers);
+        var previous = ShortcutService.CurrentSection;
+        try
+        {
+            if (key == Key.F) ShortcutService.Publish(previous.Set("favorites.toggle", [ShortcutGesture.Parse("F")]));
+            fixture.Press(fixture.Container(0), key, resolvedModifiers);
+        }
+        finally { if (key == Key.F) ShortcutService.Publish(previous); }
         Assert.True(fixture.LastHandled, $"The Media grid did not handle {resolvedModifiers} + {key} with two selected tiles.");
         Assert.Equal(MediaMenuReasons.Unavailable, fixture.SelectionNote);
         Assert.Equal(2, fixture.Grid.Selection.Count);

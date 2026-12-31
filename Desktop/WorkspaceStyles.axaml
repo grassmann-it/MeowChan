@@ -2862,7 +2862,12 @@
         <Setter Property="ToolTip.ShowOnDisabled" Value="True" />
     </Style>
     <!-- Gallery "⋯" menu: full-width rows with the shared icon/state chip, label and shortcut. -->
+    <!-- The gallery owns a single scrolling viewport for keyboard navigation and drag targets. -->
+    <Style Selector="FlyoutPresenter.gallery-overflow /template/ ScrollViewer">
+        <Setter Property="VerticalScrollBarVisibility" Value="Disabled" />
+    </Style>
     <Style Selector="FlyoutPresenter.gallery-overflow">
+        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
         <Setter Property="Padding" Value="4" />
         <Setter Property="MinWidth" Value="{DynamicResource MenuFlyoutMinWidth}" />
         <Setter Property="MaxWidth" Value="{DynamicResource MenuFlyoutMaxWidth}" />

@@ -400,7 +400,7 @@ public partial class ArchivePage
             OpenActions.Start(sidebar.EditTagsAsync, "media.tags.edit");
             return true;
         }
-        // The same medium R and M / U / F act on (ReaderMediumAt). With the post card focused, only the tag key, Q and Find similar reach the post's medium: the other
+        // The same medium R and M / U act on (ReaderMediumAt). With the post card focused, only the tag key, Q and Find similar reach the post's medium: the other
         // gestures are the post's own there (copy link, export, folder, T, I).
         bool queue = CommandBindings.Matches(e, "media.queue.add");
         bool similar = CommandBindings.Matches(e, PhotoSimilarityMenu.CommandId);
@@ -718,7 +718,7 @@ public partial class ArchivePage
     /// The one medium a reader key acts on (audit 16.11.2026: R, the rating keys and the media menu's keys asked for a focused thumbnail only, so with the
     /// post card focused, the usual case, R was swallowed and the other keys did nothing): a thumbnail of a post (that file), a row or tile of the Media tab
     /// (it, or the list's selection), a thumbnail of the sidebar's strip (that file), the sidebar (the medium it shows), else the selected post's medium by
-    /// the shared resolver (<see cref="SelectedPostMedium"/>, the one Space, Enter and M / U / F act on). Null while nothing saved is there.
+    /// the shared resolver (<see cref="SelectedPostMedium"/>, the one Space, Enter and M / U act on). Null while nothing saved is there.
     /// </summary>
     /// <param name="selectedPost">False for a key whose gesture also means something for the post itself (Primary+Shift+C copies the post's link, Primary+E
     /// exports the thread, Primary+O opens its folder, T and I): it acts on a medium only when a medium itself has the focus.</param>

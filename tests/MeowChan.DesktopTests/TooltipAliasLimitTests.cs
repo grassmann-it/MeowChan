@@ -82,24 +82,24 @@ public sealed class TooltipAliasLimitTests : IDisposable
         Assert.Equal(new[] { "M" }, CommandCatalog.TooltipGestures("favorites.add", mac, "media", bindings));
         // Without a context nothing is hidden (the catalog's display of the bound gestures).
         Assert.Equal(new[] { "M" }, CommandCatalog.TooltipGestures("favorites.add", mac, null, bindings));
-        // The star's tooltip: the toggle first, then M where M still adds.
-        Assert.Equal(Texts.T("viewer.favorite.add") + " · F", FavoriteKeys.Tooltip(false, "archive", bindings));
+        // The star's tooltip shows M only where it still adds.
+        Assert.Equal(Texts.T("viewer.favorite.add"), FavoriteKeys.Tooltip(false, "archive", bindings));
         Assert.Equal(Texts.T("viewer.favorite.add") + " · M", FavoriteKeys.Tooltip(false, "gallery", bindings));
-        Assert.Equal(Texts.T("viewer.favorite.add") + " · F / M", FavoriteKeys.Tooltip(false, "media", bindings));
+        Assert.Equal(Texts.T("viewer.favorite.add") + " · M", FavoriteKeys.Tooltip(false, "media", bindings));
 
         var find = EffectiveShortcutBindings.Build(
             new ShortcutBindingsSection().Set("reader.find", [ShortcutGesture.Parse("M")]), platform);
         Assert.Equal(new[] { "large-reader" }, EffectiveShortcutBindings.ExecutionContexts("reader.find"));
-        Assert.Equal(Texts.T("viewer.favorite.add") + " · F / M", FavoriteKeys.Tooltip(false, "reader", find));
+        Assert.Equal(Texts.T("viewer.favorite.add") + " · M", FavoriteKeys.Tooltip(false, "reader", find));
 
         var reader = EffectiveShortcutBindings.Build(
             new ShortcutBindingsSection().Set("reader.skip-unavailable-group-member", [ShortcutGesture.Parse("M")]), platform);
-        Assert.Equal(Texts.T("viewer.favorite.add") + " · F", FavoriteKeys.Tooltip(false, "reader", reader));
-        Assert.Equal(Texts.T("viewer.favorite.add") + " · F / M", FavoriteKeys.Tooltip(false, "media", reader));
+        Assert.Equal(Texts.T("viewer.favorite.add"), FavoriteKeys.Tooltip(false, "reader", reader));
+        Assert.Equal(Texts.T("viewer.favorite.add") + " · M", FavoriteKeys.Tooltip(false, "media", reader));
         var media = EffectiveShortcutBindings.Build(
             new ShortcutBindingsSection().Set("media.focus-mode", [ShortcutGesture.Parse("M")]), platform);
-        Assert.Equal(Texts.T("viewer.favorite.add") + " · F", FavoriteKeys.Tooltip(false, "media", media));
-        Assert.Equal(Texts.T("viewer.favorite.add") + " · F / M", FavoriteKeys.Tooltip(false, "reader", media));
+        Assert.Equal(Texts.T("viewer.favorite.add"), FavoriteKeys.Tooltip(false, "media", media));
+        Assert.Equal(Texts.T("viewer.favorite.add") + " · M", FavoriteKeys.Tooltip(false, "reader", media));
     }
 
     [Fact]

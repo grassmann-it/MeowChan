@@ -1331,10 +1331,22 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.DoesNotContain(tile.GetVisualDescendants().OfType<MediaBadgeView>(),
             badge => badge.Name == "InspectorMediaTileFavorite" && badge.IsEffectivelyVisible);
         Assert.True(stage.Focus());
-        KeyGesture toggle = Assert.IsType<KeyGesture>(CommandBindings.Gesture("favorites.toggle"));
-        Press(window, toggle.Key, toggle.KeyModifiers);
+        WindowState before = window.WindowState;
+        Assert.NotEqual(WindowState.FullScreen, before);
+        Press(window, Key.F);
+        Assert.Equal(WindowState.FullScreen, window.WindowState);
+        Assert.False(window.SessionHost.IsFavorite(entry));
+        Assert.True(stage.Focus());
+        Press(window, Key.F);
+        Assert.Equal(before, window.WindowState);
+        Assert.False(window.SessionHost.IsFavorite(entry));
+        Assert.True(stage.Focus());
+        Press(window, Key.M);
         await UntilAsync(downloads, () => window.SessionHost.IsFavorite(entry) && favorite.IsChecked == true,
-            "the stage favorite set by its existing shortcut");
+            "the stage favorite set by M");
+        Press(window, Key.U);
+        await UntilAsync(downloads, () => !window.SessionHost.IsFavorite(entry) && favorite.IsChecked == false,
+            "the stage favorite removed by U");
     }, configure: ConfigureStageBar);
 
     [Fact]
@@ -2054,10 +2066,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     {
         window.FindControl<Button>("MediaNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
-        await page.BuildTask;
-        await page.UserDataTask;
+        // Apply the query while the index loads, so the first presentation already
+        // has the intended filter. Verify that the missing reply really was indexed.
         page.NameFilter.Text = "a.png";
         page.NameFilter.FlushQuery();
+        await page.BuildTask;
+        await page.UserDataTask;
+        await page.PresentTask;
+        Assert.Contains(page.Snapshot!.Entries, entry => entry.PostId == "104");
         await UntilAsync(downloads, () => page.ShownEntries is [{ Name: "a.png" }], "the raster filtered to the original post's image");
         if (!page.IsPanelShown) page.TogglePanelByShortcut();
         page.Grid.SelectedIndex = 0;
@@ -2089,7 +2105,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Press(window, Key.D3);
         await UntilAsync(downloads, () => window.SessionHost.GetMediaRating(key) == 3 && page.PanelRow?.State?.UserRating == 3,
             "the reply's saved rating on the stage");
-        Press(window, Key.F);
+        Press(window, Key.M);
         await UntilAsync(downloads, () => page.PanelRow?.State?.Favorite == MediaLibraryFlag.Yes, "the reply favorited on the stage");
         Assert.Equal("a.png", Assert.Single(page.ShownEntries).Name);
 
@@ -4154,7 +4170,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         MediaStageBar splitBar = Assert.Single(downloads.Find<Grid>("InspectorSplitPane").GetVisualDescendants().OfType<MediaStageBar>());
         Button action = Assert.IsType<Button>(splitBar.RateAndTag);
         Assert.Equal("InspectorSplitRateAndTag", action.Name);
-        Press(window, Key.F);
+        Press(window, Key.M);
         Press(window, Key.D3);
         await UntilAsync(downloads, () => AutomationProperties.GetName(action) is { } name
             && name.Contains(Texts.T("gallery.decision.favorite"), StringComparison.Ordinal)

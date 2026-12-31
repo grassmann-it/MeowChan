@@ -23,7 +23,7 @@ internal static class GalleryPointerFocusChecks
     internal static IInputElement? Focused(TopLevel window) => window.FocusManager?.GetFocusedElement();
 
     /// <summary>A pointer press and release on <paramref name="target"/>, with the focus a pressed Button takes; the reclaim's own deferred step has run when this returns.</summary>
-    internal static async Task ClickAsync(Window window, Control target, PointerType type = PointerType.Mouse)
+    internal static async Task ClickAsync(TopLevel window, Control target, PointerType type = PointerType.Mouse)
     {
         Point center = CenterIn(window, target);
         // A Button raises Click on the release only where the window's hit test finds it under the pointer, and the window hit-tests the
@@ -71,57 +71,64 @@ internal static class GalleryPointerFocusChecks
         target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), root)
         ?? throw new InvalidOperationException("The control has no position in the window: " + target.Name);
 
-    /// <summary>The favourite star and badge of the gallery, the way the review found them: a mouse click, then Space.</summary>
+    /// <summary>The picture heart and the favourite command under More both hand pointer focus back to the picture.</summary>
     internal static async Task CheckFavoriteControlsAsync(MainWindow window, GalleryViewer viewer, Func<bool> saved, Func<Task> settled)
     {
         viewer.ConfigurePlayback(new GalleryPlaybackPreferences { OverlayControls = false, AutoHideControls = false, MediaFocus = false });
-        ToggleButton star = Named<ToggleButton>(viewer, "GalleryFavorite");
-        await Program.WaitUntilAsync(() => star.IsEffectivelyVisible && star.IsEnabled && star.Focusable);
+        ToggleButton heart = Named<ToggleButton>(viewer, "GalleryFavoriteIndicator");
+        await Program.WaitUntilAsync(() => heart.IsEffectivelyVisible && heart.IsEffectivelyEnabled && heart.Focusable && heart.IsHitTestVisible);
         viewer.FocusGallerySurface();
-        bool start = saved();
-        int clicks = 0;
-        void Count(object? _, RoutedEventArgs __) => clicks++;
-        star.Click += Count;
+        await PointerCheckAsync(window, heart, "picture heart");
+
+        bool beforeKey = saved();
+        Require(heart.Focus(NavigationMethod.Tab), "The heart could not take keyboard focus.");
+        await SpaceAsync(window);
+        await settled();
+        Require(saved() != beforeKey && heart.IsChecked == saved(), "Space on the keyboard-focused heart did not toggle the saved state.");
+        Require(ReferenceEquals(Focused(window), heart), "Keyboard activation moved focus off the heart: " + Describe(Focused(window)));
+
+        // The toolbar action moved into More. Open the actual flyout and click its row in the owning pointer root.
+        viewer.FocusGallerySurface();
+        await ClickAsync(window, viewer.OverflowButton);
         try
         {
-            await ClickAsync(window, star);
-            await settled();
-            Require(clicks == 1 && saved() != start, $"A mouse click on the toolbar star did not toggle the favourite once: clicks {clicks}, saved {start} -> {saved()}, hit {Describe(window.InputHitTest(CenterIn(window, star)))}, pressed {star.IsPressed}.");
-            Require(ReferenceEquals(Focused(window), viewer), "A mouse click on the toolbar star left the keys on the star: " + Describe(Focused(window)));
-            await SpaceAsync(window);
-            await settled();
-            Require(clicks == 1 && saved() != start, "Space after the mouse click pressed the star again (the favourite was toggled back).");
-
-            ToggleButton badge = Named<ToggleButton>(viewer, "GalleryFavoriteIndicator");
-            if (badge.IsEffectivelyVisible && badge.IsEnabled && badge.Focusable && badge.IsHitTestVisible)
-            {
-                int badgeClicks = 0;
-                void CountBadge(object? _, RoutedEventArgs __) => badgeClicks++;
-                badge.Click += CountBadge;
-                try
-                {
-                    bool before = saved();
-                    await ClickAsync(window, badge);
-                    await settled();
-                    Require(badgeClicks == 1 && saved() != before, "A mouse click on the favourite badge did not toggle the favourite once.");
-                    Require(ReferenceEquals(Focused(window), viewer), "A mouse click on the favourite badge left the keys on the badge: " + Describe(Focused(window)));
-                    bool after = saved();
-                    await SpaceAsync(window);
-                    await settled();
-                    Require(badgeClicks == 1 && saved() == after, "Space after a click on the favourite badge un-favourited (pressed the badge again).");
-                }
-                finally { badge.Click -= CountBadge; }
-            }
-
-            // Keyboard activation is native: Tab to the star, Space presses it, and the focus stays there.
-            bool beforeKey = saved();
-            Require(star.Focus(NavigationMethod.Tab), "The star could not be focused by keyboard.");
-            await SpaceAsync(window);
-            await settled();
-            Require(saved() != beforeKey, "Space on a keyboard-focused star did not activate it.");
-            Require(ReferenceEquals(Focused(window), star), "Keyboard activation moved the focus off the star: " + Describe(Focused(window)));
+            Button item = viewer.OverflowItems.Single(button => Avalonia.Automation.AutomationProperties.GetAutomationId(button) == "favorites.toggle");
+            await Program.WaitUntilAsync(() => viewer.IsOverflowOpen && viewer.OverflowMenuContent.IsKeyboardFocusWithin
+                && item.IsEffectivelyVisible && item.IsEffectivelyEnabled && item.Bounds.Height > 0);
+            ScrollViewer scroll = item.GetVisualAncestors().OfType<ScrollViewer>().First();
+            await Program.WaitUntilAsync(() => scroll.Viewport.Height > 0 && scroll.Extent.Height >= item.Bounds.Bottom);
+            double center = CenterIn(scroll, item).Y;
+            scroll.Offset = new Vector(scroll.Offset.X, scroll.Offset.Y + center - scroll.Viewport.Height / 2);
+            await FlushAsync();
+            await Program.WaitUntilAsync(() => item.GetVisualAncestors().OfType<ScrollViewer>().All(view =>
+                    item.TranslatePoint(default, view) is { } top && top.Y >= 0 && top.Y + item.Bounds.Height <= view.Viewport.Height),
+                () => string.Join(" / ", item.GetVisualAncestors().OfType<Control>().Select(view =>
+                    $"{view.GetType().Name} {view.Bounds}, target {item.TranslatePoint(default, view)}"
+                    + (view is ScrollViewer s ? $", viewport {s.Viewport}, offset {s.Offset}" : ""))));
+            await PointerCheckAsync(TopLevel.GetTopLevel(item)!, item, "More favorite command");
         }
-        finally { star.Click -= Count; }
+        finally { viewer.SetOverflowOpen(false); }
+
+        async Task PointerCheckAsync(TopLevel root, Button target, string label)
+        {
+            bool before = saved();
+            int clicks = 0;
+            void Count(object? _, RoutedEventArgs __) => clicks++;
+            target.Click += Count;
+            try
+            {
+                await ClickAsync(root, target);
+                await settled();
+                Require(clicks == 1 && saved() != before && heart.IsChecked == saved(),
+                    $"Click on {label}: clicks {clicks}, saved {before} -> {saved()}, checked {heart.IsChecked}.");
+                await Program.WaitUntilAsync(() => !viewer.IsOverflowOpen && ReferenceEquals(Focused(window), viewer),
+                    () => $"After clicking {label}: menu open={viewer.IsOverflowOpen}, focus={Describe(Focused(window))}.");
+                await SpaceAsync(window);
+                await settled();
+                Require(clicks == 1 && saved() != before && heart.IsChecked == saved(), $"Space after clicking {label} changed the favorite.");
+            }
+            finally { target.Click -= Count; }
+        }
     }
 
     /// <summary>The transport of a shown video: a click on a toolbar toggle and on a transport button, the volume slider after its release, then Space.</summary>

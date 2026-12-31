@@ -30,8 +30,7 @@ public sealed class GalleryShortcutSchemeTests : IDisposable
         ("gallery.overlay-autohide-toggle", null), ("gallery.post-overlay-toggle", "Shift+A"),
         // Plain letters: playback and the older actions.
         ("video.loop", "L"), ("video.snapshot", "Shift+S"), ("video.ab-loop", "A"), ("gallery.slideshow-toggle", "Shift+D"),
-        // The global toggle default remains F. The gallery's effective letter table below assigns it to fullscreen.
-        ("favorites.toggle", "F"), ("favorites.remove", "U"), ("media.details", "I"), ("media.queue.add", "Q"),
+        ("favorites.toggle", null), ("favorites.remove", "U"), ("media.details", "I"), ("media.queue.add", "Q"),
         ("media.rating.edit", "R"), ("gallery.show-in-thread", "T"),
         // Revision 20: mute is Shift+M (M adds a favourite; revision 21 removed B as a second "Add favorite" key, see TheFavoriteKeysAreMAndUAndMuteIsShiftM).
         ("video.mute", "Shift+M"),
@@ -167,16 +166,15 @@ public sealed class GalleryShortcutSchemeTests : IDisposable
     [Theory, MemberData(nameof(Platforms))]
     public void TheFavoriteKeysAreMAndUAndMuteIsShiftMInEveryScope(ShortcutPlatform platform)
     {
-        // Tom's decision of 15.11.2026 (revision 20): M adds, U removes, F toggles in the reader, the archive and Media. Revision 51 gives the gallery fullscreen.
+        // Revision 53 keeps M and U consistent across all five media contexts.
         EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(null, platform);
         Assert.Empty(bindings.Issues);
         Assert.Equal(new[] { "M" }, bindings.For("favorites.add").Select(Identity).ToArray()); // revision 21: no second key B
         Assert.Equal(new[] { "U" }, bindings.For("favorites.remove").Select(Identity).ToArray());
-        Assert.Equal(new[] { "F" }, bindings.For("favorites.toggle").Select(Identity).ToArray());
+        Assert.Empty(bindings.For("favorites.toggle"));
         Assert.Equal(new[] { "Shift+M" }, bindings.For("video.mute").Select(Identity).ToArray());
         foreach (string id in GalleryShortcutScheme.FavoriteKeyIds)
-            // W112-73 spec §2: F is "Favorit … des Cursor-Mediums" on the tagging page too; M and U stay as they were.
-            Assert.Equal(id == "favorites.toggle" ? new[] { "archive", "gallery", "media", "reader", "tagging" } : new[] { "archive", "gallery", "media", "reader" },
+            Assert.Equal(new[] { "archive", "gallery", "media", "reader", "tagging" },
                 CommandCatalog.Get(id).ExecutionContexts.Order(StringComparer.Ordinal));
         Assert.Equal(new[] { "gallery", "media", "reader" }, CommandCatalog.Get("video.mute").ExecutionContexts.Order(StringComparer.Ordinal));
         // No other command of any context has plain M or U, nor Shift+M.

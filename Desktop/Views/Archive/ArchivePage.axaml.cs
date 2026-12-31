@@ -263,11 +263,21 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         // Tunnel handlers on one element run in reverse registration order.
         // Enter the focus-decided context BEFORE any page-level shortcut route,
         // including when the reader is embedded (the detached pane has its own host).
-        _pageKeyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, e => e.Source is Visual source && ArchiveReaderPane is { } pane
-            && (ReferenceEquals(source, pane) || pane.IsVisualAncestorOf(source)) ? "reader" : "archive");
+        _pageKeyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, MediaShortcutContext);
         _threadListKeyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(ArchiveListPane, _ => "archive");
         InitializeArchiveIndexDiagnostics();
     }
+    internal string MediaShortcutContext(KeyEventArgs e)
+    {
+        if (e.Source is Visual source)
+        {
+            if (ReferenceEquals(source, ArchiveListPane) || ArchiveListPane.IsVisualAncestorOf(source)) return "archive";
+            if (ArchiveReaderPane is { } pane && (ReferenceEquals(source, pane) || pane.IsVisualAncestorOf(source))
+                || _mediaSidebar is { } sidebar && (ReferenceEquals(source, sidebar) || sidebar.IsVisualAncestorOf(source))) return "reader";
+        }
+        return _largeReader ? "reader" : "archive";
+    }
+
     internal ArchivePage(Func<CancellationToken, Task<ArchiveReader>> openReader,
         Func<ResourceId, bool, Task> setCapture, Action<string> openFolder,
         Func<string, CancellationToken, Task<MediaAssetSnapshot>>? openMedia = null) : this()

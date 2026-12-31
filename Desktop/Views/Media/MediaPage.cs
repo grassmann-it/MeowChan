@@ -1797,7 +1797,7 @@ public sealed partial class MediaPage : UserControl
                 await RemoveSelectionFromQueueAsync();
                 return;
             }
-            // M / U / F: every selected tile (revision 20, MediaPage.FavoriteKeys).
+            // M / U: every selected tile (revision 20, MediaPage.FavoriteKeys).
             if (TryRouteGridFavoriteKey(e)) return;
             // R: the tile the key came from (a focused tile that is not selected becomes the selection, as Enter does), or the selection.
             if (CommandBindings.Matches(e, "media.rating.edit"))

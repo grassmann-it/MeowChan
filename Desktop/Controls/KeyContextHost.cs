@@ -12,7 +12,7 @@ namespace MeowChan.Desktop.Controls;
 
 /// <summary>
 /// Runs every KeyDown handler of a page in the page's execution context (<see cref="EffectiveShortcutBindings.EnterKeyContext"/>), as the gallery's
-/// OnKeyDown does for itself. A default that a saved binding took away only in another context (a saved archive command on F against favorites.toggle)
+/// OnKeyDown does for itself. A default that a saved binding took away only in another context (a saved archive command on M against favorites.add)
 /// then stays active on this page instead of going dead wherever no context is named. The scope opens in a Tunnel handler on the page root, which is
 /// registered first, and closes in a Bubble handler on the root, which is registered once the page is attached, so after the page's own root handlers.
 /// Both see handled events too. A nested key event raised from inside a handler gets its own scope (the closing handler ends the scope of its own event

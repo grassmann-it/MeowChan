@@ -844,7 +844,7 @@ internal static class ReaderInteractionChecks
             Program.CaptureWindow((Window)TopLevel.GetTopLevel(star)!, "smoke-reader-favorite-error.png");
             page.EffectiveArchiveFavorite = _ => marked;
             page.SetArchiveFavoriteAsync = (_, value) => { marked = value; return Task.CompletedTask; };
-            Require(post.IsFocused && Press(post, Key.F).Handled, "F on the focused post did not handle the favorite retry.");
+            Require(post.IsFocused && Press(post, Key.M).Handled, "M on the focused post did not handle the favorite retry.");
             await page.FavoriteKeyTask;
             Require(star.IsChecked == true && !(AutomationProperties.GetName(star) ?? string.Empty).Contains("denied"), "The next successful favorite action did not clear the failure.");
         }

@@ -47,7 +47,9 @@ public sealed class SingleKeySwitchTests
         Assert.Empty(off.Issues);
         foreach (var command in CommandCatalog.All)
             Assert.DoesNotContain(off.For(command.Id), EffectiveShortcutBindings.IsSingleCharacterKey);
-        foreach (string id in new[] { "favorites.toggle", "favorites.add", "favorites.remove", "video.mute", "gallery.context-toggle", "gallery.show-in-thread",
+        Assert.Empty(on.For("favorites.toggle"));
+        Assert.Empty(off.For("favorites.toggle"));
+        foreach (string id in new[] { "favorites.add", "favorites.remove", "video.mute", "gallery.context-toggle", "gallery.show-in-thread",
             "gallery.actual-size", "gallery.zoom-in", "gallery.zoom-out" })
         {
             Assert.NotEmpty(on.For(id));

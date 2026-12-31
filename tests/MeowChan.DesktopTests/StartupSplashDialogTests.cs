@@ -96,7 +96,7 @@ public sealed class StartupSplashDialogTests : IDisposable
                     return text.Text![2..];
                 }).ToArray();
                 Assert.Equal(
-                    ["F for fullscreen in the gallery", "X and C change the video speed", "Sidebars open on wide pages", "Fixes for gallery, favorites and settings"],
+                    ["F for fullscreen, M and U for favorites", "X and C change the video speed", "Sidebars open on wide pages", "Fixes for gallery, favorites and settings"],
                     titles);
                 Assert.Equal(titles, changelogTitles.Where(title => title != null && titles.Contains(title)));
 

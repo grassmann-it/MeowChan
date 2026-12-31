@@ -117,7 +117,8 @@ public partial class ArchivePage
                 ReadFilenamePreviewsAsync, _ => CanShowArchiveDialogMedia,
                 _thumbnailGate, ArchiveDialogFit?.Invoke(), ArchiveDialogVideo,
                 (hit, token) => ReadArchiveDialogTitleAsync(hit.Thread, hit.CatalogThreadRevision, token));
-            dialog.Stage.IsFavorite = IsArchiveFavorite;
+            dialog.Stage.IsFavorite = EffectiveArchiveFavorite ?? IsArchiveFavorite;
+            dialog.Stage.SetFavoriteAsync = SetArchiveFavoriteAsync;
             dialog.Stage.ToggleFavoriteAsync = ToggleArchiveFavoriteAsync;
             if (GetMediaRating is { } readRating)
                 dialog.Stage.ReadRating = entry => readRating(MeowChan.Favorites.FavoriteAssetKey.From(entry.Key.Thread, entry.Asset));

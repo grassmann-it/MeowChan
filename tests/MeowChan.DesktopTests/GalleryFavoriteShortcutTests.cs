@@ -26,13 +26,13 @@ public sealed class GalleryFavoriteShortcutTests : IDisposable
         Assert.Equal(everywhere, add.Scope);
         Assert.Equal(everywhere, remove.Scope);
         Assert.Equal(everywhere, CommandCatalog.Get("favorites.toggle").Scope);
-        string[] contexts = { "archive", "gallery", "media", "reader" };
+        string[] contexts = { "archive", "gallery", "media", "reader", "tagging" };
         Assert.Equal(contexts, add.ExecutionContexts.Order(StringComparer.Ordinal));
         Assert.Equal(contexts, remove.ExecutionContexts.Order(StringComparer.Ordinal));
 
         var bindings = EffectiveShortcutBindings.Build(new(), platform);
         Assert.Empty(bindings.Issues);
-        // M adds, U removes, F toggles outside the gallery; B (revision 13's "add") went in revision 21 (Tom's decision #132); mute moved to Shift+M.
+        // M adds, U removes, F switches fullscreen; B (revision 13's "add") went in revision 21 (Tom's decision #132); mute moved to Shift+M.
         Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.M }, "favorites.add"));
         Assert.False(bindings.Matches(new KeyEventArgs { Key = Key.B }, "favorites.add"));
         Assert.Equal(new[] { "M" }, bindings.For("favorites.add").Select(gesture => gesture.Key).ToArray());
@@ -45,8 +45,10 @@ public sealed class GalleryFavoriteShortcutTests : IDisposable
         Assert.True(bindings.Matches(f, "window.fullscreen", "gallery"));
         foreach (string context in new[] { "reader", "media", "archive", "tagging" })
         {
-            Assert.True(bindings.Matches(f, "favorites.toggle", context), context);
-            Assert.False(bindings.Matches(f, "window.fullscreen", context), context);
+            Assert.False(bindings.Matches(f, "favorites.toggle", context), context);
+            Assert.True(bindings.Matches(f, "window.fullscreen", context), context);
+            Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.M }, "favorites.add", context), context);
+            Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.U }, "favorites.remove", context), context);
         }
         Assert.False(bindings.Matches(new KeyEventArgs { Key = Key.M }, "favorites.toggle"));
     }
@@ -75,10 +77,14 @@ public sealed class GalleryFavoriteShortcutTests : IDisposable
         var migrated = Load(profile);
         Assert.True(migrated.Matches(f, "window.fullscreen", "gallery"));
         Assert.False(migrated.Matches(f, "favorites.toggle", "gallery"));
-        Assert.True(migrated.Matches(f, "favorites.toggle", "reader"));
+        Assert.True(migrated.Matches(f, "window.fullscreen", "reader"));
 
         var frozen = Load(profile.Set("favorites.toggle", [ShortcutGesture.Parse("F"), ShortcutGesture.Parse("G")]));
-        Assert.True(frozen.Matches(f, "favorites.toggle", "gallery"));
+        foreach (string context in new[] { "gallery", "media", "reader", "archive", "tagging" })
+        {
+            Assert.True(frozen.Matches(f, "favorites.toggle", context));
+            Assert.False(frozen.Matches(f, "window.fullscreen", context));
+        }
         Assert.True(frozen.Matches(g, "favorites.toggle", "gallery"));
         Assert.False(frozen.Matches(f, "window.fullscreen", "gallery"));
         Assert.Contains(frozen.Issues, issue => issue.CommandId == "window.fullscreen"
@@ -90,7 +96,7 @@ public sealed class GalleryFavoriteShortcutTests : IDisposable
         var taken = Load(profile.Set("gallery.close", [ShortcutGesture.Parse("F")]));
         Assert.True(taken.Matches(f, "gallery.close", "gallery"));
         Assert.False(taken.Matches(f, "window.fullscreen", "gallery"));
-        Assert.True(taken.Matches(f, "favorites.toggle", "reader"));
+        Assert.True(taken.Matches(f, "window.fullscreen", "reader"));
 
         var walk = Load(profile.Set(TagKeyScope.Skip, [ShortcutGesture.Parse("F")]));
         Assert.True(walk.Matches(f, TagKeyScope.Skip, TagKeyScope.WalkContext));
