@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Platform;
@@ -25,6 +26,53 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class ComboBoxThemeQuickWinTests
 {
+    [Fact]
+    public void F4AndKeyboardScrollOnlyTheListAndScrollingThePageDismissesIt() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TransientPopupPolicy.Install();
+        string[] choices = Enumerable.Range(1, 60).Select(number => $"Choice {number}").ToArray();
+        ComboBox combo = new() { ItemsSource = choices, SelectedIndex = 0, MaxDropDownHeight = 150, Width = 260 };
+        ScrollViewer page = new()
+        {
+            Content = new StackPanel { Children = { new Border { Height = 220 }, combo, new Border { Height = 700 } } }
+        };
+        Window window = new() { Width = 420, Height = 320, Content = page, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+            Assert.True(combo.Focus(NavigationMethod.Tab));
+            ContextGestures.CommitRender(window);
+            Vector initial = page.Offset;
+            void Press(PhysicalKey key)
+            {
+                Control focus = Assert.IsAssignableFrom<Control>(window.FocusManager!.GetFocusedElement());
+                TopLevel root = TopLevel.GetTopLevel(focus)!;
+                root.KeyPressQwerty(key, RawInputModifiers.None);
+                root.KeyReleaseQwerty(key, RawInputModifiers.None);
+                ContextGestures.Settle(root);
+                ContextGestures.CommitRender(window);
+                Assert.True(combo.IsDropDownOpen);
+                Assert.Equal(initial, page.Offset);
+            }
+            Press(PhysicalKey.F4);
+            for (int i = 1; i < choices.Length; i++) Press(PhysicalKey.ArrowDown);
+            ComboBoxItem last = Assert.IsType<ComboBoxItem>(combo.ContainerFromIndex(choices.Length - 1));
+            Assert.True(last.IsKeyboardFocusWithin);
+            ScrollViewer list = last.GetVisualAncestors().OfType<ScrollViewer>().First();
+            Assert.NotSame(page, list);
+            Assert.True(list.Offset.Y > 0);
+            page.Offset = new Vector(0, initial.Y + 40);
+            ContextGestures.Settle(window);
+            ContextGestures.CommitRender(window);
+            Assert.True(page.Offset.Y > initial.Y);
+            Assert.False(combo.IsDropDownOpen);
+        }
+        finally { window.Close(); }
+    });
+
     private static readonly PropertyInfo? CursorPlatformImpl =
         typeof(Cursor).GetProperty("PlatformImpl", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
 

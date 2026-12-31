@@ -67,10 +67,15 @@ internal static class TransientPopupPolicy
             if (Tiles.TryGetValue(tile, out var existing)) return;
             Tiles.Add(tile, new TransientHover(tile, over => tile.Classes.Set("transient-pointer-over", over)));
         });
-        // Focus in a list that just opened asks to be scrolled into view, and that request also reaches the scroll area behind the
-        // popup. The page would move under the open popup, and PopupLease would close it at once.
-        Control.RequestBringIntoViewEvent.AddClassHandler<PopupRoot>((_, request) => request.Handled = true);
-        Control.RequestBringIntoViewEvent.AddClassHandler<OverlayPopupHost>((_, request) => request.Handled = true);
+        // The focused entry of a drop-down that just opened asks to be scrolled into view, and that request also reaches the scroll area
+        // behind it. The page would move under the open list, and PopupLease would close it at once. The list's own scrolling has
+        // answered the request before it gets here; other popups are left alone.
+        Control.RequestBringIntoViewEvent.AddClassHandler<Popup>((popup, request) =>
+        {
+            if (popup.TemplatedParent is ComboBox { IsDropDownOpen: true } && popup.Child is { } child
+                && request.TargetObject is Visual target && (ReferenceEquals(child, target) || child.IsVisualAncestorOf(target)))
+                request.Handled = true;
+        });
         Popup.IsOpenProperty.Changed.AddClassHandler<Popup>((popup, change) =>
         {
             if (Popups.TryGetValue(popup, out var previous)) { Popups.Remove(popup); previous.Dispose(); }
