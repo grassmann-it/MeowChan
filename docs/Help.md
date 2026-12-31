@@ -24,9 +24,9 @@ Sichere Profil und Medienordner, bevor du 1.2.2 zum ersten Mal startest.
 For local images and downloaded originals, see
 [Managed images and the trash](#managed-images-and-the-trash).
 
-The supplied payload contains **22 plugins**, including **17 source-plugin entries**
+The supplied payload contains **23 plugins**, including **18 source-plugin entries**
 and **5 image filters**. It includes
-**15 editable example/filter source files** and the
+**16 editable example/filter source files** and the
 [Szurubooru instance template](../plugins/Official/Szurubooru/README.md).
 See the [packaged inventory](plugins/README.md#packaged-inventory) for the split;
 the entry count is not a count of usable or enabled sources. Open **Plugins**
@@ -35,6 +35,8 @@ and select a plugin to see its purpose, status and actions. See
 [the shared page](#sources-and-plugins). The [plugin guide](plugins/README.md)
 and [first-session recipe](plugins/using-plugins.md#first-session) explain the
 supplied examples and how to add a trusted source file.
+
+The new Experimental imageboards plugin supports board and thread links for 30 sites, including Kissu Legacy, TVchan, Rainchan and Wapchan. New profiles enable them by default. After an upgrade, enable individual sites in **Sources**. [Supported sites and limitations](../plugins/Examples/ExperimentalImageboards/README.md)
 
 1.0 includes [search filters and saved searches](#archive-filters-and-saved-searches),
 [reader groups](#reader-groups), [post bookmarks and notes](#post-bookmarks-and-notes),
@@ -1864,10 +1866,10 @@ beenden die Beobachtung bei gemeldetem Archivstatus automatisch).
 Adding a matching URL for a disabled Beta or experimental imageboard source
 offers activation (**Beta:** SushiChan, Uboachan, Dobrochan Refuge, ZZZchan,
 BBW-Chan, CapybaraChan; **Experimental:** 2ch / Двач, Kohlchan, Leftypol,
-Wizchan, Endchan, Magrathea, 7chan, 8chan.moe, Fchan).
+Wizchan, Endchan, Magrathea, 7chan, 8chan.moe, Fchan and the 30 sites in Experimental imageboards).
 For Kohlchan, Wizchan, Endchan, Magrathea, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe and Fchan,
 **Activate and allow differences** also explicitly permits provider size/MD5
-mismatches for that profile and source. 2ch, Uboachan, ZZZchan, SushiChan and Dobrochan Refuge have
+mismatches for that profile and source. 2ch, Uboachan, ZZZchan, SushiChan, Dobrochan Refuge and the 30 new imageboards have
 strict checks and no mismatch permission (confirming uses **Activate source** only).
 Manual **Enable plugin** or toggling a site switch grants no
 exception. Review or revoke the permission in the source details of **Plugins**; retry earlier failed
@@ -1880,11 +1882,11 @@ readable under **Developer details → Original declaration**. See the
 für eine deaktivierte Beta- oder experimentelle Chan-Quelle bietet MeowChan die
 Aktivierung an (**Beta:** SushiChan, Uboachan, Dobrochan Refuge, ZZZchan,
 BBW-Chan, CapybaraChan; **Experimentell:** 2ch / Двач, Kohlchan, Leftypol,
-Wizchan, Endchan, Magrathea, 7chan, 8chan.moe, Fchan). Für Kohlchan, Wizchan,
+Wizchan, Endchan, Magrathea, 7chan, 8chan.moe, Fchan und die 30 Seiten im Plugin „Experimental imageboards“). Für Kohlchan, Wizchan,
 Endchan, Magrathea, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe und Fchan
 erlaubt **Aktivieren und Abweichungen erlauben** zusätzlich ausdrücklich
 abweichende Anbietergrößen/-MD5 in diesem Profil. 2ch, Uboachan, ZZZchan,
-SushiChan und Dobrochan Refuge prüfen strikt ohne Abweichungsfreigabe (nur
+SushiChan, Dobrochan Refuge und die 30 neuen Quellen prüfen strikt ohne Abweichungsfreigabe (nur
 **Quelle aktivieren**). Manuelles **Plugin aktivieren** oder der
 Website-Schalter erteilt keine Ausnahme. Bestehende Profilentscheidungen bleiben
 bei Stufenwechseln unverändert, und jede für einen geprüften Build ersetzte
@@ -1934,10 +1936,10 @@ Alt+Left (Command+Left on macOS) return to the same Media view with its filters,
 order, selection and scroll position. A tile that is no longer shown there is named
 in a note, not replaced by another one. A file without a post offers no jump.
 
-In the gallery, the Reader and its media sidebar, Archive and Media, **M** adds a
-favorite and **U** removes it. **F** toggles favorites in the Reader, Archive,
-Media and Tagging. In the gallery **F** toggles window fullscreen and **Shift+D**
-starts or pauses the slideshow.
+In the gallery, Reader, Archive, Media, Tagging and the media preview in
+Downloads, **F** toggles fullscreen. **M** adds a favorite and **U** removes it.
+You can assign your own key to **Add / remove favorite** in Settings.
+In the gallery **Shift+D** starts or pauses the slideshow.
 In the gallery and on the Media page, **I** opens the media
 details, **R** the rating, **Ctrl+E** the export of the original and **Ctrl+O** the
 file in its folder. In the Reader, **F3** and
@@ -2192,7 +2194,7 @@ Some defaults differ from Windows and Linux because macOS expects them that way:
 ⌘⌫ (the delete key above Return) removes from the watch list, ⌘⇧⌫ deletes
 permanently, ⌘I shows details, ⌘⌥R checks now, ⌘⌥⇧R retries missing media, ⌘⌥← and
 ⌘⌥→ page, ⌘← goes back, ⌘G and ⌘⇧G find next and previous, ⌘M minimizes, ⌘W
-closes the window, ⌘Q quits MeowChan, and ⌃⌘F toggles fullscreen. In the local gallery, plain **F** also toggles
+closes the window, ⌘Q quits MeowChan, and ⌃⌘F toggles fullscreen. In media views, plain **F** also toggles
 fullscreen without conflicting with a system or menu shortcut. The keyboard
 help opens with ⌘⇧? or ⇧? as well as F1. The
 Windows and Linux keys (⌦, F5, F11 …) stay as additional bindings, so no action is
@@ -4807,7 +4809,7 @@ Keys act on what has the focus: a focused medium (the sidebar picture or video, 
 thumbnail, a picture or video inside a post) gets the medium's commands, a focused post
 the post's commands. There is no extra modifier key for this.
 
-- **Media actions work from both.** Favorite (**F**, **M**, **U**), rating and tags
+- **Media actions work from both.** **F** toggles fullscreen. Favorites (**M**, **U**), ratings and tags
   (**R**, **1** to **5**, **0**, **Ctrl+Shift+T**) act on the focused
   medium or, from a post, on the post's medium. In the Reader the video keys do the
   same: **Space**, **Shift+M** (mute), **L** (repeat), **,** and **.** (seek step),

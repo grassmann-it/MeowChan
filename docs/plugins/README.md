@@ -36,6 +36,7 @@ editable `.cs` file; there is no separate documentation copy to keep in sync.
 | --- | --- | --- |
 | [VichanFamily.cs](../../plugins/Examples/VichanFamily/VichanFamily.cs) · [sites, notes and evidence](../../plugins/Examples/VichanFamily/README.md) | One engine-family plugin for several sites: a site table with per-site hosts, routes and evidence-backed quirks; thread/catalog parsing, field presence, ordered primary/additional files, validators | Lainchan, Leftypol, SushiChan, Uboachan, Wizchan and Dobrochan Refuge. See the site notes for evidence and limits. |
 | [Kohlchan.cs](../../plugins/Examples/Kohlchan/Kohlchan.cs) · [notes and evidence](../../plugins/Examples/Kohlchan/README.md) | LynxChan OP/reply shape, multiple files, original paths, final archived snapshot | Source plugin; catalog coverage remains limited; see provider notes for evidence and limits |
+| [ExperimentalImageboards.cs](../../plugins/Examples/ExperimentalImageboards/ExperimentalImageboards.cs) · [evidence and limits](../../plugins/Examples/ExperimentalImageboards/README.md) | Board and thread JSON from 30 sites, explicit origin and attachment checks | Experimental and read-only |
 | [JschanFamily.cs](../../plugins/Examples/JschanFamily/JschanFamily.cs) · [sites, notes and evidence](../../plugins/Examples/JschanFamily/README.md) | Engine family for jschan sites: JSON root opener and replies, provider SHA-256 and size | Source plugin for ZZZchan; see the site notes for evidence and limits |
 | [Endchan.cs](../../plugins/Examples/Endchan/Endchan.cs) · [notes and evidence](../../plugins/Examples/Endchan/README.md) | SDK-only plugin with separate sources and JSON parsers: LynxChan OP/replies for `endchan.net`, lynxphp catalog/thread JSON for `magrathea.endchan.net`; both map original-media metadata | Source plugin; see provider notes for evidence and limits |
 | [ImageDimensionsFilter.cs](../../plugins/Examples/ImageDimensionsFilter/ImageDimensionsFilter.cs) | Scoped rule schema, domain validation, token-based original-byte reads | Static JPEG/PNG dimensions and aspect ratio; no OCR or general image decoding |
@@ -45,15 +46,15 @@ editable `.cs` file; there is no separate documentation copy to keep in sync.
 
 ## Packaged inventory
 
-The package contains **22 plugins**, including **17 source-plugin entries** and
-**5 image filters**, with **15 editable example/filter source files** and one editable instance template.
+The package contains **23 plugins**, including **18 source-plugin entries** and
+**5 image filters**, with **16 editable example/filter source files** and one editable instance template.
 
 | Delivery group | Plugin bundles | Source-plugin entries | Image filters | Editable `.cs` files |
 | --- | --- | --- | --- | --- |
 | Official | 7 | 7 | 0 | 0 |
-| Examples / filters | 15 | 10 | 5 | 15 |
+| Examples / filters | 16 | 11 | 5 | 16 |
 | Instance templates | 0 | 0 | 0 | 1 |
-| **Total** | **22** | **17** | **5** | **16** |
+| **Total** | **23** | **18** | **5** | **17** |
 
 Each bundle has one `.plugin.json` manifest under `plugins/` and one assembly
 under `plugins/assemblies/`. The `plugins/sources/` directory holds the editable examples and filters
@@ -61,12 +62,12 @@ alongside the [Szurubooru instance template](../../plugins/Official/Szurubooru/R
 The prebuilt official implementations are available in the repository for
 [authoring and local builds](../../plugins/Official/README.md#authoring-and-local-builds).
 
-The source-plugin count includes 12 board and thread entries and five Booru
+The source-plugin count includes 13 board and thread entries and five Booru
 entries for post search. The five Booru bundles serve nine sites: Danbooru and
 AIBooru, e621 and e926, Safebooru.org and Gelbooru.com, Konachan and yande.re,
-and Derpibooru. Two of the board and thread entries are engine families that serve
-several sites with their own source IDs: the vichan family (Lainchan, Leftypol,
-SushiChan, Uboachan, Wizchan, Dobrochan Refuge) and the jschan family (ZZZchan). The other example
+and Derpibooru. Three board plugins provide site switches. They are the vichan family (Lainchan, Leftypol,
+SushiChan, Uboachan, Wizchan and Dobrochan Refuge), the jschan family (ZZZchan)
+and Experimental imageboards (30 sites, including Kissu Legacy and TVchan). The other example
 sources are Kohlchan, Endchan (with magrathea.endchan.net as a separate source of the same plugin), 2ch / Двач, 7chan, BBW-Chan, CapybaraChan,
 8chan.moe and Fchan. Filters are Image dimensions,
 File rules, Hash blocklist, Animation format and PNG metadata; see the

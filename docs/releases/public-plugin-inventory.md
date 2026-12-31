@@ -1,8 +1,8 @@
 # Public desktop plugin inventory
 
 The MeowChan 1.2.2 build uses an explicit allowlist for the public desktop package.
-The package contains exactly the 22 bundle identities below, their generated
-manifests and assemblies, and 16 editable source files.
+The package contains exactly the 23 bundle identities below, their generated
+manifests and assemblies, and 17 editable source files.
 The official post-search bundles provide Danbooru and AIBooru (Danbooru), e621 and e926,
 Safebooru.org and Gelbooru.com (Gelbooru 0.2), Konachan and yande.re (Moebooru), and Derpibooru (Philomena).
 
@@ -30,6 +30,7 @@ Every row produces `plugins/<identity>.plugin.json` and
 | Examples / filters | `MeowChan.PngMetadataFilter` |
 | Examples / filters | `MeowChan.Plugin.Dvach` |
 | Examples / filters | `MeowChan.Plugin.JschanFamily` |
+| Examples / filters | `MeowChan.Plugin.ExperimentalImageboards` |
 | Examples / filters | `MeowChan.Plugin.SevenChan` |
 | Examples / filters | `MeowChan.Plugin.BbwChan` |
 | Examples / filters | `MeowChan.Plugin.CapybaraChan` |
@@ -43,12 +44,12 @@ symlinked, special or build-output files.
 
 ## Editable source files
 
-The package copies 15 editable example/filter source files and one instance
+The package copies 16 editable example/filter source files and one instance
 template (`Szurubooru.cs`) to `plugins/sources/` for the delivered compiler.
 
 `VichanFamily.cs`, `Kohlchan.cs`, `ImageDimensionsFilter.cs`, `Endchan.cs`,
 `FileRulesFilter.cs`, `HashBlocklistFilter.cs`, `AnimationFormatFilter.cs`,
-`PngMetadataFilter.cs`, `Dvach.cs`, `JschanFamily.cs`, `SevenChan.cs`,
+`PngMetadataFilter.cs`, `Dvach.cs`, `JschanFamily.cs`, `ExperimentalImageboards.cs`, `SevenChan.cs`,
 `BbwChan.cs`, `CapybaraChan.cs`, `EightchanMoe.cs`,
 `Fchan.cs`.
 

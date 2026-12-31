@@ -4,8 +4,8 @@ Reclassifying a bundled source requires documented evidence for that exact build
 and a decision on how existing profiles retain their plugin selections, site
 switches and permissions.
 
-Scope: the 27 registerable sources across the 17 bundled source-plugin entries
-(12 Chan adapters with 18 sources and 5 Booru adapters with 9 sources), plus the
+Scope: the 57 registerable sources across the 18 bundled source-plugin entries
+(13 Chan adapters with 48 sources and 5 Booru adapters with 9 sources), plus the
 separate Szurubooru instance template. **Stable** and **Beta** describe MeowChan's
 verified adapter coverage for the shipped build. Both tiers require the usual
 permissions and run in the plugin worker.
@@ -18,7 +18,7 @@ permissions and run in the plugin worker.
 | --- | --- | --- | --- |
 | **Stable** | Checked against the declared API and error contract for its offered scope. No Beta/Experimental warning badge. | **Boorus:** provider-specific fixtures plus verified worker, original-queue and restart paths with exact size and MD5 verification. **Chans:** existing unlabelled defaults (`4chan`, `8kun`, `Lainchan`) continue without a label; promoting any previously marked Chan requires the full S1–S6 packaged two-run protocol below. | **Boorus (4):** Danbooru, AIBooru, e621, e926. **Unlabelled Chans (3):** 4chan, 8kun, Lainchan. |
 | **Beta** | Intermediate tier: structured API/JSON parsing works for documented parts of the workflow, with a concise localized hint naming the concrete limit. | Uses a structured protocol/API contract (not HTML-only scraping and not blocked by mandatory challenge/login gates), has **no** observed provider size/MD5 contradiction requiring an integrity exception, and displays a source-specific scope/limit hint in all twelve UI languages. Remains **Beta** while either functional/verification limits remain (missing DAPI original file size, SHA-512 instead of MD5, withheld watchers, reconstructed fixture media hosts) or the full S1–S6 packaged two-run / real-process-restart Chan series is still open. | **Boorus (5):** Konachan, yande.re, Safebooru.org, Gelbooru.com, Derpibooru. **Chans (6):** SushiChan, Uboachan, Dobrochan Refuge, ZZZchan, BBW-Chan, CapybaraChan. |
-| **Experimental** | Not yet broadly verified, blocked by known integrity contradictions, fragile HTML scraping, active challenge gates, or user-configured external instances. | Kept for sources whose delivered originals contradict provider size/MD5 metadata (requiring an explicit personal exception), combined archive/transport gaps (`2ch`), young special backend paths (`Magrathea`), HTML-only parsers (`7chan`, `Fchan`), challenge-gated APIs (`8chan.moe`) or external self-hosted templates (`Szurubooru`). | **Chans (9):** 2ch / Двач, Kohlchan, Leftypol, Wizchan, Endchan, Magrathea, 7chan, 8chan.moe, Fchan. **Template (1):** Szurubooru. |
+| **Experimental** | Not yet broadly verified, blocked by known integrity contradictions, fragile HTML scraping, active challenge gates, or user-configured external instances. | Kept for sources whose delivered originals contradict provider size/MD5 metadata (requiring an explicit personal exception), combined archive/transport gaps (`2ch`), young special backend paths (`Magrathea`), HTML-only parsers (`7chan`, `Fchan`), challenge-gated APIs (`8chan.moe`) or external self-hosted templates (`Szurubooru`). | **Chans (39):** 30 sites in [Experimental imageboards](../../plugins/Examples/ExperimentalImageboards/README.md), 2ch / Двач, Kohlchan, Leftypol, Wizchan, Endchan, Magrathea, 7chan, 8chan.moe, Fchan. **Template (1):** Szurubooru. |
 
 A separate non-source function recommendation applies to `yt-dlp` single-video
 import (**Beta**: requires a separately installed `yt-dlp`, supported websites
@@ -32,9 +32,9 @@ not loosen integrity checks or alter existing profiles by accident.
 
 | Switch | Where | Effect today |
 | --- | --- | --- |
-| Declared maturity | `Maturity = SourceMaturity.Experimental` in `SourceDescription` (15 Chan IDs, 8 Booru IDs and the configured Szurubooru template; `4chan`, `8kun`, `Lainchan` and `Derpibooru` declare `Unspecified`) | Raw wire contract only knows `Unspecified = 0` and `Experimental = 1`; changing it changes the assembly and execution revision. For a display-only release, host-owned presentation evidence overrides the label for the exact delivered build without altering plugin bytes. |
+| Declared maturity | `Maturity = SourceMaturity.Experimental` in `SourceDescription` (45 Chan IDs, 8 Booru IDs and the configured Szurubooru template; `4chan`, `8kun`, `Lainchan` and `Derpibooru` declare `Unspecified`) | Raw wire contract only knows `Unspecified = 0` and `Experimental = 1`; changing it changes the assembly and execution revision. For a display-only release, host-owned presentation evidence overrides the label for the exact delivered build without altering plugin bytes. |
 | Host opt-in list | `Desktop/ExperimentalSourceActivationPolicy.cs` (Chan owner/source IDs including family tables, Magrathea under Endchan, and historical single-site IDs) | Controls default off-state on profiles without bundled defaults, the URL activation dialog flow, and the strict/mismatch split below. Kept unchanged for display-only promotions so saved user choices and defaults stay identical. |
-| Integrity policy | Same file: `IsStrictExperimentalSource` (**2ch, Uboachan, ZZZchan, SushiChan, Dobrochan Refuge** — 5 strict sources) and `RequestsMismatchPermission` (the remaining listed Chans) | Strict: no size/MD5 exception can be granted, and any saved grant is ignored. Others: URL activation may ask for an explicit profile/source mismatch exception. |
+| Integrity policy | Same file: `IsStrictExperimentalSource` (**2ch, Uboachan, ZZZchan, SushiChan, Dobrochan Refuge and all sites in Experimental imageboards** — 35 strict sources) and `RequestsMismatchPermission` (the remaining listed Chans) | Strict: no size/MD5 exception can be granted, and any saved grant is ignored. Others: URL activation may ask for an explicit profile/source mismatch exception. |
 
 Two consequences for promotions and future adapter releases:
 

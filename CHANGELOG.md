@@ -4,10 +4,10 @@
 
 ### Highlights
 
-- **F for fullscreen in the gallery**
-  **F** toggles fullscreen in the media viewer. Use **M** to add a favorite and
-  **U** to remove it. In the Reader, Media, Archive and Tagging, **F** still
-  toggles favorites.
+- **F for fullscreen, M and U for favorites**
+  Press **F** to enter or leave fullscreen in the gallery, Reader, Media,
+  Archive, Tagging and the media preview in Downloads. **M** adds a favorite
+  and **U** removes it. Custom shortcuts stay in place.
 - **X and C change the video speed**
   **X** slows a video down and **C** speeds it up in the gallery, the Reader,
   Media, Booru, Tagging, Downloads and media dialogs. Your own shortcuts
@@ -20,8 +20,12 @@
 
 ### Added
 
-- **F** toggles fullscreen in the media viewer. Use **M** to add a favorite and
-  **U** to remove it.
+- **30 experimental imageboards** support board and thread links, including
+  Kissu Legacy, TVchan, Rainchan and Wapchan. New profiles enable them by
+  default. After an upgrade, enable individual sites in Sources.
+- **F** toggles fullscreen in the gallery and wherever it previously toggled
+  a media favorite. **M** adds a favorite and **U** removes it. You can still
+  assign a custom shortcut to toggle a favorite.
 
 ### Improved
 

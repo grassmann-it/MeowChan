@@ -8,9 +8,9 @@ are required for the corresponding plugin operations. See
 ## First session
 
 1. Open **Plugins** from the app menu or footer (under **More** in compact views).
-   The package contains **22 plugins**, including **17 source-plugin entries**
-   and **5 image filters**, with **15 editable example/filter source files**.
-   This includes seven prebuilt official plugins and 15 example/filter plugins.
+   The package contains **23 plugins**, including **18 source-plugin entries**
+   and **5 image filters**, with **16 editable example/filter source files**.
+   This includes seven prebuilt official plugins and 16 example/filter plugins.
    The editable examples, filters and [Szurubooru instance template](../../plugins/Official/Szurubooru/README.md)
    are delivered under `plugins/sources/`. See the [packaging split](README.md#packaged-inventory)
    and [official authoring steps](../../plugins/Official/README.md#authoring-and-local-builds).
@@ -124,7 +124,7 @@ MeowChan distinguishes three presentation tiers for verified bundled builds
 
 - **Stable:** Danbooru, AIBooru, e621 and e926 (4chan, 8kun and Lainchan continue without a maturity badge).
 - **Beta:** Konachan, yande.re, Safebooru.org, Gelbooru.com and Derpibooru (Boorus), plus **SushiChan**, **Uboachan**, **Dobrochan Refuge**, **ZZZchan**, **BBW-Chan** and **CapybaraChan** (imageboards). Each Beta source displays a localized short hint naming its boundary (for example, no archive retrieval on SushiChan/ZZZchan, per-file hash checks on Uboachan, `/vichan` path on Dobrochan Refuge, `.link` host and partial catalog pages on BBW-Chan, direct board input without webring on CapybaraChan, or missing original size/MD5 on DAPI/Derpibooru).
-- **Experimental:** **2ch / Двач**, **Kohlchan**, **Leftypol**, **Wizchan**, **Endchan**, **Magrathea** (`magrathea.endchan.net`, a source of the Endchan plugin with its own source ID), **7chan**, **8chan.moe**, **Fchan**, and the separate **Szurubooru** instance template.
+- **Experimental:** the 30 sites in **Experimental imageboards**, **2ch / Двач**, **Kohlchan**, **Leftypol**, **Wizchan**, **Endchan**, **Magrathea** (`magrathea.endchan.net`, a source of the Endchan plugin with its own source ID), **7chan**, **8chan.moe**, **Fchan**, and the separate **Szurubooru** instance template.
 
 Display tiers do **not** rewrite existing profiles, disable active sources,
 override saved on/off switches, or relax size/MD5 integrity checks. Outdated
@@ -158,6 +158,8 @@ Endchan to Magrathea.
 
 ### Family plugins and source switches
 
+The new Experimental imageboards plugin supports board and thread links for 30 sites, including Kissu Legacy, TVchan, Rainchan and Wapchan. New profiles enable them by default. After an upgrade, enable individual sites in **Sources**. [List of supported sites](../../plugins/Examples/ExperimentalImageboards/README.md)
+
 Wizchan, Leftypol, Uboachan, SushiChan and Dobrochan Refuge (with Lainchan) are sites of the
 **vichan family** plugin, ZZZchan of the **jschan family** plugin. A family
 plugin is on by default and is the master switch for all of its sites; each site
@@ -177,7 +179,7 @@ starts strict again until you allow it once more on the Sources page.
 | Sources | Activation confirmation | Integrity behavior |
 | --- | --- | --- |
 | Kohlchan, Wizchan, Endchan, Magrathea, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe, Fchan | **Activate and allow differences** | Explicit profile/source permission can allow provider size/MD5 differences. Raw provider values and measured local values remain separate. |
-| 2ch / Двач, Uboachan, ZZZchan, SushiChan, Dobrochan Refuge | **Activate source** | Exact provider hashes/sizes remain strict. There is no size/MD5 exception checkbox or automatic grant for these sources. 2ch is the one source here that reports no checksum expectation: its MD5 and size describe a different file than the one it serves (checked in live runs on 11.11.2026), so the MD5 is validated for format but not compared, and the size is kept only as a rounded annotation, never an exact byte expectation or a byte-limit substitute. After an update that dropped the 2ch MD5, the first re-check of an already archived 2ch thread downloads each original once more into the same files (no duplicate tile), and your tags on those media move to the new revision; favorites and ratings are unaffected. |
+| 2ch / Двач, Uboachan, ZZZchan, SushiChan, Dobrochan Refuge and all sites in Experimental imageboards | **Activate source** | Exact provider hashes/sizes remain strict. There is no size/MD5 exception checkbox or automatic grant for these sources. 2ch is the one source here that reports no checksum expectation: its MD5 and size describe a different file than the one it serves (checked in live runs on 11.11.2026), so the MD5 is validated for format but not compared, and the size is kept only as a rounded annotation, never an exact byte expectation or a byte-limit substitute. After an update that dropped the 2ch MD5, the first re-check of an already archived 2ch thread downloads each original once more into the same files (no duplicate tile), and your tags on those media move to the new revision; favorites and ratings are unaffected. |
 
 Beta and Experimental describe the current support status. Neither grants an exception.
 For the strict sources in the second row, confirming enables the source only. URLs continue
