@@ -39,10 +39,20 @@ internal static class SettingsReaderDisplayChecks
 
     internal static async Task RunAsync(MainWindow window)
     {
-        SettingsEditor editor = window.SettingsEditor;
         DesktopSessionHost host = window.SessionHost;
         Config original = host.Config.Clone();
         string language = Texts.Language;
+        // The failure-injection dialog owns a private editor and a cloned
+        // config. Close it before the shell accessor creates a second editor
+        // and before the live reader loads the two 240-post threads.
+        try
+        {
+            await InvalidDraftAndSaveFailureAsync(window, host.Config);
+            Require(SameReaderSettings(host.Config, original), "The isolated save retry changed the shell's reader settings.");
+        }
+        finally { Texts.SetLanguage(language); }
+
+        SettingsEditor editor = window.SettingsEditor;
         try
         {
             Texts.SetLanguage("en");
@@ -153,7 +163,6 @@ internal static class SettingsReaderDisplayChecks
                 "Discard did not restore the saved Reader P1 values.");
 
             await CheckReaderLiveApplyAsync(window);
-            await InvalidDraftAndSaveFailureAsync(window, host.Config);
 
             Console.WriteLine("SMOKE settings reader-display: native-window Reader/Gallery settings controls; managed expand/collapse, validation/error reveal, save/discard/failure/retry, hidden cap, language draft retention, live reader and profile limits passed. No OS pointer/keyboard or provider acceptance.");
         }
