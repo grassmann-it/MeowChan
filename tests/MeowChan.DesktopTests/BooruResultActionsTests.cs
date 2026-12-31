@@ -38,32 +38,8 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
 {
     [Fact]
     public void ListActionsUseOneWorkerReadAndNoUiProbesForOneHundredResults() => Run(() =>
-    {
-        using TempDirectory profile = new();
-        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
-        lease.Admission.CompleteStartup();
-        BooruCatalogStore catalog = new(profile.Path, lease);
-        DownloadQueue downloads = new(2, 1L << 30);
-        try
+        WithCatalogResults((catalog, port, posts, settings, content, now) =>
         {
-            BooruContentSettings settings = new(BooruPostClaimRating.General, string.Empty, []);
-            BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, settings, new(1, settings)));
-            BooruOriginalQueue originals = new(downloads, catalog, profile.Path, allowsContent: content.Allows);
-            using BooruOriginalQueuePort port = new(originals, catalog, BooruUiFixtures.Source);
-            BooruPostView[] posts = Enumerable.Range(101, 100).Select(id => BooruUiFixtures.Post(id.ToString(),
-                original: id >= 161 && id <= 180 ? BooruOriginalAccess.NotOffered
-                    : id >= 141 && id <= 160 ? BooruOriginalAccess.Restricted : BooruOriginalAccess.Available,
-                tags: id == 101 ? ["revoked_at_click"] : ["cat"], preview: false)).ToArray();
-            DateTimeOffset now = DateTimeOffset.UtcNow;
-            foreach (BooruPostView post in posts.Take(40))
-            {
-                catalog.UpsertPost(BooruClaimMapper.Map(post.Post), now);
-                string extension = int.Parse(post.PostId) <= 120 ? ".png" : ".mp4";
-                catalog.LinkLocalAsset(post.SourceId, post.PostId, "asset-" + post.PostId,
-                    Path.Combine(profile.Path, "media", post.PostId + extension));
-            }
-            catalog.UpsertWatcher(new("watcher", BooruUiFixtures.Source, "cat", "Active", now));
-
             Dictionary<BooruPostView, BooruResultMediaStatus> media = new(ReferenceEqualityComparer.Instance);
             long before = Reads(catalog);
             CancellationToken cancellation = BooruComponentDispatcher.Cancellation;
@@ -154,47 +130,103 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             Assert.Equal(0, showReads);
             Assert.Equal(0, similarityReads);
 
-            ContextMenu OpenResultMenu(string postId)
-            {
-                Border hit = production.Hit(postId);
-                hit.BringIntoView();
-                production.Settle();
-                return OpenContext(production.Window, hit);
-            }
-
-            ContextMenu video = OpenResultMenu("121");
-            Assert.True(Item(video, BooruWorkbenchView.MenuShowInMedia).IsEnabled);
-            MenuItem videoSimilarity = Item(video, BooruWorkbenchView.MenuFindSimilar);
-            Assert.False(videoSimilarity.IsEnabled);
-            Assert.Contains(Texts.T("phash.menu.reason.notPhoto"), AutomationProperties.GetHelpText(videoSimilarity));
-            video.Close();
-            ContextMenu missing = OpenResultMenu("161");
-            Assert.DoesNotContain(MediaMenuBuilder.MenuItems(missing), item => Equals(item.Tag, BooruWorkbenchView.MenuShowInMedia));
-            Assert.False(Item(missing, BooruWorkbenchView.MenuFindSimilar).IsEnabled);
-            missing.Close();
-            ContextMenu photo = OpenResultMenu("101");
-            MenuItem show = Item(photo, BooruWorkbenchView.MenuShowInMedia);
-            MenuItem similar = Item(photo, BooruWorkbenchView.MenuFindSimilar);
-            Assert.True(show.IsEnabled);
-            Assert.True(similar.IsEnabled);
-            Assert.Equal(Texts.T("booru.ui.post.title", "101"), AutomationProperties.GetName(photo));
-            BooruContentSettings stricter = settings with { GlobalBlacklist = "revoked_at_click" };
-            content.Publish(new(BooruContentProfileState.Ready, stricter, new(2, stricter)));
-            foreach (MenuItem item in new[] { show, similar })
-            {
-                Assert.False(item.Command!.CanExecute(item.CommandParameter));
-                item.Command.Execute(item.CommandParameter);
-            }
+            AssertPublishedMenus(production, settings, content);
             Assert.Empty(production.LocallyOpened);
             Assert.Equal(0, similarityInvocations);
-            photo.Close();
+        }), timeout: TimeSpan.FromMinutes(2));
+
+    // Verify the live menu independently of the longer concurrent watcher measurements.
+    [Fact]
+    public void PublishedResultMenusRejectActionsRevokedWhileThePhotoMenuIsOpen() => Run(() =>
+        WithCatalogResults((_, port, posts, settings, content, _) =>
+        {
+            using Fixture fixture = new(grid: false, queue: port, content: content);
+            fixture.View.RestoreMediaSidebar(false);
+            int calls = 0;
+            fixture.View.ShowInMedia = (_, _) => { calls++; return Task.FromResult(true); };
+            fixture.View.FindSimilar = (_, _) => { calls++; return Task.FromResult(true); };
+            fixture.RestoreResults(posts);
+            fixture.Until(() => fixture.View.Model.Search.ResultMediaEvidenceCurrent(fixture.View.Model.Search.View),
+                "published media evidence for the result menu");
+            fixture.View.IsPostSavedInMedia = _ => throw new InvalidOperationException("Unexpected synchronous asset lookup.");
+            fixture.View.CanFindSimilar = _ => throw new InvalidOperationException("Unexpected synchronous similarity lookup.");
+            AssertPublishedMenus(fixture, settings, content);
+            Assert.Equal(0, calls);
+        }));
+
+    private static void WithCatalogResults(Action<BooruCatalogStore, BooruOriginalQueuePort, BooruPostView[],
+        BooruContentSettings, BooruWorkspaceContent, DateTimeOffset> check)
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        lease.Admission.CompleteStartup();
+        BooruCatalogStore catalog = new(profile.Path, lease);
+        DownloadQueue downloads = new(2, 1L << 30);
+        try
+        {
+            BooruContentSettings settings = new(BooruPostClaimRating.General, string.Empty, []);
+            BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, settings, new(1, settings)));
+            BooruOriginalQueue originals = new(downloads, catalog, profile.Path, allowsContent: content.Allows);
+            using BooruOriginalQueuePort port = new(originals, catalog, BooruUiFixtures.Source);
+            BooruPostView[] posts = Enumerable.Range(101, 100).Select(id => BooruUiFixtures.Post(id.ToString(),
+                original: id >= 161 && id <= 180 ? BooruOriginalAccess.NotOffered
+                    : id >= 141 && id <= 160 ? BooruOriginalAccess.Restricted : BooruOriginalAccess.Available,
+                tags: id == 101 ? ["revoked_at_click"] : ["cat"], preview: false)).ToArray();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            foreach (BooruPostView post in posts.Take(40))
+            {
+                catalog.UpsertPost(BooruClaimMapper.Map(post.Post), now);
+                string extension = int.Parse(post.PostId) <= 120 ? ".png" : ".mp4";
+                catalog.LinkLocalAsset(post.SourceId, post.PostId, "asset-" + post.PostId,
+                    Path.Combine(profile.Path, "media", post.PostId + extension));
+            }
+            catalog.UpsertWatcher(new("watcher", BooruUiFixtures.Source, "cat", "Active", now));
+            check(catalog, port, posts, settings, content, now);
         }
         finally
         {
             BooruComponentDispatcher.RecordPhase("disposing Booru result download queue");
             BooruComponentDispatcher.Wait(downloads.DisposeAsync().AsTask());
         }
-    }, timeout: TimeSpan.FromMinutes(2));
+    }
+
+    private static void AssertPublishedMenus(Fixture production, BooruContentSettings settings, BooruWorkspaceContent content)
+    {
+        ContextMenu OpenResultMenu(string postId)
+        {
+            Border hit = production.Hit(postId);
+            hit.BringIntoView();
+            production.Settle();
+            return OpenContext(production.Window, hit);
+        }
+
+        ContextMenu video = OpenResultMenu("121");
+        Assert.True(Item(video, BooruWorkbenchView.MenuShowInMedia).IsEnabled);
+        MenuItem videoSimilarity = Item(video, BooruWorkbenchView.MenuFindSimilar);
+        Assert.False(videoSimilarity.IsEnabled);
+        Assert.Contains(Texts.T("phash.menu.reason.notPhoto"), AutomationProperties.GetHelpText(videoSimilarity));
+        video.Close();
+        ContextMenu missing = OpenResultMenu("161");
+        Assert.DoesNotContain(MediaMenuBuilder.MenuItems(missing), item => Equals(item.Tag, BooruWorkbenchView.MenuShowInMedia));
+        Assert.False(Item(missing, BooruWorkbenchView.MenuFindSimilar).IsEnabled);
+        missing.Close();
+        ContextMenu photo = OpenResultMenu("101");
+        MenuItem show = Item(photo, BooruWorkbenchView.MenuShowInMedia);
+        MenuItem similar = Item(photo, BooruWorkbenchView.MenuFindSimilar);
+        Assert.True(show.IsEnabled);
+        Assert.True(similar.IsEnabled);
+        Assert.True(show.Command!.CanExecute(show.CommandParameter));
+        Assert.True(similar.Command!.CanExecute(similar.CommandParameter));
+        Assert.Equal(Texts.T("booru.ui.post.title", "101"), AutomationProperties.GetName(photo));
+        BooruContentSettings stricter = settings with { GlobalBlacklist = "revoked_at_click" };
+        content.Publish(new(BooruContentProfileState.Ready, stricter, new(2, stricter)));
+        foreach (MenuItem item in new[] { show, similar })
+        {
+            Assert.False(item.Command!.CanExecute(item.CommandParameter));
+            item.Command.Execute(item.CommandParameter);
+        }
+        photo.Close();
+    }
 
     private static long Reads(BooruCatalogStore catalog)
     {
