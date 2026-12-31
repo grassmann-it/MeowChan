@@ -271,7 +271,11 @@ internal static class PresentationChecks
             SmokeActionClick.Execute(columnsButton);
         }
         DataGridColumn completion = grid.Columns.Single(column => column.SortMemberPath == nameof(ThreadRow.Completion));
-        Require(completion.IsVisible && !grid.Columns.Single(column => column.SortMemberPath == nameof(ThreadRow.Status)).IsVisible,
+        DataGridColumn status = grid.Columns.Single(column => column.SortMemberPath == nameof(ThreadRow.Status));
+        DataGridColumn source = grid.Columns.Single(column => column.SortMemberPath == nameof(ThreadRow.SourceBoard));
+        // Status is direct in every view. Source and board distinguish the
+        // compact defaults from the Advanced set.
+        Require(completion.IsVisible && status.IsVisible && !source.IsVisible,
             "Barebones download columns did not start with compact defaults.");
         await OpenColumnsAsync();
         ViewFlyout view = window.DownloadsView;
@@ -286,10 +290,11 @@ internal static class PresentationChecks
         if (toolbar.More != null) toolbar.More.IsChecked = false;
 
         await SwitchModeAsync(window, "Advanced");
-        Require(completion.IsVisible && grid.Columns.Single(column => column.SortMemberPath == nameof(ThreadRow.Status)).IsVisible,
+        Require(completion.IsVisible && status.IsVisible && source.IsVisible,
             "The Advanced table inherited Barebones column visibility.");
         await SwitchModeAsync(window, "Barebones");
-        Require(!completion.IsVisible, "The Barebones column choice did not return after switching modes.");
+        Require(!completion.IsVisible && status.IsVisible && !source.IsVisible,
+            "The Barebones column choice did not return after switching modes.");
 
         await OpenColumnsAsync();
         SmokeActionClick.Execute((Button)view.EditorOf(MediaLayoutMenu.ResetId)!);

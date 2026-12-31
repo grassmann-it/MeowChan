@@ -14,6 +14,7 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Downloader;
 using MeowChan.Http;
@@ -135,7 +136,7 @@ internal static class ComparisonCaptures
 
     /// <summary>
     /// UX review 2026-11-13 (progress variant A): row 1 (selected, 96/148) stays selected while row 2 (72/86, partial progress) is hovered
-    /// by a real pointer move. The rendered bar must be 4 dip high, its fill the theme's Workspace.Progress and its empty part the
+    /// by a real pointer move. The transfer band below the count must be 3 dip high, its fill the theme's Workspace.Progress and its empty part the
     /// theme's Workspace.ProgressTrack; the fill reads on the hovered row at 4.5:1 or more and the track stays visible against it
     /// (Light 2.4:1, Dark 1.3:1, the pinned minimums of PaletteContrastTests).
     /// </summary>
@@ -153,8 +154,10 @@ internal static class ComparisonCaptures
             Pointer(window, mouse, center);
             await Program.WaitUntilAsync(() => { window.UpdateLayout(); return row.IsPointerOver; });
             await Task.Delay(160);
-            ProgressBar bar = row.GetVisualDescendants().OfType<ProgressBar>().Single();
-            if (Environment.GetEnvironmentVariable("MEOWCHAN_SMOKE_BEFORE_BASELINE") != "1" && Math.Abs(bar.Bounds.Height - 4) > 0.01) throw new InvalidOperationException("The Downloads progress bar is " + bar.Bounds.Height + " dip high, expected 4.");
+            DownloadTransferBar bar = row.GetVisualDescendants().OfType<DownloadTransferBar>().Single();
+            if (!bar.IsEffectivelyVisible || Math.Abs(bar.Bounds.Height - 3) > 0.01 || bar.Bounds.Width <= 0
+                || bar.Done != rows[1].CompletedMedia || bar.Total != rows[1].SelectedMedia || bar.Done <= 0 || bar.Done >= bar.Total)
+                throw new InvalidOperationException($"Expected a visible 3 DIP transfer band with the row's partial count, got {bar.Bounds} and {bar.Done}/{bar.Total}.");
             Program.CaptureWindow(window, fileName);
             using SKBitmap bitmap = SKBitmap.Decode(Path.Combine(AppContext.BaseDirectory, fileName));
             double scale = window.RenderScaling;
@@ -504,19 +507,30 @@ internal static class ComparisonCaptures
             {
                 var state = item.GetVisualDescendants().OfType<MeowChan.Desktop.Controls.MenuStateChip>()
                     .Single(chip => ReferenceEquals(chip.TemplatedParent, item));
-                if (!state.IsEffectivelyVisible || state.Bounds.Width <= 0 || state.ShowIcon || state.ShowCheck != item.IsChecked)
+                bool expectIcon = ReferenceEquals(item, details) && !item.IsChecked;
+                bool iconVisible = state.GetVisualDescendants().OfType<Viewbox>()
+                    .Single(part => part.Name == "PART_ChoiceIcon").IsEffectivelyVisible;
+                bool checkVisible = state.GetVisualDescendants().OfType<Border>()
+                    .Single(part => part.Name == "PART_CheckBar").IsEffectivelyVisible;
+                if (!state.IsEffectivelyVisible || state.Bounds.Width <= 0 || state.ShowIcon != expectIcon
+                    || iconVisible != expectIcon || state.ShowCheck != item.IsChecked || checkVisible != item.IsChecked)
                     throw new InvalidOperationException($"Context action '{item.Header}' did not render its check state in the leading cell.");
             }
             bool dark = window.ActualThemeVariant == ThemeVariant.Dark;
-            // Variant C (24b432e91), for action icons: "Foreground = IsEffectivelyEnabled ? text : muted".
+            if (menu.Background is not ISolidColorBrush surface)
+                throw new InvalidOperationException("The downloads menu needs an opaque surface for icon contrast.");
             foreach (MenuItem item in iconItems)
             {
-                string token = item.IsEffectivelyEnabled ? "Workspace.Text" : "Workspace.Muted";
+                bool dangerous = Equals(item.Tag, "watch.remove");
+                if (item.Classes.Contains("danger") != dangerous)
+                    throw new InvalidOperationException("Unexpected destructive action styling: " + item.Header);
+                string token = !item.IsEffectivelyEnabled ? "Workspace.Muted" : dangerous ? "Workspace.Error" : "Workspace.Text";
                 Color expected = SmokeThemeResources.Color(window, token);
                 IBrush? background = ((Border)item.Icon!).Background;
                 if (background is not ISolidColorBrush ink || ink.Color != expected)
                     throw new InvalidOperationException($"Context icon for '{item.Header}' in {window.ActualThemeVariant}: expected {token} ({expected}), got {background}.");
-                if (item.IsEnabled && (dark ? Luminance(ink.Color) < 0.5 : Luminance(ink.Color) > 0.2))
+                if (item.IsEffectivelyEnabled && (ContrastOf(ink.Color, surface.Color) < 4.5
+                    || !dangerous && (dark ? Luminance(ink.Color) < 0.5 : Luminance(ink.Color) > 0.2)))
                     throw new InvalidOperationException("Enabled context icon did not resolve readable ink for the active theme: " + item.Header);
             }
             string colors = string.Join(",", icons.Select(icon => ((ISolidColorBrush)icon.Background!).Color).Distinct());
