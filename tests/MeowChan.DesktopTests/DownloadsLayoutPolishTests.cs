@@ -91,8 +91,16 @@ public sealed class DownloadsLayoutPolishTests
         DownloadWindowFixture.Run(fixture =>
         {
             BooruReviewTestPlatform.Resize(fixture.Window, width);
+            // Finish the user resize before measuring. Otherwise the automatic
+            // inspector can take its share of the title between the two samples.
+            fixture.WindowField<WideSidebarLayout>("_wideDownloadsInspector").FinishWindowResize();
             fixture.ShowThreads([ThreadStatusPresenterTests.Entry(1)]);
+            fixture.Layout();
             DataGrid grid = fixture.Threads;
+            Border inspector = fixture.Find<Border>("WorkspaceInspector");
+            Assert.Equal(width == 1920, inspector.IsEffectivelyVisible);
+            if (width == 1920) Assert.Equal(Config.DownloadsInspectorDockWidthWide, inspector.Bounds.Width);
+            double tableWidth = grid.Bounds.Width;
             DataGridColumn status = grid.Columns.Single(column => column.SortMemberPath == "Status");
             DataGridColumn title = grid.Columns.Single(column => column.SortMemberPath == "Title");
             double watchingWidth = status.ActualWidth;
@@ -104,6 +112,7 @@ public sealed class DownloadsLayoutPolishTests
             TextBlock label = Assert.Single(grid.GetVisualDescendants().OfType<TextBlock>(),
                 text => text.IsEffectivelyVisible && text.Classes.Contains("downloads-status-text"));
             Assert.Equal(Assert.Single(fixture.Window.VisibleThreads).Status, label.Text);
+            Assert.Equal(tableWidth, grid.Bounds.Width);
             Assert.True(status.ActualWidth > watchingWidth);
             Assert.InRange(status.ActualWidth, 133, 260);
             Assert.InRange(titleWidth - title.ActualWidth, status.ActualWidth - watchingWidth - 1,
