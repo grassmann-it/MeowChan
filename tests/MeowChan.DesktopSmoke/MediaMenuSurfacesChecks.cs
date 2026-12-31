@@ -31,8 +31,9 @@ internal static class MediaMenuSurfacesChecks
     private static readonly string[] Order =
     {
         "gallery.open", "favorites.toggle", "media.rating.edit", "media.queue.add",
-        "media.export-original", "media.copy-file", "media.copy-path", "media.copy-file-name",
-        "media.show-in-folder", "media.open-external", "media.details", "gallery.show-in-thread", "booru.media.openPost", "booru.media.copyPost"
+        "media.export-original", "media.show-in-folder", "media.open-external", "media.details", "gallery.show-in-thread",
+        // The copy commands follow in their own group.
+        "media.copy-file", "media.copy-path", "media.copy-file-name"
     };
 
     internal static async Task RunAsync(MainWindow owner)
@@ -108,24 +109,15 @@ internal static class MediaMenuSurfacesChecks
         await UntilAsync(() => openExternal.IsEnabled && menu.Bounds.Height > 0);
         string[] boundSnapshot = Snapshot(menu);
         Console.WriteLine("SMOKE media menu media page (bound): " + string.Join(" | ", boundSnapshot));
-        RequireContextSectionLast(menu);
+        RequireDeclaredOrder(menu);
         Require(menu.Items.OfType<MenuItem>().Any(item => item.Tag as string == "media.filter.onlyThread"),
             "The media page lost its own context-specific section.");
-        MenuItem singleExport = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.export-original");
-        MenuItem selectionMenu = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.menu.selectionAndMatches");
-        Require(Equals(selectionMenu.Header, Texts.T("media.menu.selectionAndMatches")),
-            "Media page Selection & matches submenu label is wrong.");
-        MenuItem[] bulkItems = selectionMenu.Items.OfType<MenuItem>().ToArray();
-        MenuItem selectionExport = bulkItems.Single(item => item.Tag as string == "media.selection.export");
-        MenuItem exportAll = bulkItems.Single(item => item.Tag as string == "media.exportAll");
-        Require(bulkItems.Any(item => item.Tag as string == "media.selection.gallery")
-            && bulkItems.Any(item => item.Tag as string == "media.queue.all")
-            && !menu.Items.OfType<MenuItem>().Any(item => item.Tag as string is "media.selection.gallery" or "media.selection.export" or "media.exportAll" or "media.queue.all"),
-            "Media page selection and all-matches actions must live in the Selection & matches submenu.");
-        Require(!Equals(singleExport.Header, selectionExport.Header)
-            && !Equals(selectionExport.Header, exportAll.Header)
-            && Equals(selectionExport.Header, Texts.T("selection.export")),
-            "Media page menu export labels must be distinct.");
+        MenuItem singleExport = All(menu).Single(item => item.Tag as string == "media.export-original");
+        Require(Equals(singleExport.Header, CommandCatalog.Label("media.export-original")), "The file export label is incorrect.");
+        // A single tile offers no selection or all-matches actions; a selection has its own menu (checked below).
+        Require(!All(menu).Any(item => item.Tag as string is "media.menu.selectionAndMatches" or "media.selection.gallery"
+                or "media.selection.export" or "media.exportAll" or "media.queue.all"),
+            "A single tile's menu must not offer selection or all-matches actions: " + string.Join(", ", All(menu).Select(item => item.Tag)));
         double maxMenuHeight = WorkspaceMetrics.MenuFlyoutMaxHeight(shell.ClientSize.Height);
         Require(menu.Bounds.Height <= maxMenuHeight + 1,
             $"Media page context menu height {menu.Bounds.Height:0.#} exceeds 70% of window height ({maxMenuHeight:0.#} of {shell.ClientSize.Height:0.#}).");
@@ -133,8 +125,8 @@ internal static class MediaMenuSurfacesChecks
         menu.Close();
 
         // MD-01: a right-click outside a multi-selection selects the clicked tile alone and the menu has no "several" note or refusals; a right-click
-        // inside it keeps the selection and every entry agrees: favourite, rate and tag, queue and export act on the selection, gallery, thread,
-        // folder, path and details say that they need a single item, and the note says so.
+        // inside it keeps the selection and every entry agrees: favourite, rate and tag, queue and export act on the selection, the one-file
+        // entries (gallery, thread, folder, path, details) are not offered, and the note says so.
         page.Grid.Selection.Clear();
         page.Grid.Selection.Select(other.Index); page.Grid.Selection.Select(loose.Index);
         await RightClickAsync(boundControl, shell);
@@ -148,17 +140,28 @@ internal static class MediaMenuSurfacesChecks
         page.Grid.Selection.Select(bound.Index); page.Grid.Selection.Select(other.Index);
         await RightClickAsync(boundControl, shell);
         ContextMenu inside = page.MediaMenu!;
-        MenuItem Entry(string id) => inside.Items.OfType<MenuItem>().Single(item => item.Tag as string == id);
+        MenuItem Entry(string id) => All(inside).Single(item => item.Tag as string == id);
         string several = Texts.T("media.menu.reason.severalSelected");
         Require(page.Grid.Selection.Count == 2 && inside.Items.OfType<MenuItem>().Any(item => item.Tag as string == "media.menu.note"),
             "A right-click inside the selection must keep it and say that the actions apply to it: selected " + page.Grid.Selection.Count);
         foreach (string single in new[] { "gallery.open", "gallery.show-in-thread", "media.show-in-folder", "media.copy-path", "media.open-external", "media.details" })
-            Require(Entry(single).Command?.CanExecute(null) != true && (AutomationProperties.GetHelpText(Entry(single)) ?? string.Empty).Contains(several),
-                "Inside a multi-selection the one-file entry " + single + " must say that it needs a single item: " + AutomationProperties.GetHelpText(Entry(single)));
+            Require(!All(inside).Any(item => item.Tag as string == single),
+                "The menu of a selection offers the one-file entry " + single + ".");
+        Require(All(inside).Any(item => item.Tag as string == "media.selection.gallery"), "The menu of a selection does not offer it as a gallery.");
         foreach (string whole in new[] { "favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original" })
             Require(!(AutomationProperties.GetHelpText(Entry(whole)) ?? string.Empty).Contains(several),
                 "Inside a multi-selection " + whole + " must act on the selection, not refuse it: " + AutomationProperties.GetHelpText(Entry(whole)));
+        MenuItem selectionExport = Entry("media.export-original");
+        Require(Equals(selectionExport.Header, Texts.T("selection.export")) && selectionExport.IsEnabled,
+            "The multi-tile export must explicitly target the selection.");
         inside.Close();
+        await RightClickAsync(page.Grid, shell);
+        ContextMenu background = page.MediaMenu!;
+        MenuItem exportAll = All(background).Single(item => item.Tag as string == "media.exportAll");
+        Require(background.IsOpen && exportAll.IsEnabled && Equals(exportAll.Header, Texts.T("media.exportAll"))
+            && new[] { singleExport.Header, selectionExport.Header, exportAll.Header }.Distinct().Count() == 3,
+            "File, selection and all-matches export labels must be distinct.");
+        background.Close();
         page.Grid.Selection.Clear();
         page.Grid.SelectedItem = other;
 
@@ -199,9 +202,9 @@ internal static class MediaMenuSurfacesChecks
         loose = rows.Single(row => row.Entry.PostId == null && row.Entry.Thread == ThreadA);
         await RightClickAsync(await ContainerAsync(page.Grid, loose.Index), shell);
         Require(page.MediaMenuSession?.Target == MediaMenuTarget.Of(loose.Entry), "The loose tile menu is not frozen to the loose occurrence.");
-        MenuItem looseThread = page.MediaMenu!.Items.OfType<MenuItem>().Single(item => item.Tag as string == "gallery.show-in-thread");
-        Require(!looseThread.IsEnabled && (AutomationProperties.GetHelpText(looseThread) ?? "").Contains(Texts.T("gallery.noPost"), StringComparison.Ordinal),
-            "A loose file must say that it has no post instead of showing in a thread.");
+        // The declared menu leaves out what can never apply: a file without a post has no thread entry.
+        Require(!All(page.MediaMenu!).Any(item => item.Tag as string == "gallery.show-in-thread"),
+            "A loose file without a post offers to show it in a thread.");
         page.MediaMenu.Close();
         return boundSnapshot;
     }
@@ -224,7 +227,7 @@ internal static class MediaMenuSurfacesChecks
         string[] inline = Snapshot(inlineMenu);
         Console.WriteLine("SMOKE media menu archive inline: " + string.Join(" | ", inline));
         RequireOrder(inlineMenu);
-        RequireContextSectionLast(inlineMenu);
+        RequireDeclaredOrder(inlineMenu);
         Capture(inlineMenu, "archive-inline");
         inlineMenu.Close();
         await KeyAsync(inlineView!, Key.Apps, KeyModifiers.None);
@@ -280,9 +283,9 @@ internal static class MediaMenuSurfacesChecks
             await RightClickAsync(await RowControlAsync(list, looseRow), shell);
             Require(page.ArchiveMediaMenuSession?.Target?.AssetId == looseRow.Asset.AssetId && page.ArchiveMediaMenuSession.Target.PostId == null,
                 "The loose row menu is not frozen to the loose occurrence.");
-            MenuItem inThread = page.ArchiveMediaMenu!.Items.OfType<MenuItem>().Single(item => item.Tag as string == "gallery.show-in-thread");
-            Require(!inThread.IsEnabled && (AutomationProperties.GetHelpText(inThread) ?? "").Contains(Texts.T("gallery.noPost"), StringComparison.Ordinal),
-                "A loose archive file must say that it has no post.");
+            // A medium without a post has no "Show in thread" entry at all (04fe90c45).
+            Require(!All(page.ArchiveMediaMenu!).Any(item => item.Tag as string == "gallery.show-in-thread"),
+                "A loose archive file must not offer a post to show.");
             if (useTiles) loose = Snapshot(page.ArchiveMediaMenu);
             page.ArchiveMediaMenu.Close();
             await ArchiveSelectionJourneyAsync(shell, page, list, bound, looseRow, useTiles);
@@ -336,20 +339,27 @@ internal static class MediaMenuSurfacesChecks
         ContextMenu menu = page.ArchiveMediaMenu ?? throw new InvalidOperationException("The archive menu did not open on a selected file.");
         Require(page.SelectedMediaRows().Count == 2, "A right-click on a selected file collapsed the selection in " + mode + " mode.");
         Require(page.ArchiveMediaMenuSession!.Target?.AssetId == bound.Asset.AssetId, "The menu is not frozen to the clicked file of the selection.");
-        string[] tags = menu.Items.OfType<MenuItem>().Select(item => item.Tag as string ?? string.Empty).ToArray();
-        foreach (string expected in new[] { "media.menu.note", "media.selection.tag", "media.selection.gallery", "media.selection.export", "media.selection.clear", "gallery.open" })
-            Require(tags.Contains(expected), "The menu on a selection lacks " + expected + " in " + mode + " mode: " + string.Join(",", tags));
+        string[] tags = All(menu).Select(item => item.Tag as string ?? string.Empty).ToArray();
+        Require(tags.Contains("gallery.open"), "Missing lead-file gallery entry in " + mode + " mode.");
+        MenuItem group = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "media.selection.exportScope"));
+        MenuItem[] selection = group.Items.OfType<MenuItem>().ToArray();
+        Require(group.IsEnabled && selection.Select(item => item.Tag as string).SequenceEqual(new[]
+            { "media.selection.heading", "media.selection.tag", "media.selection.queue", "media.selection.gallery", "media.selection.export", "media.selection.clear" })
+            && selection[0].Header is TextBlock heading && heading.Text == Texts.T("media.menu.note.selection", 2),
+            "The archive selection menu has the wrong count or actions in " + mode + " mode: " + string.Join(",", tags));
+        group.IsSubMenuOpen = true;
+        await UntilAsync(() => selection.All(item => item.IsAttachedToVisualTree() && item.IsEffectivelyVisible));
         MenuItem open = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "gallery.open");
         Require(open.IsEnabled, "Open in gallery must stay available on the focused file while several are selected.");
         MenuItem archiveSingleExport = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.export-original");
-        MenuItem archiveSelectionExport = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.export");
+        MenuItem archiveSelectionExport = All(menu).Single(item => item.Tag as string == "media.selection.export");
         Require(archiveSelectionExport.IsEnabled
-            && menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.gallery").IsEnabled, "The selection export and gallery must be available.");
+            && All(menu).Single(item => item.Tag as string == "media.selection.gallery").IsEnabled, "The selection export and gallery must be available.");
         Require(!Equals(archiveSingleExport.Header, archiveSelectionExport.Header)
             && Equals(archiveSelectionExport.Header, Texts.T("selection.export")),
             "Archive menu selection export label must be distinct from single-file export.");
         Console.WriteLine("SMOKE media menu archive selection " + mode + ": " + string.Join(" | ", Snapshot(menu)));
-        MenuItem tag = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.tag");
+        MenuItem tag = All(menu).Single(item => item.Tag as string == "media.selection.tag");
         if (tag.IsEnabled)
         {
             tag.Command!.Execute(null);
@@ -373,7 +383,7 @@ internal static class MediaMenuSurfacesChecks
         Require(bar.IsVisible && status.Text == Texts.T("media.selection.count", 1),
             "The footer did not count the single selected file.");
         await RightClickAsync(await RowControlAsync(list, looseRow), shell);
-        Require(!page.ArchiveMediaMenu!.Items.OfType<MenuItem>().Any(item => (item.Tag as string ?? string.Empty).StartsWith("media.selection.", StringComparison.Ordinal)),
+        Require(!All(page.ArchiveMediaMenu!).Any(item => (item.Tag as string ?? string.Empty).StartsWith("media.selection.", StringComparison.Ordinal)),
             "The menu on a single selected file offers selection actions.");
         page.ArchiveMediaMenu.Close();
         await IdleAsync();
@@ -399,11 +409,9 @@ internal static class MediaMenuSurfacesChecks
         Require(menu.IsOpen && viewer.MediaMenuSession!.Target == MediaMenuTarget.Of(shown), "The gallery menu is not frozen to the shown medium.");
         string[] pointer = Snapshot(menu);
         Console.WriteLine("SMOKE media menu gallery: " + string.Join(" | ", pointer));
-        RequireOrder(menu);
+        RequireOrder(menu, inGallery: true);
         MenuItem rateAndTag = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.rating.edit");
         Require(rateAndTag.IsEnabled && Equals(rateAndTag.Header, CommandCatalog.Label("media.rating.edit")), "The gallery menu does not offer \"Rate and tag\".");
-        Require(pointer.Single(line => line.StartsWith("gallery.open|", StringComparison.Ordinal)).Contains("|disabled:", StringComparison.Ordinal),
-            "An already open gallery must disable its open command.");
         Require(pointer.Single(line => line.StartsWith("media.copy-file|", StringComparison.Ordinal)).Contains("|enabled|", StringComparison.Ordinal),
             "The gallery must offer copying the shown file.");
         Same("gallery pointer", WithoutGallerySpecificAvailability(pointer), "archive tiles", WithoutGallerySpecificAvailability(archiveTiles));
@@ -454,9 +462,8 @@ internal static class MediaMenuSurfacesChecks
         await RightClickAsync(viewport, shell);
         GalleryEntry loose = viewer.CurrentEntry!;
         Require(viewer.MediaMenuSession!.Target == MediaMenuTarget.Of(loose), "The gallery menu did not follow the shown loose medium.");
-        MenuItem looseThread = viewer.MediaMenu!.Items.OfType<MenuItem>().Single(item => item.Tag as string == "gallery.show-in-thread");
-        Require(!looseThread.IsEnabled && (AutomationProperties.GetHelpText(looseThread) ?? "").Contains(Texts.T("gallery.noPost"), StringComparison.Ordinal),
-            "The gallery must say that a loose medium has no post.");
+        Require(!All(viewer.MediaMenu!).Any(item => item.Tag as string == "gallery.show-in-thread"),
+            "A loose medium in the gallery must not offer a post to show.");
         viewer.MediaMenu.Close();
         GalleryViewerChecksAccess.Click(viewer, "GalleryClose");
         await shell.GalleryCleanupTask.WaitAsync(Deadline);
@@ -491,7 +498,7 @@ internal static class MediaMenuSurfacesChecks
             Grid? viewport = null;
             await UntilAsync(() => (viewport = viewer.GetGalleryVisualDescendants().OfType<Grid>().FirstOrDefault(grid => grid.Name == "GalleryViewport")) != null);
             await RightClickAsync(viewport!, shell);
-            MenuItem copy = viewer.MediaMenu!.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.copy-path");
+            MenuItem copy = All(viewer.MediaMenu!).Single(item => item.Tag as string == "media.copy-path");
             Require(copy.IsEnabled && copy.Command!.CanExecute(null), "The gallery menu cannot copy the shown file's path.");
             copy.Command!.Execute(null);
             await UntilAsync(() => copied != null);
@@ -515,7 +522,10 @@ internal static class MediaMenuSurfacesChecks
 
     // ---- helpers ----------------------------------------------------------------------------------------------------------
 
-    private static string[] Snapshot(ContextMenu menu) => menu.Items.OfType<MenuItem>()
+    // Every entry of the menu, those of its groups included.
+    private static MenuItem[] All(ContextMenu menu) => MediaMenuBuilder.MenuItems(menu).ToArray();
+
+    private static string[] Snapshot(ContextMenu menu) => All(menu)
         .Where(item => item.Tag is string tag && (tag == "media.open" || Order.Contains(tag)))
         .Select(item =>
         {
@@ -527,20 +537,49 @@ internal static class MediaMenuSurfacesChecks
     private static string[] WithoutGallerySpecificAvailability(string[] snapshot) => snapshot.Where(line =>
         !line.StartsWith("gallery.open|", StringComparison.Ordinal)).ToArray();
 
-    private static void RequireOrder(ContextMenu menu)
+    private static void RequireOrder(ContextMenu menu, bool inGallery = false)
     {
-        string[] tags = menu.Items.OfType<MenuItem>().Select(item => item.Tag as string == "media.open" ? "gallery.open" : item.Tag as string ?? "")
-            .Where(Order.Contains).ToArray();
-        Require(tags.SequenceEqual(Order), "The common media section is not in the shared order: " + string.Join(", ", tags));
+        static string Tag(MenuItem item) => item.Tag as string == "media.open" ? "gallery.open" : item.Tag as string ?? "";
+        string[] tags = All(menu).Select(Tag).Where(Order.Contains).ToArray();
+        // The current gallery omits its own open command, including disabled copies.
+        Require(tags.SequenceEqual(inGallery ? Order[1..] : Order),
+            "The common media section is not in the shared order: " + string.Join(", ", tags));
+        MenuItem copy = menu.Items.OfType<MenuItem>().Single(item => Tag(item) == "media.menu.group.copy");
+        Require(copy.Items.OfType<MenuItem>().Select(Tag).Where(Order.Contains).SequenceEqual(Order[^3..]),
+            "The copy commands are not together in the copy group.");
+        Require(!All(menu).Any(item => Tag(item) is "booru.media.openPost" or "booru.media.copyPost"),
+            "A medium that is not a Booru post offers Booru post entries.");
     }
 
-    // Everything the surface adds itself must come after the common section.
-    private static void RequireContextSectionLast(ContextMenu menu)
+    // The declared menu layout (MediaMenuLayout): one block per slot between separators, in this order, each in its declared order.
+    // A surface adds its own entries in their slot; anything not named here, or in another block, fails.
+    private static readonly string[][] Blocks =
+    [
+        ["gallery.open", "favorites.toggle", "media.rating.edit", "media.tags.edit", "media.queue.add", "media.queue.group"],
+        ["media.export-original", "media.managed.copy", "media.show-in-folder", "media.open-external", "media.details"],
+        ["gallery.show-in-thread", "media.filter.onlyThread", "rules.edit-scope", "booru.media.openPost", "post-bookmarks.edit-post"],
+        ["media.menu.group.copy", "media.menu.group.search"],
+        ["media.trash", "media.trash.delete-permanently"]
+    ];
+
+    private static void RequireDeclaredOrder(ContextMenu menu)
     {
-        string[] tags = menu.Items.OfType<MenuItem>().Select(item => item.Tag as string ?? "<untagged>").ToArray();
-        int lastCommon = Array.FindLastIndex(tags, tag => tag == "media.open" || Order.Contains(tag));
-        Require(lastCommon >= 0 && tags.Take(lastCommon + 1).All(tag => tag == "media.open" || Order.Contains(tag)),
-            "A context-specific item sits inside the common section: " + string.Join(", ", tags));
+        List<List<string>> shown = [[]];
+        foreach (Control row in menu.Items.OfType<Control>().Where(row => row.IsVisible))
+        {
+            if (row is Separator) shown.Add([]);
+            else if (row is MenuItem item) shown[^1].Add(item.Tag as string == "media.open" ? "gallery.open" : item.Tag as string ?? "<untagged>");
+        }
+        string actual = string.Join(" | ", shown.Select(block => string.Join(", ", block)));
+        int previous = -1;
+        foreach (List<string> block in shown.Where(block => block.Count > 0))
+        {
+            int index = Array.FindIndex(Blocks, declared => declared.Contains(block[0]));
+            Require(index > previous && block.All(Blocks[index].Contains)
+                    && block.SequenceEqual(Blocks[index].Where(block.Contains)),
+                "The menu does not follow the declared layout: " + actual);
+            previous = index;
+        }
     }
 
     private static void Same(string leftName, string[] left, string rightName, string[] right) =>

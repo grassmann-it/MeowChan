@@ -2328,8 +2328,13 @@ public sealed partial class MediaPage : UserControl
         };
         MediaMenuModel model = MediaMenuComposition.Compose(facts);
         if (several)
-            model = model with { Items = model.Items.Where(item => item.Action is MediaMenuAction.Favorite
-                or MediaMenuAction.RateAndTag or MediaMenuAction.Queue or MediaMenuAction.Export or MediaMenuAction.CopyFileName).ToArray() };
+            model = model with
+            {
+                Items = model.Items.Where(item => item.Action is MediaMenuAction.Favorite
+                    or MediaMenuAction.RateAndTag or MediaMenuAction.Queue or MediaMenuAction.Export or MediaMenuAction.CopyFileName)
+                    .Select(item => item.Action == MediaMenuAction.Export ? item with { Label = Texts.T("selection.export") } : item)
+                    .ToArray()
+            };
         MediaMenuSession session = new(MediaMenuSurface.MediaPage, model.Target, Current);
         Task Run(Func<Task> action) => RunMenuActionAsync(action, session);
         Dictionary<MediaMenuAction, Func<Task>> handlers = new()
