@@ -303,7 +303,17 @@ public sealed partial class MediaPage
         finally { _restoring = false; }
         UpdateSelectionBar();
         SyncPanelToRows(); // the panel shows the tile the gallery was opened on
-        if (match.Anchor >= 0) TilePanel()?.RestoreAnchor(match.Anchor, match.AnchorOffset);
+        MediaTilePanel? panel = TilePanel();
+        if (match.Anchor >= 0 && panel != null)
+        {
+            panel.RestoreAnchor(match.Anchor, match.AnchorOffset);
+            // Selecting the row again queues a ListBox scroll. Keep a partly
+            // visible target in place, but allow a moved target to scroll in.
+            _grid.UpdateLayout();
+            if (match.Target >= 0 && _grid.Selection.AnchorIndex == match.Target
+                && _grid.ContainerFromIndex(match.Target) is Control target && IsExactTileInViewport(target))
+                HoldListScroll();
+        }
         ShowSelectionNote(match.Target < 0 ? Texts.T("media.return.missing", point.Occurrence.Name) : null);
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
         if (!ReferenceEquals(_returnRun, run) || !IsEffectivelyVisible) return match.Target >= 0;
@@ -316,8 +326,12 @@ public sealed partial class MediaPage
             EmptyReturnFocusTarget()?.Focus();
             return match.Target >= 0;
         }
-        if (_grid.ContainerFromIndex(focus) == null && match.Target >= 0) _grid.ScrollIntoView(focus); // it moved out of the restored view
+        bool inView = _grid.ContainerFromIndex(focus) is Control item && IsExactTileInViewport(item);
+        if (!inView && match.Target >= 0) _grid.ScrollIntoView(focus);
         (_grid.ContainerFromIndex(focus) as Control)?.Focus();
+        // Focus can also bring the clipped edge into view independently of selection.
+        if (inView && match.Target >= 0 && match.Anchor >= 0 && ReferenceEquals(_returnRun, run))
+            panel?.RestoreAnchor(match.Anchor, match.AnchorOffset);
         return match.Target >= 0;
     }
 

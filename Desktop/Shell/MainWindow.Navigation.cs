@@ -1282,10 +1282,13 @@ public partial class MainWindow
         if (LargeReaderHasMediaOrigin && _gallery == null)
         {
             if (!CanSelectPage(WorkspacePage.Archive) || _archivePage?.IsReaderDialogOpen == true) return;
-            ResourceId? thread = _largeReaderMediaReturn?.Thread;
+            var origin = _largeReaderMediaReturn;
             CloseLargeReader();
+            // The archive restores its own search before revealing the thread.
+            // The reader's action belongs to the replaced request.
+            if (!_largeReaderOpen && origin?.ArchiveSearchToast is { } notice) WorkspaceToasts.Close(notice);
             ForgetMediaReturn();
-            if (!_largeReaderOpen && ArchivePage.IsThreadListVisible && thread is { } target)
+            if (!_largeReaderOpen && ArchivePage.IsThreadListVisible && origin?.Thread is { } target)
                 OpenActions.Start(async () =>
                 {
                     var reveal = await ArchivePage.RevealThreadInListAsync(target,

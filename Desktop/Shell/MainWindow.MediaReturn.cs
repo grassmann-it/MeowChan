@@ -128,7 +128,17 @@ public partial class MainWindow
         if (_isClosing || !LargeReaderHasMediaOrigin || _largeReaderMediaReturn is not { } target
             || reveal.RestoreSearch is not { } restore) return;
         target.RestoreArchiveSearch ??= restore;
-        ShowRevealedSearchToast(thread, restore);
+        // This visit can restore the search itself on return. Keep its exact
+        // notification so the restore action then disappears, even in overflow.
+        if (target.ArchiveSearchToast is { } previous) WorkspaceToasts.Close(previous);
+        FeedbackToastContent? notice = null;
+        notice = ShowTransientActionNotification(
+            () => (Texts.T("nav.archive"), Texts.T("archive.reveal.searchReplaced", ArchivePage.RevealedBoardLabel(thread))),
+            TimeSpan.FromSeconds(_config.GetFeedbackLimitOptions().Clamped().ToastActionSeconds),
+            [new FeedbackToastAction(() => Texts.T("archive.reveal.restoreSearch"), () => restore(false), "rotate-ccw")],
+            () => { if (ReferenceEquals(target.ArchiveSearchToast, notice)) target.ArchiveSearchToast = null; },
+            operation: "archive.reveal");
+        target.ArchiveSearchToast = notice;
     }
 
     // Only a thread the archive's search did not find replaces that search (by its board); the toast says so and puts the previous search back.

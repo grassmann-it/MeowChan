@@ -12,6 +12,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
@@ -45,7 +46,7 @@ internal static partial class MediaPageChecks
             ContentControl archiveHost = shell.FindControl<ContentControl>("ArchivePageHost")!;
             await UntilAsync(() => mediaHost.IsVisible && mediaHost.Content is MediaPage);
             MediaPage page = (MediaPage)mediaHost.Content!;
-            await page.BuildTask.WaitAsync(Deadline);
+            await WaitForMediaIndexAsync(page);
             Require(page.Tiles.Count == ReturnThreads + 2, "The return fixture must give " + (ReturnThreads + 2) + " tiles: " + page.Tiles.Count);
             ArchivePage archive = shell.ArchivePage;
             Button mediaReturn = archive.FindControl<Button>("ArchiveMediaReturn")!, galleryReturn = archive.FindControl<Button>("ArchiveGalleryReturn")!;
@@ -53,7 +54,6 @@ internal static partial class MediaPageChecks
             MediaTilePanel panel = page.Grid.GetVisualDescendants().OfType<MediaTilePanel>().Single();
             ComboBox sort = C<ComboBox>(page, "MediaSort");
             TextBox name = C<TextBox>(page, "MediaNameFilter");
-            CheckBox favoritesOnly = C<CheckBox>(page, "MediaFavoritesOnly");
             TextBlock note = C<TextBlock>(page, "MediaSelectionNote");
             shell.Activate();
             await UntilAsync(() => shell.IsActive);
@@ -73,11 +73,23 @@ internal static partial class MediaPageChecks
                 await UntilAsync(() => archiveHost.IsVisible && archive.CurrentThread?.Summary.Id.Thread == thread && ReaderPost() == post);
                 Require(!mediaHost.IsVisible, "The Medien page must be hidden behind the archive.");
                 if (!largeReader) return;
-                // 16.11.2026: like the gallery's "Show in thread", the jump opens the large reader on the post, over an archive whose list selects the thread.
+                // The jump opens the reader first. The list reveals the exact thread
+                // when it is visible, including when a search has to be replaced.
                 await UntilAsync(() => readerHost.IsVisible && posts.GetVisualAncestors().Contains(readerHost)
                     && shell.FocusManager?.GetFocusedElement() is Visual focused && focused.GetSelfAndVisualAncestors().Contains(readerHost));
-                Require(threadCards.SelectedItems!.OfType<ArchiveThreadRow>().Select(row => row.Summary.Id.Thread).SequenceEqual(new[] { thread }),
-                    "The archive list must select exactly the opened thread.");
+                try
+                {
+                    await UntilAsync(() => archive.IsThreadListVisible && !archive.IsSearchLoading
+                        && threadCards.SelectedItems!.OfType<ArchiveThreadRow>().Select(row => row.Summary.Id.Thread).SequenceEqual(new[] { thread }));
+                }
+                catch (TimeoutException error)
+                {
+                    throw new InvalidOperationException($"Reader list must select {thread} at {shell.Width}: "
+                        + $"edge={archive.ArchiveThreadListEdgePreference}, visible={archive.IsThreadListVisible}, "
+                        + $"loading={archive.IsSearchLoading}, rows={threadCards.ItemCount}, selected={threadCards.SelectedIndex}.", error);
+                }
+                Require(archive.CurrentThread?.Summary.Id.Thread == thread && ReaderPost() == post,
+                    "Revealing the single selected thread must preserve the reader's post.");
             }
             async Task BackOnMediaAsync()
             {
@@ -111,10 +123,13 @@ internal static partial class MediaPageChecks
             await UntilAsync(() => readerHost.IsVisible && ReaderPost() == target.PostId);
             Button origin = archive.FindControl<Button>("ArchiveCloseReader")!;
             HeaderBar originHeader = archive.FindControl<HeaderBar>("ReaderHeaderBar")!;
+            await UntilAsync(() => origin.IsEffectivelyVisible && origin.Bounds.Height > 0 && originHeader.Bounds.Height > 0);
+            await Dispatcher.UIThread.InvokeAsync(shell.UpdateLayout, DispatcherPriority.Background);
             Require(origin.IsEffectivelyVisible && originHeader.BackChildren.First(control => control.IsVisible) == origin
                 && Avalonia.Automation.AutomationProperties.GetName(origin) == Texts.T("nav.media")
                 && Math.Abs(origin.Bounds.Height - 28) < 1 && Math.Abs(originHeader.Bounds.Height - WorkspaceMetrics.CompactRowHeight) < 1,
-                "The enlarged reader must put the Media origin at the left of its input-height header.");
+                $"The enlarged reader must put Media first: {Avalonia.Automation.AutomationProperties.GetName(origin)}, "
+                + $"button {origin.Bounds}, header {originHeader.Bounds}, first {originHeader.BackChildren.First(c => c.IsVisible).Name}.");
             Require(!archiveHost.IsVisible && archiveSearch.Text == "preserved archive query",
                 "The post reader changed the Archive search or selected Archive.");
             Control returnPost = posts.ContainerFromItem(posts.SelectedItem!) as Control
@@ -133,6 +148,7 @@ internal static partial class MediaPageChecks
                 && Math.Abs(clickAnchor.Offset - anchor.Offset) < 1.5, "The origin button must restore the same tile and scroll anchor as Escape.");
             // The rest of the smoke exercises the existing reveal-and-return command with its usual search.
             archiveSearch.Text = string.Empty;
+            archive.ReaderLargeThreadListShownPreference = true;
 
             Key(Tile(chosen), Avalonia.Input.Key.T);
             await InArchiveAsync(target.Thread.Thread!, target.PostId!);
@@ -174,6 +190,9 @@ internal static partial class MediaPageChecks
                 Key(Tile(chosen), Avalonia.Input.Key.T);
                 await InArchiveAsync(target.Thread.Thread!, target.PostId!);
                 await UntilAsync(() => mediaReturn.IsEffectivelyVisible);
+                // An unchanged warm index can return without a presentation. Change
+                // the selected file's rating while away so the new rows must publish.
+                await session.SetMediaRatingAsync(MediaLibraryFilterEngine.AssetKey(target)!, 3).WaitAsync(Deadline);
                 gridScroll.Offset = default;
                 Control heldPost = posts.ContainerFromItem(posts.SelectedItem!) as Control ?? throw new InvalidOperationException("The focused post is not realized.");
                 heldPost.Focus();
@@ -188,6 +207,8 @@ internal static partial class MediaPageChecks
                 await page.PresentTask.WaitAsync(Deadline);
                 await UntilAsync(() => FocusOn(chosen));
                 Require(Selected() == chosenName && page.SelectedTiles.Count == 1, "The opened tile must be selected after a background presentation: " + Selected());
+                Require(page.Grid.SelectedItem is MediaLibraryTileRow { State.UserRating: 3 },
+                    "The restored tile must carry the rating saved while the reader was open.");
                 back = panel.CaptureAnchor()!.Value;
                 Require(back.Index == anchor.Index && Math.Abs(back.Offset - anchor.Offset) < 1.5,
                     "The view must stand where it stood after a background presentation: " + anchor + " -> " + back);
@@ -213,9 +234,27 @@ internal static partial class MediaPageChecks
                 .Where(IsInGrid).Select(tile => ((MediaLibraryTileRow)tile.DataContext!).Index).Max();
             page.Grid.SelectedIndex = lowerVisibleTile;
             await SmokeDispatcher.SettleAsync();
+            string DockState()
+            {
+                Control? current = page.Grid.ContainerFromIndex(lowerVisibleTile);
+                return $"bottom={page.IsPanelAtBottom}, shown={page.IsPanelShown}, selected={page.Grid.SelectedIndex}/{lowerVisibleTile}, "
+                    + $"columns={panel.Columns}, tile={current?.Bounds} at {current?.TranslatePoint(default, viewport)}, "
+                    + $"offset={viewport.Offset}, viewport={viewport.Viewport}, extent={viewport.Extent}, "
+                    + $"same presenter={ReferenceEquals(panel.FindAncestorOfType<ScrollContentPresenter>(), viewport)}";
+            }
+            string beforeDock = DockState();
+            Require(page.Grid.ContainerFromIndex(lowerVisibleTile) is Control beforeTile && IsInGrid(beforeTile),
+                "The selected lower tile must be visible before redocking: " + beforeDock);
             await SetHeaderWindowWidthAsync(shell, page, 760);
-            await UntilAsync(() => page.IsPanelAtBottom
-                && page.Grid.ContainerFromIndex(lowerVisibleTile) is Control tile && IsInGrid(tile));
+            try
+            {
+                await UntilAsync(() => page.IsPanelAtBottom
+                    && page.Grid.ContainerFromIndex(lowerVisibleTile) is Control tile && IsInGrid(tile));
+            }
+            catch (TimeoutException error)
+            {
+                throw new InvalidOperationException($"Redocking from {beforeDock} to {DockState()}.", error);
+            }
             Require(page.Grid.SelectedIndex == lowerVisibleTile, "Redocking the panel must keep the selection in view.");
 
             // A3: start from both the keyboard shortcut and the pointer menu at both widths.
@@ -223,6 +262,41 @@ internal static partial class MediaPageChecks
                 && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1" ? new(shell) : null;
             WorkspaceNavigationTab archiveNavigation = shell.FindControl<WorkspaceNavigationTab>("ArchiveNavigationButton")!;
             ArchiveSearchSpec originalSearch = new(text: "a3 absent phrase", sort: ArchiveThreadSort.Title);
+
+            FeedbackToastContent[] SearchNotices(ResourceId thread)
+            {
+                string message = Texts.T("archive.reveal.searchReplaced", ArchivePage.RevealedBoardLabel(thread));
+                return shell.GetVisualDescendants().OfType<FeedbackToastContent>().Where(t => t.Message == message).ToArray();
+            }
+
+            async Task<FeedbackToastContent> NewSearchNoticeAsync(ResourceId thread, FeedbackToastContent[] previous)
+            {
+                FeedbackToastContent? notice = null;
+                await UntilAsync(() => (notice = SearchNotices(thread).Except(previous).SingleOrDefault(t => t.IsEffectivelyVisible)) != null);
+                return notice!;
+            }
+
+            const string showId = "gallery.show-in-thread";
+            async Task<ContextMenu> TileMenuAsync(int index, bool pointer)
+            {
+                Control tile = Tile(index);
+                var target = MediaMenuTarget.Of(page.Tiles[index].Entry);
+                Require(page.MediaMenu?.IsOpen != true, "A previous tile menu is still open.");
+                if (!pointer) Key(tile, Avalonia.Input.Key.F10, KeyModifiers.Shift);
+                else if (native != null) await native.RightClickAsync(tile, new Point(tile.Bounds.Width / 2, 55));
+                else await RightContractClickAsync(tile, shell);
+                await UntilAsync(() => page.MediaMenu is { IsOpen: true } && page.MediaMenuSession?.Target == target);
+                return page.MediaMenu!;
+            }
+
+            static MenuItem ThreadCommand(ContextMenu menu)
+            {
+                MenuItem item = menu.Items.OfType<MenuItem>().Single(item => CommandBindings.ActionId(item) == showId);
+                Require(item.IsEnabled && item.Command?.CanExecute(item.CommandParameter) == true
+                    && Equals(item.Header, CommandBindings.LiteralMenuHeader(CommandCatalog.Label(showId)))
+                    && item.InputGesture?.Key == Avalonia.Input.Key.T, "The menu must name the available jump with its T shortcut.");
+                return item;
+            }
 
             async Task EscapeAsync(Control target)
             {
@@ -232,14 +306,49 @@ internal static partial class MediaPageChecks
 
             foreach ((int width, int height) in new[] { (1920, 1080), (900, 920) })
             {
+                // At 900 DIP the strip can show the same thread list above the reader.
+                archive.ArchiveThreadListEdgePreference = width == 900 ? ThreadListEdge.Top : ThreadListEdge.Left;
                 shell.Height = height;
                 await SetHeaderWindowWidthAsync(shell, page, width);
                 foreach (bool keyboard in new[] { true, false })
                 {
-                    Require(await archive.ApplySearchSpecAsync(originalSearch), "A3 could not apply the archive's original search.");
-                    panel.RestoreAnchor(panel.Columns * 2, -15);
-                    await UntilAsync(() => panel.CaptureAnchor() is { Index: > 0 });
-                    int selected = panel.CaptureAnchor()!.Value.Index + 1;
+                    // Changing from the side list to the top strip can reload the
+                    // archive at a new page size. Search is unavailable during it.
+                    await UntilAsync(() => !archive.IsBusy && !archive.IsSearchLoading);
+                    Require(await archive.ApplySearchSpecAsync(originalSearch),
+                        $"A3 could not apply the archive's original search at {width}, keyboard={keyboard}.");
+                    await UntilAsync(() => !archive.IsBusy && !archive.IsSearchLoading
+                        && originalSearch.Equals(archive.AppliedSearchSpec) && threadCards.ItemCount == 0);
+                    int rowStart = panel.Columns * 2;
+                    panel.RestoreAnchor(rowStart, -15);
+                    await SmokeDispatcher.SettleAsync();
+                    int selected = rowStart + 1;
+                    // A nonzero anchor can still belong to the previous return. On a
+                    // tall grid the final page can also clamp the requested scroll.
+                    bool ReadyToSelect()
+                    {
+                        if (panel.CaptureAnchor() is not { Index: > 0 } current
+                            || page.Grid.ContainerFromIndex(selected) is not Control
+                                { IsArrangeValid: true, DataContext: MediaLibraryTileRow row } item || row.Index != selected) return false;
+                        bool requested = current.Index == rowStart && Math.Abs(current.Offset + 15) <= 1;
+                        bool atEnd = Math.Abs(viewport.Offset.Y + viewport.Viewport.Height - viewport.Extent.Height) <= 1
+                            && panel.RowOffsetInViewport(rowStart) >= -16;
+                        if (!requested && !atEnd) return false;
+                        if (item.TranslatePoint(new Point(item.Bounds.Width / 2, 55), shell) is not { } point
+                            || shell.InputHitTest(point) is not Visual hit) return false;
+                        return hit.GetSelfAndVisualAncestors().Contains(item)
+                            && !hit.GetSelfAndVisualAncestors().TakeWhile(c => c != item).OfType<Button>().Any();
+                    }
+                    try { await UntilAsync(ReadyToSelect); }
+                    catch (TimeoutException error)
+                    {
+                        Control? item = page.Grid.ContainerFromIndex(selected);
+                        Point? at = item?.TranslatePoint(new Point(item.Bounds.Width / 2, 55), shell);
+                        var hit = at is { } point ? shell.InputHitTest(point) as Control : null;
+                        throw new InvalidOperationException($"A3 width {width}, keyboard={keyboard}, row {rowStart}, "
+                            + $"anchor={panel.CaptureAnchor()}, scroll={viewport.Offset}/{viewport.Viewport}/{viewport.Extent}, "
+                            + $"tile={item?.Bounds}, point={at}, hit={hit?.GetType().Name}/{hit?.Name}.", error);
+                    }
                     MediaLibraryEntry opened = page.Tiles[selected].Entry;
                     if (keyboard)
                     {
@@ -250,28 +359,35 @@ internal static partial class MediaPageChecks
                         await native.ClickAsync(Tile(selected), new Point(Tile(selected).Bounds.Width / 2, 55));
                     else
                         await ClickTileAsync(page, shell, selected);
-                    await UntilAsync(() => FocusOn(selected));
+                    try { await UntilAsync(() => FocusOn(selected) && page.Grid.SelectedIndex == selected); }
+                    catch (TimeoutException error)
+                    {
+                        Control? focus = shell.FocusManager?.GetFocusedElement() as Control;
+                        throw new InvalidOperationException($"A3 width {width}, keyboard={keyboard}, expected tile {selected}, "
+                            + $"selected={page.Grid.SelectedIndex}, focus={focus?.GetType().Name}/{focus?.Name}, "
+                            + $"anchor={panel.CaptureAnchor()}, media={mediaHost.IsVisible}, active={shell.IsActive}.", error);
+                    }
+                    await SmokeDispatcher.SettleAsync();
                     var savedAnchor = panel.CaptureAnchor()!.Value;
+                    Require(savedAnchor.Index > 0 && FocusOn(selected) && page.Grid.SelectedIndex == selected,
+                        "A3 must leave a scrolled grid with the selected tile focused.");
+                    var previousNotices = SearchNotices(opened.Thread);
                     if (keyboard && native != null)
                         await native.KeyAsync('t');
                     else if (keyboard)
                         Key(Tile(selected), Avalonia.Input.Key.T);
                     else
                     {
-                        if (native != null) await native.RightClickAsync(Tile(selected), new Point(Tile(selected).Bounds.Width / 2, 55));
-                        else await RightContractClickAsync(Tile(selected), shell);
-                        MenuItem show = page.MediaMenu!.Items.OfType<MenuItem>()
-                            .Single(item => CommandBindings.ActionId(item) == "gallery.show-in-thread");
-                        Require(show.IsEnabled, "A3 cannot open the selected thread from the Media context menu.");
+                        MenuItem show = ThreadCommand(await TileMenuAsync(selected, pointer: true));
                         if (native != null) await native.ClickAsync(show);
                         else show.Command!.Execute(show.CommandParameter);
                     }
 
                     await InArchiveAsync(opened.Thread.Thread!, opened.PostId!);
+                    Require(archive.IsThreadListStripAtTop == (width == 900), "A3 must cover both the side list and the top strip.");
                     Require(!originalSearch.Equals(archive.AppliedSearchSpec) && archive.AppliedSearchSpec!.Boards.Count == 1,
                         "A3 must exercise an archive search that was replaced by the jump.");
-                    FeedbackToastContent? revealToast = shell.GetVisualDescendants().OfType<FeedbackToastContent>()
-                        .FirstOrDefault(toast => toast.Message == Texts.T("archive.reveal.searchReplaced", ArchivePage.RevealedBoardLabel(opened.Thread)));
+                    FeedbackToastContent revealToast = await NewSearchNoticeAsync(opened.Thread, previousNotices);
                     HeaderBar header = archive.FindControl<HeaderBar>("ReaderHeaderBar")!;
                     Require(ReferenceEquals(header.Children.First(), mediaReturn) && mediaReturn.IsEffectivelyVisible && !archiveNavigation.IsSelected,
                         "A3 must put the Media pill at the left of the header and keep the footer on the origin.");
@@ -289,43 +405,56 @@ internal static partial class MediaPageChecks
                     await BackOnMediaAsync();
                     await UntilAsync(() => originalSearch.Equals(archive.AppliedSearchSpec) && !archive.IsSearchLoading);
                     await UntilAsync(() => FocusOn(selected));
+                    await SmokeDispatcher.SettleAsync();
                     var restoredAnchor = panel.CaptureAnchor()!.Value;
-                    Require(!readerHost.IsVisible && Selected() == opened.Name && page.SelectedTiles.Count == 1
+                    Require(!readerHost.IsVisible && FocusOn(selected) && Selected() == opened.Name && page.SelectedTiles.Count == 1
                         && restoredAnchor.Index == savedAnchor.Index && Math.Abs(restoredAnchor.Offset - savedAnchor.Offset) < 1.5,
-                        "A3 must restore the exact selection, grid anchor and tile focus at width " + width + ".");
+                        $"A3 width {width}, keyboard={keyboard}: expected {opened.Name} at {savedAnchor}, got {Selected()} "
+                        + $"({page.SelectedTiles.Count} selected, focused={FocusOn(selected)}) at {restoredAnchor}.");
                     Require(search.Text == originalSearch.Text && threadCards.ItemCount == 0,
                         "The original archive search must be restored in the editor and results.");
                     Require(archive.CurrentThread == null, "The restored search must clear the jumped thread from the inline reader.");
-                    Require(revealToast == null || !revealToast.IsAttachedToVisualTree(),
+                    Require(!revealToast.IsAttachedToVisualTree(),
                         "The temporary board-search toast must close when the original search is restored.");
                 }
 
                 // Choosing Archive in the footer commits the visit. A reader opened there closes back to Archive.
                 MediaLibraryEntry stay = page.Tiles[page.Grid.SelectedIndex].Entry;
+                var previous = SearchNotices(stay.Thread);
                 Key(Tile(page.Grid.SelectedIndex), Avalonia.Input.Key.T);
                 await InArchiveAsync(stay.Thread.Thread!, stay.PostId!);
+                FeedbackToastContent readerNotice = await NewSearchNoticeAsync(stay.Thread, previous);
                 await UntilAsync(() => archiveNavigation.TranslatePoint(new Point(archiveNavigation.Bounds.Width / 2,
                         archiveNavigation.Bounds.Height / 2), shell) is { } at && shell.InputHitTest(at) is Visual hit
                     && hit.GetSelfAndVisualAncestors().Contains(archiveNavigation));
                 if (native != null) await native.ClickButtonAsync(archiveNavigation);
                 else await LeftContractClickAsync(archiveNavigation, shell);
                 await UntilAsync(() => archiveHost.IsVisible && !readerHost.IsVisible && archiveNavigation.IsSelected);
-                Require(!shell.MediaReturnAvailableForTests && !originalSearch.Equals(archive.AppliedSearchSpec),
-                    "The Archive click must commit the revealed archive view.");
+                Require(!shell.MediaReturnAvailableForTests && !mediaReturn.IsVisible,
+                    "The Archive click must discard the Media return point.");
+                // Closing the reader restores its origin first. The footer then
+                // reveals the exact thread in the archive list asynchronously.
+                ArchiveSearchSpec board = ArchivePage.BoardSearch(stay.Thread, originalSearch.Sort);
+                await UntilAsync(() => !archive.IsSearchLoading && board.Equals(archive.AppliedSearchSpec)
+                    && threadCards.SelectedItems!.OfType<ArchiveThreadRow>().Select(row => row.Summary.Id).SequenceEqual(new[] { stay.Thread }));
+                Require(!readerNotice.IsAttachedToVisualTree(), "The Archive click must retire the reader's obsolete search action.");
+                await NewSearchNoticeAsync(stay.Thread, previous);
                 ClickRaise(archive.FindControl<Button>("ArchiveReadPosts")!);
-                await UntilAsync(() => readerHost.IsVisible);
+                await UntilAsync(() => readerHost.IsVisible && archive.CurrentThread?.Summary.Id == stay.Thread);
                 archive.EnsureLargeReaderFocus();
                 await UntilAsync(() => shell.FocusManager?.GetFocusedElement() is Control focused
                     && focused.GetSelfAndVisualAncestors().Contains(readerHost));
                 await EscapeAsync((Control)shell.FocusManager!.GetFocusedElement()!);
-                await UntilAsync(() => !readerHost.IsVisible);
-                Require(archiveHost.IsVisible && archiveNavigation.IsSelected && !mediaReturn.IsVisible,
+                await UntilAsync(() => !readerHost.IsVisible && !archive.IsBusy && !archive.IsSearchLoading);
+                Require(archiveHost.IsVisible && archiveNavigation.IsSelected && !mediaReturn.IsVisible
+                    && board.Equals(archive.AppliedSearchSpec),
                     "Escape from an Archive-origin reader must stay in Archive.");
                 ClickRaise(mediaNavigation);
                 await UntilAsync(() => mediaHost.IsVisible);
                 await page.BuildTask.WaitAsync(Deadline);
             }
             shell.Height = 900;
+            archive.ArchiveThreadListEdgePreference = ThreadListEdge.Left;
             await SetHeaderWindowWidthAsync(shell, page, 1400);
             page.ApplyLayout(originalLayout, save: false);
 
@@ -370,15 +499,20 @@ internal static partial class MediaPageChecks
             FavoriteEntry favorite = new(MediaLibraryFilterEngine.AssetKey(liked)!, liked.Length ?? 0, liked.Name);
             Require(await session.SetFavoriteAsync(favorite, true).WaitAsync(Deadline), "The favorite was not saved.");
             page.RefreshUserData();
+            // The shell builds the filter fields on their first open.
+            FilterToggleButton filters = C<FilterToggleButton>(page, "MediaFilters");
+            filters.IsChecked = true;
+            CheckBox favoritesOnly = C<CheckBox>(page, "MediaFavoritesOnly");
+            await UntilAsync(() => favoritesOnly.IsEffectivelyVisible && favoritesOnly.IsEffectivelyEnabled);
             favoritesOnly.IsChecked = true;
+            page.CloseFilterSurface(restoreFocus: false);
             await UntilAsync(() => page.Tiles.Count == 1);
             await ShowTileAsync(page, 0);
             await ClickTileAsync(page, shell, 0);
-            page.Grid.ContextMenu = null;
-            page.Grid.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
-            MenuItem showInThread = page.Grid.ContextMenu!.Items.OfType<MenuItem>().Single(item => item.Header as string == Texts.T("media.showInThread"));
-            Require(showInThread.IsEnabled && showInThread.InputGesture?.Key == Avalonia.Input.Key.T, "The menu must offer the jump with its T shortcut.");
-            page.Grid.ContextMenu.Close();
+            ContextMenu favoriteMenu = await TileMenuAsync(0, pointer: false);
+            ThreadCommand(favoriteMenu);
+            favoriteMenu.Close();
+            await UntilAsync(() => !favoriteMenu.IsOpen && FocusOn(0));
             Key(Tile(0), Avalonia.Input.Key.T);
             await InArchiveAsync(liked.Thread.Thread!, liked.PostId!);
             Require(await session.SetFavoriteAsync(favorite, false).WaitAsync(Deadline), "The favorite was not removed.");
@@ -402,11 +536,12 @@ internal static partial class MediaPageChecks
             Key(Tile(loose), Avalonia.Input.Key.T);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             Require(mediaHost.IsVisible && !shell.MediaReturnAvailableForTests, "A file without a post must not jump anywhere.");
-            page.Grid.ContextMenu = null;
-            page.Grid.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
-            Require(!page.Grid.ContextMenu!.Items.OfType<MenuItem>().Single(item => item.Header as string == Texts.T("media.showInThread")).IsEnabled,
-                "The menu must not offer a jump for a file without a post.");
-            page.Grid.ContextMenu.Close();
+            ContextMenu looseMenu = await TileMenuAsync(loose, pointer: false);
+            Require(!MediaMenuBuilder.MenuItems(looseMenu).Any(item => CommandBindings.ActionId(item) == showId
+                || item.Tag is showId || Equals(item.Header, CommandBindings.LiteralMenuHeader(CommandCatalog.Label(showId)))),
+                "The menu must omit the jump for a file without a post.");
+            looseMenu.Close();
+            await UntilAsync(() => !looseMenu.IsOpen && FocusOn(loose));
 
             // 5. The gallery owns its way back: T in the gallery, back to the gallery, close it, the Medien tile has the focus.
             int viaGallery = IndexOf("r-610.png");

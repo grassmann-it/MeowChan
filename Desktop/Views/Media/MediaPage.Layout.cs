@@ -496,6 +496,19 @@ public sealed partial class MediaPage
     // The body row of this plan: the sides, widths and margins of the tag list and the media panel with their handles. The tag list column is its width
     // plus the page margin, a handle sits between each block and the grid (it takes the place of half the gap the grid kept before). MediaPanelColumns
     // (pure) decides the widths and whether the panel shows: it hides on a narrow page and keeps the choice; the grid keeps the rest.
+    private (int Index, long Selection, long Interaction)? _visibleSelectionBeforeResize;
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        // The intermediate layout still has the old sidebar. It can recycle a
+        // visible tile before the deferred dock decision sees the new width.
+        if (_panelShown && Bounds.Width > 0 && double.IsFinite(availableSize.Width)
+            && Math.Abs(availableSize.Width - Bounds.Width) > 0.5 && SelectedRow is { } selected
+            && _grid.ContainerFromIndex(selected.Index) is Control tile && IsExactTileInViewport(tile))
+            _visibleSelectionBeforeResize = (selected.Index, _selectionStamp, _booruHandoffInteractionRevision);
+        return base.MeasureOverride(availableSize);
+    }
+
     private void LayoutBody(MediaPageLayoutPlan plan, bool mountDeferredPanel = false)
     {
         if (_bodyRow is not { } row || _bodySurface is not { } surface || _contentGrid is not { } content) return;
@@ -550,11 +563,14 @@ public sealed partial class MediaPage
         bool placementChanged = panelHorizontal != _panelAtBottom || panelAtTop != _panelAtTop
             || panelOnSide && _panel is { } existing && Avalonia.Controls.Grid.GetColumn(existing)
                 != (PanelDockAvailability.UseRightSide(plan.PanelSide == MediaPanelSide.Right) ? 2 : 0);
-        (int Index, double Offset)? gridAnchor = previousWide != _useWidePanel && panelShown != _panelShown
-            || panelShown && _panelShown && placementChanged
+        bool redocking = panelShown && _panelShown && placementChanged;
+        (int Index, double Offset)? gridAnchor = previousWide != _useWidePanel && panelShown != _panelShown || redocking
             ? TilePanel()?.CaptureAnchor() : null;
-        MediaLibraryTileRow? selectedInView = gridAnchor != null && SelectedRow is { } selected
-            && _grid.ContainerFromIndex(selected.Index) is Control tile && IsExactTileInViewport(tile) ? selected : null;
+        long interaction = _booruHandoffInteractionRevision;
+        MediaLibraryTileRow? selectedInView = (redocking || gridAnchor != null) && SelectedRow is { } selected
+            && ((redocking && _visibleSelectionBeforeResize == (selected.Index, _selectionStamp, interaction))
+                || _grid.ContainerFromIndex(selected.Index) is Control tile && IsExactTileInViewport(tile)) ? selected : null;
+        _visibleSelectionBeforeResize = null;
         int targetPanelWidth = _layout.PanelWidthAt(bodyWidth, ReadAutomaticPanelWidthPercent?.Invoke() ?? Config.MediaPanelAutoWidthPercentDefault);
         MediaPanelColumns panelColumns = MediaPanelColumns.ForSide(_layout with { PanelWidth = targetPanelWidth },
             bodyWidth, panelOnSide, plan.Toolbar, stackedToolbar);
@@ -764,14 +780,18 @@ public sealed partial class MediaPage
         }
         AlignToolbarToGrid();
         ReapplyToolbarLabels(force: false);
-        if (gridAnchor is { } kept)
+        if (gridAnchor != null || selectedInView != null)
             Dispatcher.UIThread.Post(() =>
             {
-                if (_lifetime.IsCancellationRequested || _panelAtBottom != panelHorizontal || _panelAtTop != panelAtTop) return;
-                TilePanel()?.RestoreAnchor(kept.Index, kept.Offset);
-                if (selectedInView is { } retained && ReferenceEquals(retained, SelectedRow)
-                    && (_grid.ContainerFromIndex(retained.Index) is not Control item || !IsExactTileInViewport(item)))
-                    _grid.ScrollIntoView(retained.Index);
+                if (_lifetime.IsCancellationRequested || _panelAtBottom != panelHorizontal || _panelAtTop != panelAtTop
+                    || interaction != _booruHandoffInteractionRevision) return;
+                if (gridAnchor is { } kept) TilePanel()?.RestoreAnchor(kept.Index, kept.Offset);
+                if (selectedInView is not { } retained || !ReferenceEquals(retained, SelectedRow)) return;
+                // The mounted grid can defer an anchor until its new extent is ready.
+                // Check the arranged viewport before correcting an offscreen selection.
+                _grid.UpdateLayout();
+                if (ReferenceEquals(retained, SelectedRow) && (_grid.ContainerFromIndex(retained.Index) is not Control item
+                    || !IsExactTileInViewport(item))) _grid.ScrollIntoView(retained.Index);
             }, DispatcherPriority.Loaded);
         if (focusLost || tagFocusLost || handleFocusLost) FocusGrid();
         else if (tagFocusMoved is { } focused && shown)
