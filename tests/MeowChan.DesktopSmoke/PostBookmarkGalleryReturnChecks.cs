@@ -71,12 +71,26 @@ internal static class PostBookmarkGalleryReturnChecks
             if (Environment.GetEnvironmentVariable("MEOWCHAN_POST_BOOKMARK_COMPARISON_ONLY") == "1")
                 await PostBookmarkVisualEvidence.CaptureMatrixAsync(shell, shell, "exact-reader-before-gallery", captureFixture);
             await FlushAsync(shell);
-            ScrollViewer scroll = posts.GetVisualDescendants().OfType<ScrollViewer>().First();
-            scroll.Offset = new Vector(scroll.Offset.X, scroll.Offset.Y + 110);
+            await page.InlineReplyCountsTask;
+            // The default reader folds the long opening post to 18 lines. With only two
+            // posts that can leave the entire thread inside the viewport.
+            await Program.WaitUntilAsync(() => posts.ContainerFromIndex(0) is ListBoxItem { DataContext: ArchivePostRow row }
+                && row.Id == key.Post && double.IsFinite(PostTop(posts, key.Post)));
+            ListBoxItem opening = (ListBoxItem)posts.ContainerFromIndex(0)!;
+            Button expand = opening.GetVisualDescendants().OfType<Button>().Single(button => button.Classes.Contains("reader-fold"));
+            Require(expand.IsEffectivelyVisible && expand.IsEffectivelyEnabled && opening.DataContext is ArchivePostRow { Expanded: false },
+                "The long bookmark target must offer Show more before scrolling.");
+            Click(expand);
+            ScrollViewer scroll = (ScrollViewer)posts.Scroll!;
+            await Program.WaitUntilAsync(() => opening.DataContext is ArchivePostRow { Expanded: true }
+                && scroll.Viewport.Height > 0 && scroll.Extent.Height > scroll.Viewport.Height + 110);
+            await FlushAsync(shell);
+            scroll.Offset = new Vector(scroll.Offset.X, scroll.Offset.Y + PostTop(posts, key.Post) + 110);
             await FlushAsync(shell);
             double originTop = PostTop(posts, key.Post);
-            Require(originTop < -20 && SelectedPost(posts) == key.Post,
-                "Shell bookmark fixture did not establish A's partial reader anchor.");
+            Require(Math.Abs(originTop + 110) < 2 && SelectedPost(posts) == key.Post
+                && page.CurrentReaderAnchor is { PostId: "9100", Top: < -20 },
+                $"Expected bookmark A at -110 DIP, got {originTop}, offset {scroll.Offset}, anchor {page.CurrentReaderAnchor}.");
 
             // Open and move through actual controls. No shell flags or return delegates are fabricated.
             GalleryImageCache.Shared.Clear(); // an earlier scenario may have kept this fixture's image: the controlled decode must happen
