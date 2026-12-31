@@ -797,6 +797,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         MediaStageLayout splitLayout = Assert.IsType<MediaStageLayout>(Assert.Single(split.Children));
         MediaStageBar splitBar = AssertSplitBar(split, media);
         Assert.DoesNotContain(splitLayout.GetLogicalDescendants().OfType<MediaInfoSection>(), section => section.Kind == MediaInfoSectionKind.Post);
+        bool CurrentPictureShown() => media.Shown != null && media.IsLocalPictureExposed && !media.IsShowingStalePicture
+            && media.DescribedMediumKey != null && media.Load.ShownKey == media.DescribedMediumKey;
+        await UntilAsync(downloads, CurrentPictureShown, "the first picture of post 104");
         Assert.True(media.HeaderRow.IsEffectivelyVisible);
         Assert.False(media.StripVisible);
         AssertStageDecisions(splitBar);
@@ -828,15 +831,21 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         GalleryEntryKey first = window.InspectorSplitCurrent!.EntryKey;
         Press(window, Key.Right);
         Assert.Equal(2, window.InspectorSplitPosition);
-        Assert.Equal("2 / 3", splitBar.Position.Text);
         Assert.NotEqual(first, window.InspectorSplitCurrent!.EntryKey);
+        // The position follows the exposed picture. While the previous bitmap is
+        // still visible the bar must not label it with the new attachment number.
+        if (media.IsShowingStalePicture || !media.IsLocalPictureExposed)
+            Assert.Equal(string.Empty, splitBar.Position.Text);
+        await UntilAsync(downloads, CurrentPictureShown, "the second picture of post 104");
+        Assert.Equal("2 / 3", splitBar.Position.Text);
         Press(window, Key.Left);
         Assert.Equal(first, window.InspectorSplitCurrent!.EntryKey);
         Press(window, Key.Right);
         GalleryEntryKey second = window.InspectorSplitCurrent!.EntryKey;
         // r87: the shared stage has no filmstrip; ‹ › in the bar step through the post's files.
-        await UntilAsync(downloads, () => media.Picture.Source != null
+        await UntilAsync(downloads, () => CurrentPictureShown() && media.Picture.Source != null
             && !media.StripVisible && media.StripIndexes.Count == 0, "the split picture without a filmstrip");
+        Assert.Equal("2 / 3", splitBar.Position.Text);
         Press(window, Key.Space);
         await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: { } entry }
             && entry.EntryKey == second, "the gallery at the second image");
