@@ -204,7 +204,8 @@ public sealed class DownloadLinkCollectionWindowTests
                 .Single(control => AutomationProperties.GetAutomationId(control) == "DownloadsLinkCollectionReview");
             editor.Text = link;
             review.IsEnabled = false; // The stale state left by a queued post-paste refresh.
-            KeyEventArgs shortcut = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Return, KeyModifiers = KeyModifiers.Control };
+            KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+            KeyEventArgs shortcut = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Return, KeyModifiers = primary };
             editor.RaiseEvent(shortcut);
             await BooruTestSupport.WaitAsync(() => checks == 1 && string.IsNullOrEmpty(editor.Text), "shortcut reviewed the current draft");
             Assert.True(shortcut.Handled);
@@ -215,7 +216,7 @@ public sealed class DownloadLinkCollectionWindowTests
             editor.UpdateLayout();
             TextPresenter presenter = Assert.Single(editor.GetVisualDescendants().OfType<TextPresenter>());
             presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, "candidate");
-            KeyEventArgs composing = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Return, KeyModifiers = KeyModifiers.Control };
+            KeyEventArgs composing = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Return, KeyModifiers = primary };
             editor.RaiseEvent(composing);
             Dispatcher.UIThread.RunJobs();
             Assert.False(composing.Handled);

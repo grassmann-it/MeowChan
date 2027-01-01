@@ -4516,7 +4516,7 @@
     "command.post.copy-link": "Копировать ссылку на пост",
     "command.post.open-source": "Открыть пост на источнике",
     "command.media.copy-path": "Копировать путь к файлу",
-    "command.media.open-external": "Открыть в программе по умолчанию",
+    "command.media.open-external": "Открыть по умолчанию",
     "command.post.copy-text": "Копировать текст поста",
     "command.post.copy-number": "Копировать номер поста",
     "command.video.play-pause": "Воспроизвести / приостановить",

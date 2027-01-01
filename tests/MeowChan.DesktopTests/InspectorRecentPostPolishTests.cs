@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -459,6 +460,9 @@ public sealed class InspectorRecentPostPolishTests
         ];
         InspectorRecentPostList list = new() { Classes = { "inspector-recent-posts" } };
         list.VideoController = new ReaderInlineVideoController();
+        // Poster verification opens the video on a separate gate before entering PreviewGate.
+        var posterReads = Assert.IsType<ThumbnailDecodeGate>(typeof(InspectorVideoPosters)
+            .GetField("_posterReads", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(list.VideoPosters));
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Auto);
         Window window = new() { Width = 1920, Height = 650, Content = list };
@@ -556,9 +560,23 @@ public sealed class InspectorRecentPostPolishTests
         }
         finally
         {
-            window.Close();
-            allowDecode.TrySetResult(true);
-            await Task.WhenAll(held);
+            try { window.Close(); }
+            finally
+            {
+                allowDecode.TrySetResult(true);
+                try
+                {
+                    await Task.WhenAll(held);
+                    await list.VideoController.CloseForShutdownAsync();
+                }
+                finally
+                {
+                    await BooruComponentDispatcher.WaitUntilAsync(
+                        () => posterReads.Free == ThumbnailDecodeGate.InspectorPostMediaSlots
+                           && list.PreviewGate.Free == ThumbnailDecodeGate.InspectorPostMediaSlots,
+                        "video poster and thumbnail reads to finish before deleting clip.webm");
+                }
+            }
         }
 
         void Tab()

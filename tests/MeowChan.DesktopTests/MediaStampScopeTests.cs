@@ -448,7 +448,13 @@ public sealed class MediaStampScopeTests
             {
                 page.Grid.SelectedIndex = 0;
                 if (action == "selection-shortcut") PressMediaStamp(page.Grid);
-                else Click(ById<Button>(page, "MediaStampApply"));
+                else
+                {
+                    await MediaPageSelectionLayoutTests.WaitForSelectionRowAsync(page);
+                    Button apply = ById<Button>(page, "MediaStampApply");
+                    Assert.True(apply.IsEffectivelyEnabled);
+                    Click(apply);
+                }
             }
 
             Button undo = ById<Button>(page, "MediaStampUndo");
