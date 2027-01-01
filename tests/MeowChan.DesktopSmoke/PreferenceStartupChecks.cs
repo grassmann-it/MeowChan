@@ -153,23 +153,7 @@ internal static class PreferenceStartupChecks
             shell = null;
             host = null;
             using (ProfileLease released = ProfileLease.Acquire(directory)) { }
-            host = new(directory, Array.Empty<IImageBoard>());
-            shell = new MainWindow(host);
-            shell.Show(owner);
-            await host.StartAsync().WaitAsync(Deadline, token);
-            await UntilAsync(() => shell.IsVisible && Get<bool>(shell, "_windowPreferencesReady")
-                && shell.FindControl<Button>("AddUrlButton")!.IsEnabled, "reopened shell layout/Ready", token);
-            Require(host.State == DesktopSessionState.Ready && host.Config.Origin == ProfileOrigin.ExistingValid,
-                "Reopen lost valid origin or readiness.");
-            RequireSavedColumn(host.Config, persistedWidth);
-            DataGridColumn reopened = shell.FindControl<DataGrid>("ThreadsDataGrid")!.Columns
-                .Single(c => c.SortMemberPath == nameof(ThreadRow.SourceBoard));
-            Require(reopened.Width.IsAbsolute && Math.Abs(reopened.Width.Value - persistedWidth) < 0.01,
-                "Reopening stored bytes did not restore the real shell column.");
-            Require(host.Config.FirstRunSetupPending == initial.FirstRunSetupPending
-                && host.Config.FirstRunSetupVersion == initial.FirstRunSetupVersion, "Reopen changed setup markers.");
-            RequireNoPreferenceFailure(shell);
-            Capture(shell, CaptureName("reopened", language, variant, shell.RenderScaling));
+            await CheckReopenedAsync(owner, directory, language, variant, initial, persistedWidth, cleanupFailures, token);
             Console.WriteLine($"SMOKE preference startup reopen: {language}/{variant}; real column restored; origin ExistingValid; setup markers unchanged.");
         }
         catch (Exception error) { failure = error; }
@@ -184,7 +168,7 @@ internal static class PreferenceStartupChecks
                 try { await shell.DisposeAsync().AsTask().WaitAsync(Deadline, CancellationToken.None); } catch (Exception error) { cleanupFailures.Add(error); }
             if (host != null)
                 try { await host.DisposeAsync().AsTask().WaitAsync(Deadline, CancellationToken.None); } catch (Exception error) { cleanupFailures.Add(error); }
-            if ((host == null || host.IsProfileReleased) && (shell == null || !shell.IsVisible))
+            if (cleanupFailures.Count == 0 && (host == null || host.IsProfileReleased) && (shell == null || !shell.IsVisible))
             {
                 try
                 {
@@ -199,6 +183,52 @@ internal static class PreferenceStartupChecks
             throw new AggregateException("Preference startup cleanup failed; not a PASS.",
                 failure == null ? cleanupFailures : cleanupFailures.Prepend(failure));
         if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    private static async Task CheckReopenedAsync(MainWindow owner, string directory, string language,
+        ThemeVariant variant, Config initial, double persistedWidth, List<Exception> cleanupFailures, CancellationToken token)
+    {
+        DesktopSessionHost host = new(directory, Array.Empty<IImageBoard>());
+        try
+        {
+            MainWindow shell = new(host);
+            try
+            {
+                shell.Show(owner);
+                await host.StartAsync().WaitAsync(Deadline, token);
+                await UntilAsync(() => shell.IsVisible && Get<bool>(shell, "_windowPreferencesReady")
+                    && shell.FindControl<Button>("AddUrlButton")!.IsEnabled, "reopened shell layout/Ready", token);
+                Require(host.State == DesktopSessionState.Ready && host.Config.Origin == ProfileOrigin.ExistingValid,
+                    "Reopen lost valid origin or readiness.");
+                RequireSavedColumn(host.Config, persistedWidth);
+                DataGridColumn reopened = shell.FindControl<DataGrid>("ThreadsDataGrid")!.Columns
+                    .Single(c => c.SortMemberPath == nameof(ThreadRow.SourceBoard));
+                Require(reopened.Width.IsAbsolute && Math.Abs(reopened.Width.Value - persistedWidth) < 0.01,
+                    "Reopening stored bytes did not restore the real shell column.");
+                Require(host.Config.FirstRunSetupPending == initial.FirstRunSetupPending
+                    && host.Config.FirstRunSetupVersion == initial.FirstRunSetupVersion, "Reopen changed setup markers.");
+                RequireNoPreferenceFailure(shell);
+                Capture(shell, CaptureName("reopened", language, variant, shell.RenderScaling));
+            }
+            finally
+            {
+                try { await CloseAsync(shell).WaitAsync(Deadline, token); }
+                catch (Exception error) { cleanupFailures.Add(error); }
+                await FinishDisposalAsync(shell.DisposeAsync());
+                if (shell.IsVisible) cleanupFailures.Add(new InvalidOperationException("Reopened shell did not close cleanly."));
+            }
+        }
+        finally
+        {
+            await FinishDisposalAsync(host.DisposeAsync());
+            if (!host.IsProfileReleased) cleanupFailures.Add(new InvalidOperationException("Reopened session retained its profile."));
+        }
+
+        async Task FinishDisposalAsync(ValueTask disposal)
+        {
+            try { await disposal.AsTask().WaitAsync(Deadline, CancellationToken.None); }
+            catch (Exception error) { cleanupFailures.Add(error); }
+        }
     }
 
     /// <summary>

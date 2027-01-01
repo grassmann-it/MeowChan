@@ -274,14 +274,14 @@ internal static class ReaderPreviewChecks
     {
         ArchiveAttachmentView view = new();
         window.Content = view;
-        TaskCompletionSource<Bitmap?> pixels = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        ArchiveAttachmentRow row = new(new CapturedAttachment(0, "local", OriginalFileName: "image.png")) { LoadThumbnail = _ => pixels.Task };
+        TaskCompletionSource pixels = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ArchiveAttachmentRow row = new(new CapturedAttachment(0, "local", OriginalFileName: "image.png")) { LoadThumbnail = _ => DecodeAfterAsync(pixels.Task) };
         row.KnownAspect = 1.8; // what the header read finds in ImageBytes (1800 x 1000)
         view.DataContext = row;
         await SmokeDispatcher.SettleAsync();
         double before = view.Bounds.Height;
         Require(before > 0 && view.Thumbnail.Source == null, "The reserved preview was not laid out before its pixels.");
-        pixels.SetResult(NewBitmap());
+        pixels.SetResult();
         await Program.WaitUntilAsync(() => view.Thumbnail.Source is Bitmap);
         await SmokeDispatcher.SettleAsync();
         Require(Math.Abs(view.Bounds.Height - before) <= 0.5 && row.KnownAspect == 1.8,
@@ -320,10 +320,17 @@ internal static class ReaderPreviewChecks
         view.DataContext = Row(_ => Task.FromCanceled<Bitmap?>(new CancellationToken(true)));
         await Program.WaitUntilAsync(() => view.PreviewStatus == Texts.T("archive.previewLoadFailed"));
         double height = view.Bounds.Height;
-        TaskCompletionSource<Bitmap?> old = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource old = new(TaskCreationOptions.RunContinuationsAsynchronously);
         CancellationToken oldCancellation = default;
         int oldLoads = 0, currentLoads = 0;
-        view.DataContext = Row(token => { oldCancellation = token; oldLoads++; return old.Task; });
+        Bitmap? obsolete = null;
+        view.DataContext = Row(async token =>
+        {
+            oldCancellation = token;
+            oldLoads++;
+            await old.Task;
+            return obsolete = NewBitmap();
+        });
         await Program.WaitUntilAsync(() => oldLoads == 1);
         Bitmap? current = null;
         view.DataContext = Row(_ =>
@@ -332,11 +339,10 @@ internal static class ReaderPreviewChecks
             current = NewBitmap();
             return Task.FromResult<Bitmap?>(current);
         });
-        Bitmap obsolete = NewBitmap();
         bool publishedObsolete = false;
         void OnPixelsChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
-            if (e.Property == Image.SourceProperty && ReferenceEquals(e.NewValue, obsolete)) publishedObsolete = true;
+            if (e.Property == Image.SourceProperty && obsolete != null && ReferenceEquals(e.NewValue, obsolete)) publishedObsolete = true;
         }
         view.Thumbnail.PropertyChanged += OnPixelsChanged;
         try
@@ -347,22 +353,22 @@ internal static class ReaderPreviewChecks
                 "Replacing a preview did not cancel the old request or started a replacement before its native owner returned.");
             // The cancelled decoder ignores its token. It must actually return before the
             // replacement may enter; waiting for replacement pixels first deadlocks this fixture.
-            old.SetResult(obsolete);
+            old.SetResult();
             await Program.WaitUntilAsync(() => current != null && ReferenceEquals(view.Thumbnail.Source, current));
             await SmokeDispatcher.SettleAsync();
-            Require(currentLoads == 1 && !publishedObsolete && ReferenceEquals(view.Thumbnail.Source, current),
+            Require(obsolete != null && currentLoads == 1 && !publishedObsolete && ReferenceEquals(view.Thumbnail.Source, current),
                 "An obsolete cancelled preview published pixels or the latest replacement did not run exactly once.");
         }
         finally
         {
-            old.TrySetResult(obsolete);
+            old.TrySetResult();
             view.Thumbnail.PropertyChanged -= OnPixelsChanged;
         }
-        TaskCompletionSource<Bitmap?> slow = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource slow = new(TaskCreationOptions.RunContinuationsAsynchronously);
         view.LoadTimeout = TimeSpan.FromMilliseconds(100);
-        view.DataContext = Row(_ => slow.Task);
+        view.DataContext = Row(_ => DecodeAfterAsync(slow.Task));
         await Program.WaitUntilAsync(() => view.PreviewStatus == Texts.T("archive.previewLoadFailed"));
-        slow.SetResult(NewBitmap()); await SmokeDispatcher.SettleAsync();
+        slow.SetResult(); await SmokeDispatcher.SettleAsync();
         Require(view.Thumbnail.Source == null && Math.Abs(view.Bounds.Height - height) <= 2,
             "Timeout/late completion changed the stable preview or displayed obsolete pixels.");
         view.DataContext = new ArchiveAttachmentRow(new CapturedAttachment(0, "video-poster", OriginalFileName: "saved-video.webm"))
@@ -465,6 +471,17 @@ internal static class ReaderPreviewChecks
         using SKBitmap bitmap = new(1800, 1000); bitmap.Erase(SKColors.CornflowerBlue);
         using SKImage image = SKImage.FromBitmap(bitmap); using SKData data = image.Encode(SKEncodedImageFormat.Png, 100); return data.ToArray();
     }
-    private static Bitmap NewBitmap() => new(new MemoryStream(ImageBytes()));
+    // ArchiveAttachmentView owns the returned bitmap, including late results from a cancelled request.
+    private static async Task<Bitmap?> DecodeAfterAsync(Task ready)
+    {
+        await ready;
+        return NewBitmap();
+    }
+
+    private static Bitmap NewBitmap()
+    {
+        using MemoryStream stream = new(ImageBytes());
+        return new Bitmap(stream);
+    }
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 }

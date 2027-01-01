@@ -32,8 +32,8 @@ internal static class GalleryHiddenFavoriteChecks
     // A failed isolated smoke must not release its lease/media beneath live work.
     // Keep the entire incomplete scope rooted until Root terminates this process.
     private sealed record IncompleteCleanup(string Root, ProfileLease? Lease, GalleryViewer Viewer,
-        Window Window, CancellationTokenSource Lifetime, Task Settlement);
-    private static readonly List<IncompleteCleanup> IncompleteCleanups = new();
+        Window Window, Task Settlement);
+    private static readonly Dictionary<IncompleteCleanup, CancellationTokenSource> IncompleteCleanups = new();
 
     // Root may call this from the isolated DesktopSmoke UI thread. No Program wiring here.
     internal static async Task RunAsync(MainWindow owner)
@@ -276,12 +276,16 @@ internal static class GalleryHiddenFavoriteChecks
                 // A faulted/cancelled save is terminal too; it remains a failure, not a PASS.
                 try { window.Content = null; window.Close(); }
                 catch (Exception error) { CleanupFailed("window close failed", error); }
-                try { lease?.Dispose(); lifetime.Dispose(); Directory.Delete(root, recursive: true); }
+                try
+                {
+                    using (lifetime) lease?.Dispose();
+                    Directory.Delete(root, recursive: true);
+                }
                 catch (Exception error) { CleanupFailed("resource release failed", error); }
             }
             else
             {
-                IncompleteCleanups.Add(new(root, lease, viewer, window, lifetime, settlement));
+                IncompleteCleanups.Add(new(root, lease, viewer, window, settlement), lifetime);
                 // Observe any eventual fault without retrying/claiming a successful retirement.
                 _ = settlement.ContinueWith(task => Console.Error.WriteLine("SMOKE hidden favorite late settlement failure: " + task.Exception),
                     CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
