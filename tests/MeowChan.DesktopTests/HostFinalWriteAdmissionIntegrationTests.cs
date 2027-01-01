@@ -84,6 +84,8 @@ public sealed class HostFinalWriteAdmissionIntegrationTests
         await host.StartAsync().WaitAsync(Deadline);
         Config live = host.Config;
         ThreadPreviewPlacement original = live.ThreadPreviewPlacement;
+        DetailsDockSize size = live.DownloadsDetailsDockSize;
+        double height = live.DownloadsDetailsDockHeight;
         ThreadPreviewPlacement next = original == ThreadPreviewPlacement.Bottom ? ThreadPreviewPlacement.Right : ThreadPreviewPlacement.Bottom;
         bool closed = !live.DownloadsInspectorClosedWide;
         int percent = live.InspectorSplitPostsPercent == 48 ? 42 : 48;
@@ -91,6 +93,8 @@ public sealed class HostFinalWriteAdmissionIntegrationTests
         {
             config.ThreadPreviewPlacement = next;
             config.DownloadsInspectorClosedWide = closed;
+            config.DownloadsDetailsDockSize = DetailsDockSize.Custom;
+            config.DownloadsDetailsDockHeight = 419;
             config.InspectorSplitPostsPercent = percent;
             config.SetInspectorStagePercent(true, 100 - percent);
         }
@@ -117,7 +121,10 @@ public sealed class HostFinalWriteAdmissionIntegrationTests
             release.Set();
         }
         await prior.WaitAsync(Deadline);
-        Assert.Equal(original, Config.LoadConfig(directory.Path).ThreadPreviewPlacement);
+        Config priorSave = Config.LoadConfig(directory.Path);
+        Assert.Equal(original, priorSave.ThreadPreviewPlacement);
+        Assert.Equal(size, priorSave.DownloadsDetailsDockSize);
+        Assert.Equal(height, priorSave.DownloadsDetailsDockHeight);
         Check(live);
         await host.SaveViewPreferencesAsync(ChangeDock).WaitAsync(Deadline);
         Check(live);
@@ -127,6 +134,8 @@ public sealed class HostFinalWriteAdmissionIntegrationTests
         {
             Assert.Equal(next, config.ThreadPreviewPlacement);
             Assert.Equal(closed, config.DownloadsInspectorClosedWide);
+            Assert.Equal(DetailsDockSize.Custom, config.DownloadsDetailsDockSize);
+            Assert.Equal(419d, config.DownloadsDetailsDockHeight);
             Assert.Equal(percent, config.InspectorSplitPostsPercent);
             Assert.Equal(100 - percent, config.InspectorStageBottomPercent);
             Assert.True(config.InspectorStageBottomPercentManual);

@@ -118,6 +118,8 @@ public partial class Config
 
             if (CanApply(nameof(ThreadPreviewPlacement))) _threadPreviewPlacement = saved.ThreadPreviewPlacement;
             if (CanApply(nameof(DownloadsInspectorClosedWide))) _downloadsInspectorClosedWide = saved.DownloadsInspectorClosedWide;
+            if (CanApply(nameof(DownloadsDetailsDockSize))) _downloadsDetailsDockSize = saved.DownloadsDetailsDockSize;
+            if (CanApply(nameof(DownloadsDetailsDockHeight))) _downloadsDetailsDockHeight = saved.DownloadsDetailsDockHeight;
             if (CanApply(nameof(InspectorSplitPostsPercent))) _inspectorSplitPostsPercent = saved.InspectorSplitPostsPercent;
             if (CanApply(nameof(InspectorStageRightPercent))) _inspectorStageRightPercent = saved.InspectorStageRightPercent;
             if (CanApply(nameof(InspectorStageBottomPercent))) _inspectorStageBottomPercent = saved.InspectorStageBottomPercent;
@@ -153,16 +155,16 @@ public partial class Config
     public DetailsDockSize DownloadsDetailsDockSize
     {
         get => _downloadsDetailsDockSize;
-        set => _downloadsDetailsDockSize = Enum.IsDefined(value) ? value : DetailsDockSize.Half;
+        set => EditDock(ref _downloadsDetailsDockSize, Enum.IsDefined(value) ? value : DetailsDockSize.Half);
     }
 
     [JsonConverter(typeof(DownloadsDetailsDockHeightConverter))]
     public double DownloadsDetailsDockHeight
     {
         get => _downloadsDetailsDockHeight;
-        set => _downloadsDetailsDockHeight = double.IsFinite(value)
+        set => EditDock(ref _downloadsDetailsDockHeight, double.IsFinite(value)
             ? Math.Clamp(value, DetailsDockRules.CompactHeight, DownloadsDetailsDockHeightMaximum)
-            : DownloadsDetailsDockHeightDefault;
+            : DownloadsDetailsDockHeightDefault);
     }
 
     public int DownloadsDetailsListRows

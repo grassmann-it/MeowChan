@@ -4391,8 +4391,6 @@ namespace MeowChan
             GalleryThreadDockExpanded = source.GalleryThreadDockExpanded;
             ArchiveSplitWidth = source.ArchiveSplitWidth;
             DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth;
-            DownloadsDetailsDockSize = source.DownloadsDetailsDockSize;
-            DownloadsDetailsDockHeight = source.DownloadsDetailsDockHeight;
             DownloadsDetailsListRows = source.DownloadsDetailsListRows;
             DownloadsLayoutLocked = source.DownloadsLayoutLocked;
             DownloadsPanelDrag = source.DownloadsPanelDrag;
