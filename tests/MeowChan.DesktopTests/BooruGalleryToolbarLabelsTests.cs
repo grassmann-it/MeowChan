@@ -87,9 +87,9 @@ public sealed class BooruGalleryToolbarLabelsTests
             Assert.Equal(1, VisibleDownloads());
             Button panelMore = SidePanelDesignTests.ById<Button>(page, "BooruPanelPostActions:103");
             Assert.True(panelMore.IsEffectivelyVisible && panelMore.IsTabStop);
-            ContextGestures.CommitRender(host);
-            ContextGestures.Click(panelMore);
+            BooruComponentDispatcher.Wait(ContextGestures.ClickStageButtonAsync(host, panelMore));
             ContextMenu panelPopup = Assert.IsType<ContextMenu>(panelMore.ContextMenu);
+            Assert.True(panelPopup.IsOpen);
             MenuItem[] panelItems = panelPopup.Items.OfType<MenuItem>().ToArray();
             Assert.Equal(new[] { "gallery.open", "booru.menu.load", BooruWorkbenchView.MenuOpenPost, BooruWorkbenchView.MenuCopyLink,
                 "media.copy-booru-tags", "media.menu.group.search", "BooruGalleryOpenWindow", "window.fullscreen" },
@@ -101,9 +101,9 @@ public sealed class BooruGalleryToolbarLabelsTests
             Assert.False(panelPopup.IsOpen);
             Assert.False(panelItems[0].Command!.CanExecute(null));
             Button again = SidePanelDesignTests.ById<Button>(page, "BooruPanelPostActions:102");
-            ContextGestures.CommitRender(host);
-            ContextGestures.Click(again);
+            BooruComponentDispatcher.Wait(ContextGestures.ClickStageButtonAsync(host, again));
             ContextMenu againPopup = Assert.IsType<ContextMenu>(again.ContextMenu);
+            Assert.True(againPopup.IsOpen);
             MenuItem[] againItems = againPopup.Items.OfType<MenuItem>().ToArray();
             MenuItem reverseSearch = Assert.Single(MediaMenuBuilder.MenuItems(againPopup),
                 item => AutomationProperties.GetAutomationId(item) == "media.menu.reverseSearch");

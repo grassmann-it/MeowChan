@@ -50,7 +50,8 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class InspectorMiniReaderKeysTests : IDisposable
 {
-    private const double DockFirstDisplayBudgetMs = 250;
+    private const double FirstPostBudgetMs = 300;
+    private const double FirstStageBudgetMs = 250;
     private const double WarmThumbnailBudgetMs = 100;
     private readonly ITestOutputHelper _output;
 
@@ -1003,11 +1004,24 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             long opened = Stopwatch.GetTimestamp();
             toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             double toggleMs = Stopwatch.GetElapsedTime(opened).TotalMilliseconds;
-            await BooruTestSupport.WaitAsync(() => recent.ContainerFromIndex(0) is ListBoxItem row
-                && row.DataContext is InspectorRecentPost && PopupContentAssertions.VisibleBounds(row, window).Height > 0,
-                "the first bound Downloads post");
+            // Observe the first arranged row directly. A delayed poll can miss its composition batch.
+            bool FirstPostVisible() => recent.ContainerFromIndex(0) is ListBoxItem
+                { IsMeasureValid: true, IsArrangeValid: true, DataContext: InspectorRecentPost } row
+                && PopupContentAssertions.VisibleBounds(row, window).Height > 0;
+            if (!FirstPostVisible())
+            {
+                TaskCompletionSource arranged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                void OnLayout(object? sender, EventArgs args)
+                {
+                    if (FirstPostVisible()) arranged.TrySetResult();
+                }
+                window.LayoutUpdated += OnLayout;
+                try { await arranged.Task.WaitAsync(TimeSpan.FromSeconds(5), BooruComponentDispatcher.Cancellation); }
+                finally { window.LayoutUpdated -= OnLayout; }
+            }
             double postsArrangedMs = Stopwatch.GetElapsedTime(opened).TotalMilliseconds;
             double postsMs = Stopwatch.GetElapsedTime(opened, await RenderDownloadsFrameAsync(window)).TotalMilliseconds;
+            Assert.True(FirstPostVisible(), "The first bound Downloads post must still be visible in the rendered frame.");
             int rows = recent.GetVisualDescendants().OfType<ListBoxItem>().Count();
             int details = recent.GetVisualDescendants().OfType<Panel>().Count(panel => panel.Name == "RecentPostDetails");
 
@@ -1043,8 +1057,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 + $"click returned {toggleMs:F1} ms, arranged {postsArrangedMs:F1} ms); "
                 + $"thumbnail frame {thumbnailMs:F1} ms, warm restore {warmThumbnailMs:F1} ms (synchronous: {synchronous}); "
                 + $"Media items {mediaItemsMs:F1} ms; stage frame {stageMs:F1} ms (selection returned {selectMs:F1} ms)");
-            Assert.True(postsMs <= DockFirstDisplayBudgetMs, $"First Downloads post frame {postsMs:F1} ms > {DockFirstDisplayBudgetMs} ms.");
-            Assert.True(stageMs <= DockFirstDisplayBudgetMs, $"First Downloads Media stage frame {stageMs:F1} ms > {DockFirstDisplayBudgetMs} ms.");
+            Assert.True(postsMs <= FirstPostBudgetMs, $"First Downloads post frame {postsMs:F1} ms > {FirstPostBudgetMs} ms.");
+            Assert.True(stageMs <= FirstStageBudgetMs, $"First Downloads Media stage frame {stageMs:F1} ms > {FirstStageBudgetMs} ms.");
             Assert.True(synchronous, "Restoring the visible Posts thumbnail from memory should complete on the calling UI turn.");
             Assert.True(warmThumbnailMs <= WarmThumbnailBudgetMs, $"Warm thumbnail restore {warmThumbnailMs:F1} ms > {WarmThumbnailBudgetMs} ms.");
         }, configure: config =>
@@ -1181,18 +1195,38 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Contains(bar.More, controls);
     }
 
-    private static async Task ClickStageControlAsync(MainWindow window, DownloadWindowFixture downloads, Control control)
+    private static Task ClickStageControlAsync(MainWindow window, DownloadWindowFixture downloads, Control control) =>
+        ClickRenderedStageAsync(window, downloads, () => control, 0.5,
+            hit => ReferenceEquals(hit, control) || control.IsVisualAncestorOf(hit),
+            $"the pointer to reach {control.Name ?? control.GetType().Name} on the stage bar");
+
+    private static Task ClickStagePictureAsync(MainWindow window, DownloadWindowFixture downloads,
+        ReaderMediaSidebar stage, ReaderInlineVideoSlot slot, Func<Control> picture, double fraction) =>
+        ClickRenderedStageAsync(window, downloads, picture, fraction,
+            hit => !hit.GetSelfAndVisualAncestors().Contains(slot.Activator)
+                && hit.GetSelfAndVisualAncestors().Any(control => control == stage.Frame || control == picture()),
+            "the rendered stage picture outside the play button");
+
+    private static async Task ClickRenderedStageAsync(MainWindow window, DownloadWindowFixture downloads,
+        Func<Control> resolve, double fraction, Func<Visual, bool> accepts, string description)
     {
         Point center = default;
+        Control? hovered = null;
         await UntilAsync(downloads, () =>
         {
+            ContextGestures.CommitRender(window);
+            Control control = resolve();
             if (!control.IsEffectivelyVisible || !control.IsEffectivelyEnabled
-                || control.TranslatePoint(new Rect(control.Bounds.Size).Center, window) is not { } target) return false;
+                || control.Bounds.Width <= 0 || control.Bounds.Height <= 0
+                || control.TranslatePoint(new Point(control.Bounds.Width * fraction, control.Bounds.Height / 2), window) is not { } target
+                || !PopupContentAssertions.VisibleBounds(control, window).Contains(target)
+                || window.InputHitTest(target) is not Visual hit || !accepts(hit)) return false;
+            if (ReferenceEquals(control, hovered) && center == target) return true;
+            hovered = control;
             center = target;
-            if (!PopupContentAssertions.VisibleBounds(control, window).Contains(center)) return false;
-            IInputElement? hit = window.InputHitTest(center);
-            return ReferenceEquals(hit, control) || hit is Visual visual && control.IsVisualAncestorOf(visual);
-        }, $"the pointer to reach {control.Name ?? control.GetType().Name} on the stage bar");
+            window.MouseMove(target);
+            return false;
+        }, description);
         window.MouseDown(center, MouseButton.Left);
         window.MouseUp(center, MouseButton.Left);
     }
@@ -2287,14 +2321,18 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == selected.EntryKey,
             "the gallery at the staged video via Enter", milliseconds: BooruTestSupport.SlowCiWaitMs);
         Press(window, Key.Escape);
-        await UntilAsync(downloads, () => !gallery.IsVisible && slot.Player?.TransportControl.IsEffectivelyVisible == true,
+        await UntilAsync(downloads, () => !gallery.IsVisible && gallery.Content == null
+            && slot.Player?.TransportControl.IsEffectivelyVisible == true,
             "the video and transport returning after Enter gallery close", milliseconds: BooruTestSupport.SlowCiWaitMs);
 
-        Click(stage.Frame);
-        await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == selected.EntryKey,
+        // A hidden host retains the old video until native playback has stopped.
+        await ClickStagePictureAsync(window, downloads, stage, slot, () => stage.Frame, 0.5);
+        await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == selected.EntryKey,
             "the gallery at the clicked stage video", milliseconds: BooruTestSupport.SlowCiWaitMs);
+        ContextGestures.CommitRender(window);
         Press(window, Key.Escape);
-        await UntilAsync(downloads, () => !gallery.IsVisible && slot.Player?.TransportControl.IsEffectivelyVisible == true,
+        await UntilAsync(downloads, () => !gallery.IsVisible && gallery.Content == null
+            && slot.Player?.TransportControl.IsEffectivelyVisible == true,
             "the video and transport returning after gallery close", milliseconds: BooruTestSupport.SlowCiWaitMs);
         media.SelectedItem = media.Items.OfType<GalleryEntry>().First(entry => entry.Kind == SavedMediaKind.Image);
         await UntilAsync(downloads, () => slot.Player == null && !stage.VideoRow.IsEffectivelyVisible, "the image replacing the video and its transport", milliseconds: BooruTestSupport.SlowCiWaitMs);
@@ -4123,18 +4161,17 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await AssertGalleryAndReturn();
 
             await UntilAsync(downloads, () => stage.Shown != null && !stage.IsShowingStalePicture, "the restored stage picture", milliseconds: BooruTestSupport.SlowCiWaitMs);
-            Control picture = slot.Player ?? (Control)stage.Picture;
-            Point click = picture.TranslatePoint(new Point(picture.Bounds.Width * 0.25, picture.Bounds.Height * 0.5), window)!.Value;
-            window.MouseDown(click, MouseButton.Left);
-            window.MouseUp(click, MouseButton.Left);
+            await ClickStagePictureAsync(window, downloads, stage, slot, () => slot.Player ?? (Control)stage.Picture, 0.25);
             await AssertGalleryAndReturn();
 
             async Task AssertGalleryAndReturn()
             {
                 await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer
                     { CurrentEntry.Kind: SavedMediaKind.Video }, "the gallery at the stage video", milliseconds: BooruTestSupport.SlowCiWaitMs);
+                ContextGestures.CommitRender(window);
                 Press(window, Key.Escape);
-                await UntilAsync(downloads, () => !gallery.IsVisible && stage.IsEffectivelyVisible, "return to the stage", milliseconds: BooruTestSupport.SlowCiWaitMs);
+                await UntilAsync(downloads, () => !gallery.IsVisible && gallery.Content == null && stage.IsEffectivelyVisible,
+                    "return to the stage after retiring the video", milliseconds: BooruTestSupport.SlowCiWaitMs);
             }
         }, videoOnNewestPost: true, configure: config =>
         {

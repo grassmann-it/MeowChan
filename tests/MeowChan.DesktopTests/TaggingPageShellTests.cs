@@ -304,13 +304,13 @@ public sealed class TaggingPageShellTests
             "the sidebar decisions for the verified queued picture after recapture", milliseconds: BooruTestSupport.SlowCiWaitMs);
         ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
         ToggleButton favorite = sidebar.FavoriteButton;
-        ToggleButton thirdStar = Find<ToggleButton>(window, "TaggingStageBarRating3");
+        ToggleButton ThirdStar() => Assert.Single(sidebar.StageBar!.VisibleControls().OfType<ToggleButton>(),
+            star => star.Name == "TaggingStageBarRating3");
         AssertFavoriteHelp(favorite, "viewer.favorite.add");
 
-        Point starCenter = thirdStar.TranslatePoint(new Rect(thirdStar.Bounds.Size).Center, window)!.Value;
-        window.MouseMove(starCenter);
-        await ContextGestures.TraceCenterClickAsync(window, thirdStar, MouseButton.Left);
-        await WaitAsync(window, () => session.GetMediaRating(key) == 3 && thirdStar.IsChecked == true, "rating from the sidebar star", milliseconds: BooruTestSupport.SlowCiWaitMs);
+        await ContextGestures.ClickStageButtonAsync(window, ThirdStar());
+        await WaitAsync(window, () => session.GetMediaRating(key) == 3 && ThirdStar().IsChecked == true,
+            "rating from the sidebar star", milliseconds: BooruTestSupport.SlowCiWaitMs);
 
         Assert.True(Find<ListBoxItem>(window, "TaggingListEntry1").Focus());
         Press(window, PhysicalKey.Digit4);

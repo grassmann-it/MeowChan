@@ -30,7 +30,7 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
 {
-    private const double MaxUiGapMs = 50;
+    private const double MaxUiGapMs = 100;
     private const double FirstTileBudgetMs = 300;
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
 

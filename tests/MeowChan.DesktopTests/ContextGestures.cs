@@ -38,7 +38,31 @@ internal static class ContextGestures
     internal static async Task<string> TraceCenterClickAsync(TopLevel root, Control target, MouseButton button,
         RawInputModifiers modifiers = RawInputModifiers.None)
     {
-        Point position = default;
+        Point position = await RenderedCenterAsync(root, target, hover: false);
+        // Locate would drain layout jobs again between the hit test and the press.
+        string route = TracePointer(root, () => ClickAt(root, position, button, modifiers));
+        Settle(root);
+        return $"point={position}, {route}";
+    }
+
+    // Adaptive stage controls can move when the pointer first enters the panel.
+    // Allow hover layout to finish, then deliver exactly one click to the verified button.
+    internal static async Task ClickStageButtonAsync(TopLevel root, Button target)
+    {
+        Point position = await RenderedCenterAsync(root, target, hover: true);
+        int clicks = 0;
+        void Count(object? sender, RoutedEventArgs args) => clicks++;
+        target.AddHandler(Button.ClickEvent, Count, handledEventsToo: true);
+        string route;
+        try { route = TracePointer(root, () => ClickAt(root, position, MouseButton.Left, RawInputModifiers.None)); }
+        finally { target.RemoveHandler(Button.ClickEvent, Count); }
+        Settle(root);
+        Assert.True(clicks == 1, $"{DescribeVisual(target)} at {position} received {clicks} clicks, {route}");
+    }
+
+    private static async Task<Point> RenderedCenterAsync(TopLevel root, Control target, bool hover)
+    {
+        Point? position = null;
         await BooruTestSupport.WaitAsync(() =>
         {
             Settle(root);
@@ -48,14 +72,16 @@ internal static class ContextGestures
                 || !new Rect(root.ClientSize).Contains(center)
                 || root.InputHitTest(center) is not Visual hit || !hit.GetSelfAndVisualAncestors().Contains(target))
                 return false;
+            bool moved = position != center;
             position = center;
+            if (hover && moved)
+            {
+                root.MouseMove(center);
+                return false;
+            }
             return true;
         }, $"the rendered center of {DescribeVisual(target)} to receive input");
-
-        // Locate would drain layout jobs again between the hit test and the press.
-        string route = TracePointer(root, () => ClickAt(root, position, button, modifiers));
-        Settle(root);
-        return $"point={position}, {route}";
+        return position!.Value;
     }
 
     internal static string TracePointer(TopLevel root, Action gesture)

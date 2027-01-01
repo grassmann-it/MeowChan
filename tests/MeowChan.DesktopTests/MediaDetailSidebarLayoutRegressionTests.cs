@@ -57,6 +57,8 @@ public sealed class MediaDetailSidebarLayoutRegressionTests
         page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = 480, TagList = false }, save: false);
         page.RestorePanelDock(MediaSidebarPlacement.Right, AdaptiveMediaDockRules.BottomHeightDefault);
         Window window = new() { Content = page, Width = 1600, Height = 820, Classes = { MotionPolicy.OffClass } };
+        int pendingBefore = MediaLibraryTileView.PendingThumbnailLoads;
+        var panelLoads = new HashSet<Task>();
         ILogSink? previousSink = Logger.Sink;
         LayoutCycleLog log = new(previousSink);
         Logger.Sink = log;
@@ -109,6 +111,8 @@ public sealed class MediaDetailSidebarLayoutRegressionTests
                 await BooruTestSupport.WaitAsync(() => selectedDuringLayout && page.PanelRow?.Index == index
                     && panel.MetadataTask.IsCompleted, "the resized sidebar to present the selection made during layout");
                 await panel.MetadataTask;
+                // A new selection can replace PanelTask while the previous poster read still owns its file.
+                panelLoads.Add(page.PanelTask);
                 ContextGestures.Settle(window);
                 Assert.Contains(rows[index].Name, panel.HeaderLine);
                 Assert.Equal(!showImage, page.PanelVideo!.IsOffered);
@@ -131,9 +135,28 @@ public sealed class MediaDetailSidebarLayoutRegressionTests
         }
         finally
         {
-            window.Close();
-            page.EndLifetime();
-            Logger.Sink = previousSink;
+            try
+            {
+                panelLoads.Add(page.PanelTask);
+                panelLoads.Add(page.Panel?.MetadataTask ?? Task.CompletedTask);
+                panelLoads.Add(page.ReleasePanelVideosForShutdown());
+                await Task.WhenAll(panelLoads);
+            }
+            finally
+            {
+                try { window.Close(); }
+                finally
+                {
+                    try
+                    {
+                        page.EndLifetime();
+                        await BooruComponentDispatcher.WaitUntilAsync(
+                            () => MediaLibraryTileView.PendingThumbnailLoads <= pendingBefore,
+                            "the grid to release its thumbnail reads before deleting the media fixtures");
+                    }
+                    finally { Logger.Sink = previousSink; }
+                }
+            }
         }
     }, timeout: TimeSpan.FromSeconds(45));
 
