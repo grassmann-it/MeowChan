@@ -103,6 +103,20 @@ elif behavior != 'no-marker':
 
 
 class WorkflowMetricsTests(unittest.TestCase):
+    def test_gallery_heartbeat_checks_both_gaps_at_the_platform_limit(self):
+        for rid, limit in [('linux-x64', 1250), ('linux-arm64', 1250), ('osx-x64', 3000),
+                           ('osx-arm64', 1000), ('win-x64', 1000), ('unknown', 1000)]:
+            for field in ('MaxGapMilliseconds', 'OngoingSilenceMilliseconds'):
+                with self.subTest(runtime=rid, field=field):
+                    report = metrics()
+                    report['runtimeIdentifier'] = rid
+                    heartbeat = report['galleryLoad']['heartbeat']
+                    heartbeat[field] = limit - 0.1
+                    runner.validate_metrics(report, 'download', 1)
+                    heartbeat[field] = limit
+                    with self.assertRaisesRegex(ValueError, 'heartbeat'):
+                        runner.validate_metrics(report, 'download', 1)
+
     def test_gallery_load_cannot_claim_success_without_active_download_and_distinct_targets(self):
         for field, value in [('activeDownloadThroughout', False), ('navigationMilliseconds', [1] * 7),
                              ('navigationMilliseconds', [float('nan')] * 8), ('presentedPosts', ['9900'] * 8),

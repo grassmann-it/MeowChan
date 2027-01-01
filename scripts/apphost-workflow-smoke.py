@@ -499,8 +499,8 @@ def validate_metrics(metrics, phase, scale, *, isolated=True, working=None, prof
                 or load.get('presentedPosts') != ['9901', '9900'] * 4):
             raise ValueError('Gallery load omitted distinct decoded targets or valid timings')
         heartbeat = load.get('heartbeat')
-        # Same limits as MainWindow.ApphostPerformanceSmoke.cs: shared Intel macOS runners get a wider gap.
-        gap_limit = 3000 if metrics.get('runtimeIdentifier') == 'osx-x64' else 1000
+        # Match the packaged Debug checks in MainWindow.ApphostPerformanceSmoke.cs.
+        gap_limit = {'osx-x64': 3000, 'linux-x64': 1250, 'linux-arm64': 1250}.get(metrics.get('runtimeIdentifier'), 1000)
         if (not isinstance(heartbeat, dict) or type(heartbeat.get('Samples')) is not int
                 or heartbeat['Samples'] < 8 or heartbeat.get('HardStalls') != 0
                 or type(heartbeat.get('MaxGapMilliseconds')) not in (int, float)

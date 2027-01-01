@@ -14,6 +14,7 @@ from datetime import datetime
 import hashlib
 import importlib.util
 import json
+import math
 from pathlib import Path
 import platform as host_platform
 import re
@@ -568,6 +569,28 @@ def print_suite_result(result):
               file=sys.stderr, flush=True)
 
 
+def suite_budget(name, candidate, completed):
+    if not candidate:
+        return watchdog.STANDARD_CORE_TIMEOUT if name == 'core' else watchdog.STANDARD_DESKTOP_TIMEOUT
+    if name == 'core':
+        return watchdog.CANDIDATE_CORE_TIMEOUT
+    # The candidate step reserves 20 minutes for the two sequential suites.
+    # On a fast core shard, use only its unspent whole seconds for desktop.
+    core = completed[0]
+    if not core['passed']:
+        return watchdog.CANDIDATE_DESKTOP_TIMEOUT
+    seconds = core.get('seconds')
+    require(type(seconds) in (int, float) and math.isfinite(seconds) and seconds > 0, 'Invalid core duration')
+    for phase in ('discovery', 'run'):
+        elapsed = core[phase].get('seconds')
+        require(type(elapsed) in (int, float) and math.isfinite(elapsed) and elapsed >= 0, 'Invalid core phase duration')
+    require(seconds + 0.02 >= core['discovery']['seconds'] + core['run']['seconds'], 'Inconsistent core duration')
+    # Times in the manifest are rounded to hundredths of a second. Round up
+    # conservatively and include discovery, partitioning and coverage.
+    unused = max(0, watchdog.CANDIDATE_CORE_TIMEOUT - math.ceil(seconds + 0.005))
+    return watchdog.CANDIDATE_DESKTOP_TIMEOUT + unused
+
+
 def run_worker(shard, platform, source, output, candidate=False, shard_count=SHARD_COUNT):
     max_workers = MAX_REGULAR_WORKERS if candidate else MAX_WORKERS
     require(SHARD_COUNT <= shard_count <= max_workers and 1 <= shard <= shard_count and platform in PLATFORMS,
@@ -580,11 +603,10 @@ def run_worker(shard, platform, source, output, candidate=False, shard_count=SHA
     output = output.resolve() / f'shard-{shard:02}'
     # Never let a rerun/stale result satisfy coverage.
     output.mkdir(parents=True, exist_ok=False)
-    budgets = ((watchdog.CANDIDATE_CORE_TIMEOUT, watchdog.CANDIDATE_DESKTOP_TIMEOUT) if candidate else
-               (watchdog.STANDARD_CORE_TIMEOUT, watchdog.STANDARD_DESKTOP_TIMEOUT))
     manifest = dict(schema=SCHEMA, shard=shard, shard_count=shard_count, platform=platform,
                     source=source, architecture=host_platform.machine(), candidate=candidate, suites=[], passed=False)
-    for (name, project), budget in zip(watchdog.PROJECTS, budgets):
+    for name, project in watchdog.PROJECTS:
+        budget = suite_budget(name, candidate, manifest['suites'])
         result = run_suite(name, project, output / name, shard, budget, shard_count)
         manifest['suites'].append(result)
         write_json(output / 'manifest.json', manifest)
@@ -637,9 +659,7 @@ def aggregate(root, platforms, source, shard_count=SHARD_COUNT, candidate=None):
             require([s['name'] for s in suites] == [name for name, _ in watchdog.PROJECTS], 'Missing/duplicate suite')
             for suite in suites:
                 name = suite['name']
-                budgets = ((watchdog.CANDIDATE_CORE_TIMEOUT, watchdog.CANDIDATE_DESKTOP_TIMEOUT) if manifest['candidate'] else
-                           (watchdog.STANDARD_CORE_TIMEOUT, watchdog.STANDARD_DESKTOP_TIMEOUT))
-                budget = dict(zip((n for n, _ in watchdog.PROJECTS), budgets))[name]
+                budget = suite_budget(name, manifest['candidate'], suites)
                 require(suite['budget_seconds'] == budget and 0 < suite['discovery'].get('budget_seconds', 0) <= DISCOVERY_TIMEOUT
                         and 0 < suite['run'].get('budget_seconds', 0) <= budget, 'Unexpected/unbounded process deadline')
                 require(suite['passed'] is True and process_passed(suite['discovery']) and process_passed(suite['run']),

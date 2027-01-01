@@ -60,9 +60,10 @@ public partial class MainWindow
             await GalleryCleanupTask;
         }
         UiResponsivenessSummary heartbeat = probe.Summarize();
-        // Shared Intel macOS runners execute this Debug build several times slower; a hard stall (5 s) fails everywhere.
+        // Keep the packaged Debug thresholds in sync with apphost-workflow-smoke.py.
+        // The Linux software renderer exceeded 1 s on both architectures. A hard stall fails everywhere.
         double gapLimit = OperatingSystem.IsMacOS() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
-            == System.Runtime.InteropServices.Architecture.X64 ? 3000 : 1000;
+            == System.Runtime.InteropServices.Architecture.X64 ? 3000 : OperatingSystem.IsLinux() ? 1250 : 1000;
         RequireWorkflow(heartbeat.Samples >= 8 && heartbeat.HardStalls == 0
             && heartbeat.OngoingSilenceMilliseconds < gapLimit
             && heartbeat.MaxGapMilliseconds < gapLimit, "The apphost did not answer UI pings during gallery/download load: " + heartbeat);

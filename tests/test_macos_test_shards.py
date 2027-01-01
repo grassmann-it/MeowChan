@@ -336,6 +336,37 @@ class ShardTests(unittest.TestCase):
                 runner.write_json(directory / 'manifest.json', dict(schema=1, shard=shard, shard_count=count,
                     platform=platform, architecture=runner.ARCHITECTURES[platform], source=SOURCE, candidate=False, suites=suites, passed=True))
 
+    def test_candidate_desktop_can_use_only_the_remaining_time_after_core(self):
+        self.assertEqual(390, runner.suite_budget('core', True, []))
+        self.assertEqual(600, runner.suite_budget('desktop', False, []))
+        for seconds, expected in [(119.62, 1080), (120, 1079), (389.99, 810), (390.2, 810)]:
+            with self.subTest(seconds=seconds):
+                core = dict(passed=True, seconds=seconds, discovery=dict(seconds=10), run=dict(seconds=100))
+                self.assertEqual(expected, runner.suite_budget('desktop', True, [core]))
+        self.assertEqual(810, runner.suite_budget('desktop', True, [dict(passed=False, seconds=1)]))
+        for invalid in [None, 0, -1, True, '1', float('nan'), float('inf')]:
+            with self.subTest(seconds=invalid), self.assertRaisesRegex(ValueError, 'Invalid core duration'):
+                runner.suite_budget('desktop', True, [dict(passed=True, seconds=invalid)])
+        with self.assertRaisesRegex(ValueError, 'Inconsistent core duration'):
+            runner.suite_budget('desktop', True, [dict(passed=True, seconds=110, discovery=dict(seconds=12), run=dict(seconds=100))])
+
+    def test_candidate_gate_recomputes_desktop_deadline_from_core_duration(self):
+        self.matrix()
+        for path in self.root.rglob('manifest.json'):
+            data = json.loads(path.read_text())
+            data['candidate'] = True
+            core, desktop = data['suites']
+            core.update(budget_seconds=390, seconds=310.5)
+            core['discovery']['seconds'] = 35
+            core['run']['seconds'] = 240
+            desktop.update(budget_seconds=889)
+            runner.write_json(path, data)
+        self.assertTrue(runner.aggregate(self.root, ['macos-15'], SOURCE, 8, candidate=True)['passed'])
+        desktop['budget_seconds'] += 1
+        runner.write_json(path, data)
+        with self.assertRaisesRegex(ValueError, 'deadline'):
+            runner.aggregate(self.root, ['macos-15'], SOURCE, 8, candidate=True)
+
     def test_aggregate_requires_both_suites_and_all_eight_native_workers_per_platform(self):
         self.matrix(runner.PLATFORMS)
         result = runner.aggregate(self.root, list(runner.PLATFORMS), SOURCE)
