@@ -117,6 +117,8 @@ public partial class Config
                     && (_dockEdits == null || !_dockEdits.TryGetValue(property, out long edit) || edit <= atSave));
 
             if (CanApply(nameof(ThreadPreviewPlacement))) _threadPreviewPlacement = saved.ThreadPreviewPlacement;
+            if (CanApply(nameof(DownloadsLayoutLocked))) _downloadsLayoutLocked = saved.DownloadsLayoutLocked;
+            if (CanApply(nameof(DownloadsPanelDrag))) _downloadsPanelDrag = saved.DownloadsPanelDrag;
             if (CanApply(nameof(DownloadsInspectorClosedWide))) _downloadsInspectorClosedWide = saved.DownloadsInspectorClosedWide;
             if (CanApply(nameof(DownloadsDetailsDockSize))) _downloadsDetailsDockSize = saved.DownloadsDetailsDockSize;
             if (CanApply(nameof(DownloadsDetailsDockHeight))) _downloadsDetailsDockHeight = saved.DownloadsDetailsDockHeight;

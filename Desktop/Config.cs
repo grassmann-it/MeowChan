@@ -4392,8 +4392,6 @@ namespace MeowChan
             ArchiveSplitWidth = source.ArchiveSplitWidth;
             DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth;
             DownloadsDetailsListRows = source.DownloadsDetailsListRows;
-            DownloadsLayoutLocked = source.DownloadsLayoutLocked;
-            DownloadsPanelDrag = source.DownloadsPanelDrag;
             MediaLayoutLocked = source.MediaLayoutLocked;
             MediaPanelDrag = source.MediaPanelDrag;
             MediaPanelPlacement = source.MediaPanelPlacement;
