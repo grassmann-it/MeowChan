@@ -1451,18 +1451,23 @@ internal static class TaggingPageChecks
                         ReaderMediaSidebar sidebar = tagging.PanelForTests!;
                         Require(!sidebar.FactsFlyout.IsOpen, $"The saved {mode} state opened the file details.");
                         ToggleButton file = PanelControl<ToggleButton>(sidebar, "MediaSectionFile");
-                        // The picture can precede its file metadata. The section replaces its
-                        // loading header and moves when the tag editor finishes binding.
+                        // The saved post is read separately after the selection changes.
+                        // Its heading moves the file button even after the picture and metadata arrive.
+                        MediaInfoSection post = file.FindAncestorOfType<MediaInfoSections>()!.Sections
+                            .Single(section => section.Kind == MediaInfoSectionKind.Post);
                         bool FileReady() => sidebar.CanExposeStageSections && !sidebar.IsReadingMetadata
+                            && post.HasContent && AutomationProperties.GetName(post.Header)?.Contains("#" + images[0].PostId, StringComparison.Ordinal) == true
                             && file.FindAncestorOfType<MediaInfoSection>() is { HasContent: true }
                             && file is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, IsArrangeValid: true };
                         async Task ToggleFileAsync()
                         {
+                            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
                             await input.MoveAsync(file);
                             await Program.WaitUntilAsync(() => file.IsPointerOver && FileReady());
                             await input.ClickButtonAsync(file);
                         }
-                        await Program.WaitUntilAsync(FileReady, () => $"File details for {images[0].Name} were not ready in {mode}.");
+                        await Program.WaitUntilAsync(FileReady, () => $"File details for {images[0].Name} were not ready in {mode}, "
+                            + $"post header '{AutomationProperties.GetName(post.Header)}', metadata pending={sidebar.IsReadingMetadata}.");
                         bool expanded = file.IsChecked == true;
                         if (expanded) await ToggleFileAsync();
                         await Program.WaitUntilAsync(() => file.IsChecked == false);
