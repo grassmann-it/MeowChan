@@ -701,9 +701,13 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 });
                 Point PressHeader(bool gripEnabled = true)
                 {
-                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                    BooruComponentDispatcher.DrainJobs();
-                    Point start = Assert.IsType<Point>(sidebar.Title.TranslatePoint(new Rect(sidebar.Title.Bounds.Size).Center, window));
+                    // Idle compact video controls stop taking hits. Approach the title
+                    // with the pointer so the real overlay has to reveal its drag handle.
+                    Point TitleCenter() => Assert.IsType<Point>(sidebar.Title.TranslatePoint(new Rect(sidebar.Title.Bounds.Size).Center, window));
+                    ContextGestures.CommitRender(window);
+                    window.MouseMove(TitleCenter());
+                    ContextGestures.CommitRender(window);
+                    Point start = TitleCenter();
                     Visual hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(start));
                     Assert.Contains(sidebar, hit.GetSelfAndVisualAncestors());
                     if (gripEnabled)
