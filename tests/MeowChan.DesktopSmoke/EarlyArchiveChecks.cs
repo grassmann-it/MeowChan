@@ -201,6 +201,9 @@ internal static class EarlyArchiveChecks
             }
             if (threadCount == 3)
             {
+                // Exercise header handoff with an actual reader, in addition to
+                // the list-only startup above. Never select a provisional row.
+                await CheckPrefixAsync(owner, profile, threadCount, 100, Config.ArchivePageSizeMaximum, openReader: true);
                 string path = Path.Combine(profile, "cache", ArchiveIndexCache.FileName);
                 using (SqliteConnection db = new(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
                 {
@@ -215,15 +218,16 @@ internal static class EarlyArchiveChecks
     }
 
     private static async Task CheckPrefixAsync(MainWindow owner, string profile, int threadCount, int pageSize, int savedLimit,
-        bool corruptBody = false)
+        bool corruptBody = false, bool openReader = false)
     {
         StartupPreviewBarrier live = new(), body = new();
         using CancellationTokenSource lifetime = new();
         ArchiveIndexSession index = OpenIndex(profile, lifetime.Token, Config.ArchivePageSizeMaximum,
             token => body.HoldAsync(token).GetAwaiter().GetResult());
+        bool holdQuery = !openReader;
         ArchivePage page = new(async token =>
         {
-            await live.HoldAsync(token);
+            if (holdQuery) await live.HoldAsync(token);
             return await ArchiveReader.OpenAsync(profile, token);
         }, (_, _) => throw new InvalidOperationException("The prefix was used for capture."), _ => { })
         {
@@ -239,6 +243,17 @@ internal static class EarlyArchiveChecks
         try
         {
             window.Show(owner);
+            if (openReader)
+            {
+                ResourceId id = new("early", "b", "1");
+                await page.LoadThreadAsync(id).WaitAsync(Deadline);
+                await page.MediaLoadTask.WaitAsync(Deadline);
+                window.UpdateLayout();
+                Require(page.CurrentThread?.Summary.Id == id && page.IsThreadListVisible
+                    && P<Grid>(page, "ArchiveReaderPane").IsEffectivelyVisible,
+                    "The catalog thread and list must both be visible before the index refresh.");
+                holdQuery = true;
+            }
             Task load = page.ActivateAsync();
             Task<MediaLibrarySnapshot?> whole = index.ReadAsync(lifetime.Token);
             await Task.WhenAll(live.Entered.Task, body.Entered.Task).WaitAsync(Deadline);
@@ -262,37 +277,56 @@ internal static class EarlyArchiveChecks
             Require(pending.GetVisualDescendants().OfType<TextBlock>().Any(label =>
                 label.Text == ((ArchiveThreadRow)pending.DataContext!).TitleOrId && label.TextTrimming == TextTrimming.CharacterEllipsis),
                 "The cached card title does not use the live card's ellipsis.");
+            string updating = Texts.T("archive.index.updating");
+            TextBlock listStatus = P<TextBlock>(page, "ArchiveListLoadingStatus");
+            TextBlock readerStatus = P<TextBlock>(page, "ArchiveReaderLoadingStatus");
+            Border overlay = P<Border>(page, "ArchiveStatusOverlay");
             if (checkHeaders)
             {
-                string updating = Texts.T("archive.index.updating");
-                TextBlock listStatus = P<TextBlock>(page, "ArchiveListLoadingStatus");
-                TextBlock readerStatus = P<TextBlock>(page, "ArchiveReaderLoadingStatus");
-                Border overlay = P<Border>(page, "ArchiveStatusOverlay");
                 Require(listStatus.IsEffectivelyVisible && listStatus.Text == updating && !overlay.IsVisible,
                     "Index loading should appear in the list header while the media dock is closed.");
                 page.ArchiveThreadListHiddenPreference = true;
                 window.UpdateLayout();
-                Require(readerStatus.IsEffectivelyVisible && readerStatus.Text == updating && !listStatus.IsVisible,
-                    "Index loading should follow the reader header when the thread list is hidden.");
+                if (openReader)
+                    Require(!page.IsThreadListVisible && readerStatus.IsEffectivelyVisible && readerStatus.Text == updating
+                        && !listStatus.IsVisible && !overlay.IsVisible,
+                        "Index loading should follow the reader header when the thread list is hidden.");
+                else
+                    Require(page.IsThreadListVisible && listStatus.IsEffectivelyVisible && listStatus.Text == updating
+                        && !readerStatus.IsVisible && !overlay.IsVisible,
+                        "Browsing without a thread must retain the only visible list and its loading notice.");
                 page.ArchiveThreadListHiddenPreference = false;
-                page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(new Config
+            }
+            // The fixed header is two rows. A wide overlay places status and title side by side.
+            if (openReader)
+            {
+                foreach (bool floating in new[] { false, true })
                 {
-                    ReaderMediaSidebar = true, ReaderMediaSidebarScope = Config.ReaderMediaSidebarScopeAlways,
-                    ReaderMediaSidebarPlacement = MediaSidebarPlacement.Bottom,
-                    ReaderMediaSidebarMinimumWidth = Config.ReaderMediaSidebarMinimumWidthMinimum
-                }));
-                await Program.WaitUntilAsync(() => page.IsMediaSidebarAtBottom);
-                window.UpdateLayout();
-                ReaderMediaSidebar sidebar = page.MediaSidebar!;
-                dockStatus = sidebar.HeaderRow.GetVisualDescendants().OfType<TrimTipTextBlock>()
-                    .Single(label => label.Name == "ReaderMediaSidebarLoadingStatus");
-                Point origin = dockStatus.TranslatePoint(default, sidebar.HeaderRow)!.Value;
-                Require(dockStatus.IsEffectivelyVisible && dockStatus.Text == updating && !dockStatus.IsTrimmed
-                    && dockStatus.FontSize == 11 && dockStatus.LineHeight == 14
-                    && origin.Y >= 0 && origin.Y + dockStatus.Bounds.Height <= sidebar.HeaderRow.Bounds.Height
-                    && sidebar.HeaderRow.Bounds.Height == DockStageMetrics.HeaderHeight
-                    && !listStatus.IsVisible && !readerStatus.IsVisible && !overlay.IsVisible,
-                    "The running index notice belongs inside the unchanged 48 DIP dock header.");
+                    page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(new Config
+                    {
+                        ReaderMediaSidebar = true, ReaderMediaSidebarScope = Config.ReaderMediaSidebarScopeAlways,
+                        MediaControls = floating ? Config.MediaControlsOverlay : Config.MediaControlsFixed,
+                        ReaderMediaSidebarPlacement = MediaSidebarPlacement.Bottom,
+                        ReaderMediaSidebarMinimumWidth = Config.ReaderMediaSidebarMinimumWidthMinimum
+                    }));
+                    await Program.WaitUntilAsync(() => page.IsMediaSidebarAtBottom);
+                    window.UpdateLayout();
+                    ReaderMediaSidebar sidebar = page.MediaSidebar!;
+                    dockStatus = sidebar.HeaderRow.GetVisualDescendants().OfType<TrimTipTextBlock>()
+                        .Single(label => label.Name == "ReaderMediaSidebarLoadingStatus");
+                    Point origin = dockStatus.TranslatePoint(default, sidebar.HeaderRow)!.Value;
+                    double expectedHeight = floating && sidebar.HeaderRow.Bounds.Width >= 504 ? 40 : DockStageMetrics.HeaderHeight;
+                    Require(dockStatus.IsEffectivelyVisible && dockStatus.Text == updating && !dockStatus.IsTrimmed
+                        && dockStatus.FontSize == 11 && dockStatus.LineHeight == 14
+                        && dockStatus.Bounds.Height > 0 && dockStatus.Bounds.Width > 0
+                        && origin.Y >= 0 && origin.Y + dockStatus.Bounds.Height <= sidebar.HeaderRow.Bounds.Height
+                        && sidebar.HeaderRow.Bounds.Height == expectedHeight
+                        && !listStatus.IsVisible && !readerStatus.IsVisible && !overlay.IsVisible,
+                        $"Expected the index notice in the {expectedHeight} DIP dock header (overlay={floating}). " +
+                        $"Header {sidebar.HeaderRow.Bounds}, notice {dockStatus.Bounds} at {origin}, " +
+                        $"visible={dockStatus.IsEffectivelyVisible}, trimmed={dockStatus.IsTrimmed}, " +
+                        $"font={dockStatus.FontSize}/{dockStatus.LineHeight}, text={dockStatus.Text}.");
+                }
             }
             ArchiveIndexPreview? preview = await index.ReadCachePreviewAsync(lifetime.Token).WaitAsync(Deadline);
             Require(preview != null && P<ListBox>(page, "ArchiveThreads").ItemsSource!.Cast<ArchiveThreadRow>()
@@ -308,6 +342,7 @@ internal static class EarlyArchiveChecks
             }
             live.Release.TrySetResult();
             await load.WaitAsync(Deadline);
+            if (openReader) await page.MediaLoadTask.WaitAsync(Deadline);
             Require(Rows(page) == Math.Min(threadCount, pageSize) && P<ListBox>(page, "ArchiveThreads").IsEnabled,
                 "The verified catalog did not replace the prefix.");
             window.UpdateLayout();
@@ -315,7 +350,8 @@ internal static class EarlyArchiveChecks
             Require(ReferenceEquals(template, list.ItemTemplate) && pendingBounds == finished.Bounds
                 && finished.Children.OfType<ArchiveListPreviewPlaceholder>().Single().Child == null,
                 "Replacing the index preview changed the card footprint or left its loading placeholder active.");
-            Require(dockStatus?.IsVisible != true, "The dock header kept the notice after the index finished.");
+            Require(dockStatus?.IsVisible != true && !listStatus.IsVisible && !readerStatus.IsVisible,
+                "A header kept the loading notice after the index finished.");
             Console.WriteLine($"SMOKE early-archive prefix: {threadCount} threads, page {pageSize}, prefix {prefixCount}, corrupt body {corruptBody}");
 
             ArchiveThreadCard? FirstCard() =>
