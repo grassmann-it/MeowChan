@@ -136,7 +136,14 @@ public sealed class ShellMenuAndTitleOffsetTests
         foreach (string file in new[] { "Desktop/Views/Archive/ArchivePage.axaml", "Desktop/Views/Plugins/PluginsPage.axaml", "Desktop/Views/Rules/RulesPage.axaml" })
             Assert.Contains("Margin=\"{DynamicResource Workspace.Inset.Page}\"", File.ReadAllText(Root(file)));
         XElement rules = Assert.Single(XDocument.Load(Root("Desktop/Views/Rules/RulesPage.axaml")).Descendants(), e => (string?)e.Attribute(X + "Name") == "RulesHeader");
-        Assert.Equal(0d, Top((string?)rules.Attribute("Margin") ?? "0"));
+        Assert.Equal("{StaticResource Workspace.Scroll.VerticalGutter}", (string?)rules.Attribute("Margin"));
+        Assert.Equal(0d, Top(WorkspaceThickness("Workspace.Scroll.VerticalGutter")));
+    }
+
+    private static string WorkspaceThickness(string key)
+    {
+        XElement resources = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!.Element(A + "Styles.Resources")!;
+        return Assert.Single(resources.Descendants(A + "Thickness"), e => (string?)e.Attribute(X + "Key") == key).Value;
     }
 
     [Theory]
@@ -146,9 +153,7 @@ public sealed class ShellMenuAndTitleOffsetTests
     {
         XElement head = Assert.Single(XDocument.Load(Root(file)).Descendants(), e => (string?)e.Attribute(X + "Name") == name);
         Assert.Equal("{DynamicResource " + token + "}", (string?)head.Attribute("Margin"));
-        XElement resources = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!.Element(A + "Styles.Resources")!;
-        string inset = (string)Assert.Single(resources.Descendants(A + "Thickness").Where(e => (string?)e.Attribute(X + "Key") == token));
-        Assert.Equal(expectedTop, Top(inset));
+        Assert.Equal(expectedTop, Top(WorkspaceThickness(token)));
     }
 
     [Fact]

@@ -19,6 +19,8 @@ public sealed class ChanFamilyMigrationEndToEndTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(60);
     private const string OldLainchan = "meowchan.source.lainchan";
+    private static readonly string[] BundledFamilies =
+        [ChanSourceFamilies.ExperimentalImageboards, ChanSourceFamilies.Jschan, ChanSourceFamilies.Vichan];
     private static readonly string[] FamilySites = ["lainchan", "leftypol", "sushichan", "uboachan", "wizchan", "dobrochan", "zzzchan"];
     private static readonly Uri LainchanThread = new(DesktopPluginFixtures.ThreadUrl("lainchan"));
     private static readonly Uri ZzzchanThread = new("https://zzzchan.xyz/demo/thread/123.html");
@@ -66,7 +68,7 @@ public sealed class ChanFamilyMigrationEndToEndTests
         foreach (string site in FamilySites.Where(site => site != "lainchan"))
             Assert.False(plugins.SiteSwitches.IsEnabled(site == "zzzchan" ? ChanSourceFamilies.Jschan : ChanSourceFamilies.Vichan, site), site);
 
-        // Both families run with no repair review, although the old Lainchan plugin had a size/MD5 exception.
+        // All families run with no repair review, although the old Lainchan plugin had a size/MD5 exception.
         AssertFamiliesActive(state);
         Assert.DoesNotContain((await plugins.ProfileStore.PreviewBundledRepairsAsync()).Rows, row => ChanSourceFamilies.IsFamily(row.PluginId));
         Assert.All(plugins.Sources.Where(source => FamilySites.Contains(source.Name)),
@@ -114,7 +116,7 @@ public sealed class ChanFamilyMigrationEndToEndTests
                 backupBytes = await File.ReadAllBytesAsync(backup);
                 foreach (PluginActivationSnapshot family in state.Plugins.Where(plugin => ChanSourceFamilies.IsFamily(plugin.PluginId)))
                     familyBuilds.Add(family.PluginId, family.Active!.ExecutionRevision);
-                Assert.Equal(2, familyBuilds.Count);
+                Assert.Equal(BundledFamilies.Length, familyBuilds.Count);
             }
             else
             {
@@ -240,7 +242,7 @@ public sealed class ChanFamilyMigrationEndToEndTests
     private static void AssertFamiliesActive(PluginProfileSnapshot state)
     {
         PluginActivationSnapshot[] families = state.Plugins.Where(plugin => ChanSourceFamilies.IsFamily(plugin.PluginId)).ToArray();
-        Assert.Equal(new[] { ChanSourceFamilies.Jschan, ChanSourceFamilies.Vichan }, families.Select(family => family.PluginId).Order(StringComparer.Ordinal));
+        Assert.Equal(BundledFamilies, families.Select(family => family.PluginId).Order(StringComparer.Ordinal));
         Assert.All(families, family =>
         {
             Assert.True(family.Enabled, family.PluginId);
@@ -257,6 +259,14 @@ public sealed class ChanFamilyMigrationEndToEndTests
         {
             PluginSourceImageBoard source = Assert.Single(plugins.Sources, item => item.Name == site);
             Assert.Equal(site == "zzzchan" ? ChanSourceFamilies.Jschan : ChanSourceFamilies.Vichan, plugins.SourceOwner(source));
+        }
+        // A newly bundled family has an active adapter but must never opt an upgraded profile into its sites.
+        foreach (string site in ChanSourceFamilies.NewProfileOnlySources)
+        {
+            PluginSourceImageBoard source = Assert.Single(plugins.Sources, item => item.Name == site);
+            Assert.Equal(ChanSourceFamilies.ExperimentalImageboards, plugins.SourceOwner(source));
+            Assert.False(source.Enabled, site);
+            Assert.Equal(PluginSourceUnavailableReason.SiteDisabled, source.UnavailableReason);
         }
     }
 

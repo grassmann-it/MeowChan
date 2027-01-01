@@ -1818,6 +1818,13 @@ public sealed class LegacyTrashWindowTests
     [InlineData("ru", true)]
     [InlineData("de", true)]
     public void MultiRowEntryActionsStayRightAlignedAboveFooterWithUsableScrollViewport(string language, bool minimumSize) =>
+        CheckEntryActions(language, minimumSize, longPath: false);
+
+    [Fact]
+    public void EveryLineOfALongOriginalPathCanBeScrolledIntoViewAtMinimumSize() =>
+        CheckEntryActions("de", minimumSize: true, longPath: true);
+
+    private static void CheckEntryActions(string language, bool minimumSize, bool longPath) =>
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -1826,6 +1833,13 @@ public sealed class LegacyTrashWindowTests
             Texts.SetLanguage(language);
             using var temp = new TempDirectory();
             LegacyTrashEntry conflict = Entry("conflict-photo.png", LegacyTrashPhase.RecoveryRequired);
+            if (longPath)
+            {
+                var original = conflict.Snapshot.Original;
+                string nested = string.Join(Path.DirectorySeparatorChar, Enumerable.Repeat("saved-archive", 24));
+                conflict = conflict with { Snapshot = conflict.Snapshot with
+                    { Original = original with { AbsoluteDirectory = Path.Combine(original.AbsoluteDirectory, nested) } } };
+            }
             LegacyTrashLocation source = new(Path.Combine(conflict.Snapshot.Root, conflict.StageName), "stage-id", "payload");
             var identity = new LegacyTrashObjectId("vol-2", "file-7", "creation-8");
             conflict = conflict with
@@ -1879,10 +1893,23 @@ public sealed class LegacyTrashWindowTests
                 ContextGestures.Settle(dialog);
                 SelectableTextBlock originalPath = Find<SelectableTextBlock>(expander, "LegacyTrashOriginalPath");
                 ContextGestures.Settle(dialog);
-                originalPath.BringIntoView();
-                ContextGestures.Settle(dialog);
-                Assert.True(InDialog(scroll).Contains(InDialog(originalPath)),
-                    $"{language} ({minimumSize}): original path outside scroll viewport {InDialog(scroll)}.");
+                Assert.Equal(conflict.OriginalPath, originalPath.Text);
+                Size pathSize = originalPath.Bounds.Size;
+                double height = scroll.Viewport.Height;
+                Assert.True(pathSize.Width > 0 && pathSize.Height > 0 && height > 0);
+                if (longPath) Assert.True(pathSize.Height > height);
+                // A short value must fit in one view. For a taller value, prove full-width
+                // visibility of every slice, including the middle of multi-screen paths.
+                double step = pathSize.Height <= height ? height : height / 2;
+                for (double top = 0; top < pathSize.Height; top += step)
+                {
+                    Rect part = new(0, top, pathSize.Width, Math.Min(step, pathSize.Height - top));
+                    originalPath.BringIntoView(part);
+                    ContextGestures.Settle(dialog);
+                    Rect visiblePart = new(originalPath.TranslatePoint(part.Position, dialog)!.Value, part.Size);
+                    Assert.True(InDialog(scroll).Contains(visiblePart),
+                        $"{language} ({minimumSize}): original path section {visiblePart} outside scroll viewport {InDialog(scroll)}.");
+                }
                 AssertActionsLayout([Find<Button>(dialog, "LegacyTrashReturn"), Find<Button>(dialog, "LegacyTrashRecheck")]);
 
                 Escape(dialog);
