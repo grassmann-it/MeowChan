@@ -86,6 +86,18 @@ internal static partial class ReaderIdeaChecks
     private static ReaderBodyTextBlock Body(Fixture fixture, string postId) => Container(fixture, postId).GetVisualDescendants()
         .OfType<ReaderBodyTextBlock>().Single();
 
+    private static async Task WaitForOpeningReplyAsync(Fixture fixture, ArchivePostRow opening)
+    {
+        // Publishing counts starts a separate read for the focused post. The
+        // inline reply grows its card and moves every pointer target below it.
+        await fixture.Page.InlineReplyCountsTask;
+        await Program.WaitUntilAsync(() => opening is
+            { RepliesLoaded: true, RepliesLoading: false, RepliesExpanded: true, Replies.Count: 1 },
+            () => $"Opening post {opening.Id} has {opening.Replies.Count} replies, loaded={opening.RepliesLoaded}, "
+                + $"expanded={opening.RepliesExpanded}, error={opening.RepliesError}.");
+        await Dispatcher.UIThread.InvokeAsync(fixture.Window.UpdateLayout, DispatcherPriority.Background);
+    }
+
     private static async Task<ReaderBodyTextBlock> EnterReplyAsync(Fixture fixture, MediaNativeInput native,
         string id, string plainText)
     {
@@ -252,8 +264,7 @@ internal static partial class ReaderIdeaChecks
         ListBox list = fixture.List;
         ArchivePostRow[] rows = list.ItemsSource!.Cast<ArchivePostRow>().ToArray();
         ArchivePostRow first = rows.Single(row => row.Id == "311"), second = rows.Single(row => row.Id == "312");
-        await page.InlineReplyCountsTask;
-        await Dispatcher.UIThread.InvokeAsync(fixture.Window.UpdateLayout, DispatcherPriority.Background);
+        await WaitForOpeningReplyAsync(fixture, rows[0]);
         bool readerClosed = false;
         page.CloseReaderRequested = () => readerClosed = true;
         Popup popup = page.FindControl<Popup>("QuotePreviewPopup")!;
@@ -339,9 +350,7 @@ internal static partial class ReaderIdeaChecks
         ListBox list = fixture.List;
         ArchivePostRow[] rows = list.ItemsSource!.Cast<ArchivePostRow>().ToArray();
         ArchivePostRow reply = rows.Single(row => row.Id == "321");
-        // The reply counts change the height of the opening card above the hover target.
-        await page.InlineReplyCountsTask;
-        await Dispatcher.UIThread.InvokeAsync(fixture.Window.UpdateLayout, DispatcherPriority.Background);
+        await WaitForOpeningReplyAsync(fixture, rows[0]);
         string op = MeowChan.Desktop.Localization.Texts.T("reader.quote.opMarker"), cross = MeowChan.Desktop.Localization.Texts.T("reader.quote.crossMarker");
         ReaderBodyTextBlock body = Body(fixture, "321");
         Require(body.PlainText.Contains(">>320 " + op + " to") && body.PlainText.Contains(">>778 " + cross + " elsewhere") && !body.PlainText.Contains(">>999 " + op),
