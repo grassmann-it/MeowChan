@@ -114,37 +114,40 @@ public sealed class DesktopProfileAdmissionTests
         TaskCompletionSource preview = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
         IOException failure = new("Late startup read failed.");
-        DesktopSessionHost host = new(profile.Path, providers: []);
-        AggregateException? disposalError = null;
-        try
+        DesktopSessionHost? stopped = null;
+        Task? stop = null;
+        async Task RunSessionAsync()
         {
-            host.AfterStartupPreviewForTests = _ => { preview.TrySetResult(); return resume.Task; };
-            Task startup = host.StartAsync();
-            await preview.Task.WaitAsync(Deadline);
-            await host.WaitForEarlyLocalReadsAsync().WaitAsync(Deadline);
-            Task stop = host.StopAsync();
-            Assert.Equal(DesktopSessionState.Stopping, host.State);
-            Assert.False(stop.IsCompleted);
+            await using DesktopSessionHost host = new(profile.Path, providers: []);
+            try
+            {
+                host.AfterStartupPreviewForTests = _ => { preview.TrySetResult(); return resume.Task; };
+                Task startup = host.StartAsync();
+                await preview.Task.WaitAsync(Deadline);
+                await host.WaitForEarlyLocalReadsAsync().WaitAsync(Deadline);
+                stop = host.StopAsync();
+                Assert.Equal(DesktopSessionState.Stopping, host.State);
+                Assert.False(stop.IsCompleted);
 
-            // Model a worker that passed its state check before Stop, but has
-            // not yet published its combined reads when Stop seals admission.
-            typeof(DesktopSessionHost).GetField("_earlyLocalReadsTask", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(host, Task.FromException(failure));
-            Assert.False(startup.IsCompleted);
-            resume.SetResult();
-            await startup.WaitAsync(Deadline);
-            AggregateException error = await Assert.ThrowsAsync<AggregateException>(() => stop.WaitAsync(Deadline));
-            Assert.Same(failure, Assert.Single(error.Flatten().InnerExceptions));
+                // Model a worker that passed its state check before Stop, but has
+                // not yet published its combined reads when Stop seals admission.
+                typeof(DesktopSessionHost).GetField("_earlyLocalReadsTask", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(host, Task.FromException(failure));
+                Assert.False(startup.IsCompleted);
+                resume.SetResult();
+                await startup.WaitAsync(Deadline);
+                stopped = host;
+            }
+            finally { resume.TrySetResult(); }
         }
-        finally
-        {
-            resume.TrySetResult();
-            try { await host.DisposeAsync().AsTask().WaitAsync(Deadline); }
-            catch (AggregateException error) { disposalError = error; }
-        }
-        Assert.NotNull(disposalError);
+
+        AggregateException disposalError = await Assert.ThrowsAsync<AggregateException>(() => RunSessionAsync().WaitAsync(Deadline));
         Assert.Same(failure, Assert.Single(disposalError.Flatten().InnerExceptions));
-        Assert.True(host.IsProfileReleased);
+        Assert.NotNull(stop);
+        AggregateException stopError = await Assert.ThrowsAsync<AggregateException>(() => stop.WaitAsync(Deadline));
+        Assert.Same(failure, Assert.Single(stopError.Flatten().InnerExceptions));
+        Assert.NotNull(stopped);
+        Assert.True(stopped.IsProfileReleased);
         using ProfileLease reacquired = ProfileLease.Acquire(profile.Path);
     }
 

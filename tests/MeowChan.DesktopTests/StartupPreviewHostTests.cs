@@ -171,7 +171,8 @@ public sealed class StartupPreviewHostTests
     public async Task RealPausedWatchesCheckpointTheirTitlesButCacheDoesNotActivateNetwork()
     {
         using TempDirectory profile = new(); Seed(profile.Path);
-        using HttpClient client = new(new NoRequests());
+        using NoRequests offline = new();
+        using HttpClient client = new(offline, disposeHandler: false);
         await using (DesktopSessionHost first = new(profile.Path, new[] { new MeowChan.Boards.FourChan.FourChanImageBoard(client) }))
         {
             await first.StartAsync().WaitAsync(Deadline);
