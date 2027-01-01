@@ -69,7 +69,9 @@ public sealed class ReaderJourneyIsolationTests
         string isolated = source[selected..lifecycle];
         Assert.Contains("await SmokeScenarios.RunReaderAlternativeAsync(readerAlternative, mainWindow);", isolated);
         Assert.Contains("_checksPassed = true;", isolated);
-        Assert.Contains("mainWindow.Close();", isolated);
+        Assert.Contains("RequestSmokeExit(mainWindow);", isolated);
+        Assert.Contains("if (OperatingSystem.IsMacOS()) mainWindow.RequestMacQuit();", source);
+        Assert.Contains("else mainWindow.Close();", source);
         Assert.Contains("return;", isolated);
         Assert.Contains("await WindowMinimumChecks.RunAsync(mainWindow);", source[lifecycle..]);
         Assert.Contains("if (videoFixture) await VideoGalleryChecks.RunAsync(mainWindow);", source[lifecycle..]);

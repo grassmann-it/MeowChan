@@ -144,6 +144,7 @@ internal static class GalleryCloseChecks
             Console.WriteLine("SMOKE gallery close: native/system caption owns the close control; app caption hit-test is not applicable.");
             markChecksPassed();
             window.Close();
+            Program.FinishMacCaptionClose(window);
             return;
         }
 
@@ -162,6 +163,7 @@ internal static class GalleryCloseChecks
             await ClickNativeX11Async(window, center);
         else
             ClickHitTest(window, center);
+        Program.FinishMacCaptionClose(window);
         DateTime deadline = DateTime.UtcNow.AddSeconds(15);
         while (!isClosed())
         {

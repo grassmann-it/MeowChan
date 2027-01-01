@@ -230,6 +230,13 @@ public sealed class ToolbarVisualIconAuditTests
             // This test is about icons. Let the session start finish, so closing does not measure an interrupted start.
             BooruComponentDispatcher.Wait(window.StartupTimingRestoreTask);
             window.Close();
+            if (OperatingSystem.IsMacOS())
+            {
+                Assert.False(window.IsVisible);
+                Assert.False(closed.Task.IsCompleted);
+                Assert.False(window.SessionHost.IsProfileReleased);
+                window.RequestMacQuit();
+            }
             try { BooruComponentDispatcher.Wait(closed.Task.WaitAsync(TimeSpan.FromSeconds(10))); }
             catch (TimeoutException error)
             {

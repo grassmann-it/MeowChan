@@ -462,7 +462,7 @@ internal static class Program
             if (_archiveCleanupMode)
             {
                 await ArchiveCleanupChecks.RunAsync(mainWindow);
-                _checksPassed = true; mainWindow.Close(); return;
+                _checksPassed = true; RequestSmokeExit(mainWindow); return;
             }
             CommandRefreshChecks.Run();
             if (await RunSelectedAsync(SmokeStage.AfterCommandRefresh, mainWindow)) return;
@@ -470,42 +470,42 @@ internal static class Program
             {
                 await NativeWindowMinimumChecks.RunAsync(mainWindow);
                 _checksPassed = true;
-                mainWindow.Close();
+                RequestSmokeExit(mainWindow);
                 return;
             }
             if (_readingPositionMode)
             {
                 await ReadingPositionChecks.RunAsync(mainWindow, profile: Config.GetConfigDirectory());
                 _checksPassed = true;
-                mainWindow.Close();
+                RequestSmokeExit(mainWindow);
                 return;
             }
             if (_pluginsMode)
             {
                 await PluginManagementChecks.RunAsync(mainWindow);
                 _checksPassed = true;
-                mainWindow.Close();
+                RequestSmokeExit(mainWindow);
                 return;
             }
             if (_videoContrastMode)
             {
                 await VideoContrastChecks.RunAsync(mainWindow);
                 _checksPassed = true;
-                mainWindow.Close();
+                RequestSmokeExit(mainWindow);
                 return;
             }
             if (_aboutLinksMode)
             {
                 await AboutLinkChecks.RunAsync(mainWindow);
                 _checksPassed = true;
-                mainWindow.Close();
+                RequestSmokeExit(mainWindow);
                 return;
             }
             if (_accessibilityMode)
             {
                 await AccessibilityNativeChecks.RunAsync(mainWindow);
                 _checksPassed = true;
-                mainWindow.Close();
+                RequestSmokeExit(mainWindow);
                 return;
             }
             if (_boardAdmissionMode)
@@ -513,7 +513,7 @@ internal static class Program
                 await BoardAdmissionChecks.RunAsync(mainWindow);
                 await BoardAdmissionContractChecks.CheckPresentationMatrixAsync(mainWindow);
                 _checksPassed = true;
-                mainWindow.Close();
+                RequestSmokeExit(mainWindow);
                 return;
             }
             if (_selectionMode)
@@ -522,7 +522,7 @@ internal static class Program
                 await SelectionChecks.RunAsync(mainWindow);
                 await BoardAdmissionChecks.RunAsync(mainWindow);
                 _checksPassed = true;
-                mainWindow.Close();
+                RequestSmokeExit(mainWindow);
                 return;
             }
             if (_readerUxMode)
@@ -530,14 +530,14 @@ internal static class Program
                 if (Environment.GetEnvironmentVariable("MEOWCHAN_READER_MEDIA_INPUT_ONLY") == "1")
                 {
                     await ReaderInteractionChecks.RunMediaActivationInputAsync(mainWindow);
-                    _checksPassed = true; mainWindow.Close(); return;
+                    _checksPassed = true; RequestSmokeExit(mainWindow); return;
                 }
                 string? readerAlternative = SmokeScenarios.ReaderAlternative(Environment.GetEnvironmentVariable);
                 if (readerAlternative != null && readerAlternative != "gallery-close")
                 {
                     await SmokeScenarios.RunReaderAlternativeAsync(readerAlternative, mainWindow);
                     _checksPassed = true;
-                    mainWindow.Close();
+                    RequestSmokeExit(mainWindow);
                     return;
                 }
                 bool videoFixture = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEOWCHAN_VIDEO_FIXTURE"));
@@ -557,7 +557,7 @@ internal static class Program
                 await ComparisonCaptures.RunAsync(mainWindow, visualReview: true);
                 await ShowcaseCaptures.RunAsync(mainWindow);
                 _checksPassed = true;
-                mainWindow.Close();
+                RequestSmokeExit(mainWindow);
                 return;
             }
             if (_trayHostMode)
@@ -572,7 +572,7 @@ internal static class Program
             {
                 await TrayLifecycleChecks.RunAsync(mainWindow);
                 _checksPassed = true;
-                mainWindow.Close();
+                RequestSmokeExit(mainWindow);
                 return;
             }
             if (_downloadSessionMode)
@@ -782,6 +782,14 @@ internal static class Program
         }
     }
 
+    // On macOS closing the primary window leaves the session running for Dock reopen.
+    // End the fixture through the application's Quit path and still require Closed.
+    internal static void RequestSmokeExit(MainWindow mainWindow)
+    {
+        if (OperatingSystem.IsMacOS()) mainWindow.RequestMacQuit();
+        else mainWindow.Close();
+    }
+
     private static async Task FinishExplicitShellCloseAsync(MainWindow window, IClassicDesktopStyleApplicationLifetime desktop)
     {
         window.FindControl<MenuItem>("ExitMenuItem")!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -835,7 +843,7 @@ internal static class Program
         {
             if (CloseRequested) return;
             CloseRequested = true;
-            Window.Close();
+            RequestSmokeExit(Window);
         }
 
         internal Task CloseAsync(Func<ShutdownBudget, bool>? expectedFailure = null) =>
@@ -899,6 +907,15 @@ internal static class Program
         Console.WriteLine("SMOKE requesting close through the custom window caption.");
         mainWindow.FindControl<Button>("WindowCloseButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Console.WriteLine($"SMOKE caption close returned: closed={_closed}, visible={mainWindow.IsVisible}.");
+        FinishMacCaptionClose(mainWindow);
+    }
+
+    internal static void FinishMacCaptionClose(MainWindow mainWindow)
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        if (_closed || mainWindow.IsVisible || mainWindow.SessionHost.IsProfileReleased)
+            throw new InvalidOperationException("The Mac close caption must hide the window and retain the session.");
+        mainWindow.RequestMacQuit();
     }
 
     // Runs the selected Root/Branch scenario when this is its stage; true when it ran and closed the window.
@@ -911,7 +928,7 @@ internal static class Program
         else
         {
             _checksPassed = true;
-            mainWindow.Close();
+            RequestSmokeExit(mainWindow);
         }
         return true;
     }
