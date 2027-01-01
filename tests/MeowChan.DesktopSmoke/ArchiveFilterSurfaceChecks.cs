@@ -77,6 +77,7 @@ internal static class ArchiveFilterSurfaceChecks
         Grid listPane = page.FindControl<Grid>("ArchiveListPane")!;
         GridSplitter splitter = page.FindControl<GridSplitter>("ArchiveSplitter")!;
         bool expectSplit = width >= 1000;
+        Grid root = page.FindControl<Grid>("ArchiveRoot")!;
         // Both tall sizes keep the splitter visible. Its visibility alone can
         // still describe the 380 DIP list from the previous 1520 DIP window.
         double splitWidth = Math.Max(Config.ArchiveSplitWidthDefault, Math.Round(width / 4));
@@ -86,13 +87,17 @@ internal static class ArchiveFilterSurfaceChecks
         await Program.WaitUntilAsync(() =>
         {
             host.UpdateLayout();
-            // The archive applies the responsive split on a deferred layout turn after the native resize.
+            // The native resize can precede both the split and the 12 to 8 DIP
+            // inset change. Measure the closed surface only once both have applied.
+            double inset = page.Bounds.Height is > 0 and < 500 ? WorkspaceMetrics.Space8 : WorkspaceMetrics.Space12;
             return PresentationChecks.MatchesRequestedSize(host, width, height) && !page.IsBusy
+                && root.IsArrangeValid && root.Margin == new Thickness(inset)
+                && Math.Abs(root.Bounds.Width - (page.Bounds.Width - 2 * inset)) <= 1
                 && splitter.IsEffectivelyVisible == expectSplit && listPane.IsArrangeValid
                 && (!expectSplit || Math.Abs(listPane.Bounds.Width - splitWidth) <= 1)
                 && results.IsArrangeValid && results.Bounds.Height > 0 && Math.Abs(results.Bounds.Width - listPane.Bounds.Width) <= 1;
         }, () => $"{state}: client={host.ClientSize}, page={page.Bounds}, busy={page.IsBusy}, splitter={splitter.IsEffectivelyVisible} (expected {expectSplit}), "
-            + $"results={results.Bounds}, list={listPane.Bounds}");
+            + $"root={root.Bounds}, inset={root.Margin}, results={results.Bounds}, list={listPane.Bounds}");
         Rect Bounds(Control control) => new(control.TranslatePoint(default, host)
             ?? throw new InvalidOperationException(control.Name + " is detached."), control.Bounds.Size);
         bool Contains(Rect outer, Rect inner) => inner.Left >= outer.Left - 1 && inner.Top >= outer.Top - 1
