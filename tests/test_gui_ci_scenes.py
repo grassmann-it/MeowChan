@@ -177,6 +177,17 @@ class CollectionTests(unittest.TestCase):
             self.assertEqual(len(calls), 4)
             self.assertTrue(json.loads((Path(tmp) / 'collection.json').read_text())['coverage_complete'])
 
+    def test_full_settings_field_rounds_keep_the_planned_deadline(self):
+        names = [name for name in gui.NORMAL if name.startswith('settings-fields-')]
+        self.assertEqual(len(names), 4)
+        for name in names:
+            self.assertEqual(gui.plan.scene_timeout(name, 180), 300)
+            self.assertEqual(gui.plan.scene_timeout(name, 400), 400)
+        self.assertEqual(gui.plan.scene_timeout('reader-navigation', 180), 360)
+        self.assertEqual(gui.plan.scene_timeout('reader-navigation', 300), 360)
+        self.assertEqual(gui.plan.scene_timeout('reader-navigation', 400), 400)
+        self.assertEqual(gui.plan.scene_timeout('settings-core', 180), 180)
+
     def test_split_families_are_exact_and_unsplit_modes_not_in_default(self):
         self.assertEqual(len(gui.GIF), 5)
         self.assertEqual(len(gui.GALLERY_ERRORS), 4)

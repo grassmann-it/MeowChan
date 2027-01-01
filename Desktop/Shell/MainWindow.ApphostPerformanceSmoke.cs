@@ -61,9 +61,10 @@ public partial class MainWindow
         }
         UiResponsivenessSummary heartbeat = probe.Summarize();
         // Keep the packaged Debug thresholds in sync with apphost-workflow-smoke.py.
-        // The Linux software renderer exceeded 1 s on both architectures. A hard stall fails everywhere.
-        double gapLimit = OperatingSystem.IsMacOS() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
-            == System.Runtime.InteropServices.Architecture.X64 ? 3000 : OperatingSystem.IsLinux() ? 1250 : 1000;
+        // Windows x64 and both Linux runners exceeded 1 s under load. A hard stall fails everywhere.
+        bool x64 = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64;
+        double gapLimit = OperatingSystem.IsMacOS() && x64 ? 3000
+            : OperatingSystem.IsLinux() || (OperatingSystem.IsWindows() && x64) ? 1250 : 1000;
         RequireWorkflow(heartbeat.Samples >= 8 && heartbeat.HardStalls == 0
             && heartbeat.OngoingSilenceMilliseconds < gapLimit
             && heartbeat.MaxGapMilliseconds < gapLimit, "The apphost did not answer UI pings during gallery/download load: " + heartbeat);

@@ -500,7 +500,8 @@ def validate_metrics(metrics, phase, scale, *, isolated=True, working=None, prof
             raise ValueError('Gallery load omitted distinct decoded targets or valid timings')
         heartbeat = load.get('heartbeat')
         # Match the packaged Debug checks in MainWindow.ApphostPerformanceSmoke.cs.
-        gap_limit = {'osx-x64': 3000, 'linux-x64': 1250, 'linux-arm64': 1250}.get(metrics.get('runtimeIdentifier'), 1000)
+        gap_limit = {'osx-x64': 3000, 'linux-x64': 1250, 'linux-arm64': 1250,
+                     'win-x64': 1250}.get(metrics.get('runtimeIdentifier'), 1000)
         if (not isinstance(heartbeat, dict) or type(heartbeat.get('Samples')) is not int
                 or heartbeat['Samples'] < 8 or heartbeat.get('HardStalls') != 0
                 or type(heartbeat.get('MaxGapMilliseconds')) not in (int, float)

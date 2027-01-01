@@ -392,7 +392,9 @@ jobs:
         run: cp tests/MeowChan.DesktopSmoke/obj/project.assets.json artifacts/build-evidence/desktop-smoke-assets.json
       - name: Record runner image for graphical harness cache
         id: smoke_cache_image
-        if: matrix.balanced && steps.build_all.outcome == 'success' && steps.smoke_restore.outcome == 'success'
+        # The composition fixture checks DLL freshness against this checkout.
+        # A same-SHA cache from an earlier runner predates the local source files.
+        if: matrix.balanced && !contains(matrix.tasks, 'smoke_1_1_registry') && steps.build_all.outcome == 'success' && steps.smoke_restore.outcome == 'success'
         shell: bash
         run: printf 'version=%s\n' "${ImageVersion:-}" >> "$GITHUB_OUTPUT"
       - name: Restore exact-source graphical harness output
@@ -501,6 +503,13 @@ jobs:
             --require-passed \
             --timeout 300 \
             --output artifacts/desktop-smoke-1.1-registry
+      # Both archived sources disable SDK roll-forward. Keep their generator on
+      # its own SDK and the upgrade reader on the SDK pinned by this checkout.
+      - name: Install the pinned SDK for the 1.0.0 and 1.0.1 profile generators
+        if: contains(matrix.tasks, 'upgrade_replay')
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.111'
       - name: Replay genuine 1.0.0 and 1.0.1 profiles with confirmed new selections
         id: upgrade_replay
         # Keep independent checks running so one failure yields a complete evidence set.

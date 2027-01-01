@@ -189,6 +189,23 @@ class DotnetDesktopWorkflowContractTests(unittest.TestCase):
                         native[0] = dict(native[0], required=native[0]["required"] + ",native_booru_keyring")
                     self.assertEqual(native, self.matrix(platform=platform, mode=mode))
 
+    def test_composition_fixture_uses_the_local_plugin_build(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        probe = workflow.split("id: smoke_cache_image", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("!contains(matrix.tasks, 'smoke_1_1_registry')", probe)
+        restore = workflow.split("id: smoke_cache\n", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("if: steps.smoke_cache_image.outputs.version != ''", restore)
+
+    def test_original_profile_generators_get_their_pinned_sdk_before_replay(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        before, replay = workflow.split("      - name: Replay genuine 1.0.0 and 1.0.1 profiles", 1)
+        setup = before.rsplit("      - name: ", 1)[1]
+        self.assertIn("uses: actions/setup-dotnet@v6", setup)
+        self.assertIn("dotnet-version: '10.0.111'", setup)
+        self.assertIn("if: contains(matrix.tasks, 'upgrade_replay')", setup)
+        self.assertIn("global-json-file: global.json", before)
+        self.assertIn("for version in 1.0.0 1.0.1; do", replay.split("      - name: ", 1)[0])
+
     def test_explicit_counts_size_the_matrix_without_changing_scope(self):
         for platform, options, count in (("windows-2022", dict(portable_shards=7), 7),
                                          ("macos-15-intel", dict(macos_shards=10), 10)):

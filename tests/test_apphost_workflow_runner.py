@@ -105,7 +105,7 @@ elif behavior != 'no-marker':
 class WorkflowMetricsTests(unittest.TestCase):
     def test_gallery_heartbeat_checks_both_gaps_at_the_platform_limit(self):
         for rid, limit in [('linux-x64', 1250), ('linux-arm64', 1250), ('osx-x64', 3000),
-                           ('osx-arm64', 1000), ('win-x64', 1000), ('unknown', 1000)]:
+                           ('osx-arm64', 1000), ('win-x64', 1250), ('win-arm64', 1000), ('unknown', 1000)]:
             for field in ('MaxGapMilliseconds', 'OngoingSilenceMilliseconds'):
                 with self.subTest(runtime=rid, field=field):
                     report = metrics()

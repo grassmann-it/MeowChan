@@ -48,6 +48,12 @@ def scenes_for(required, shard, workers=8, *, timeout=180):
 
 
 def scene_timeout(name, default):
+    if name == 'reader-navigation':
+        # Intel macOS finished the layout checks at 300 s with teardown still in progress.
+        return max(360, default)
+    if name.startswith('settings-fields-'):
+        # These complete field matrices exceed 180 s on Windows and Linux ARM64.
+        return max(300, default)
     return 300 if name.startswith(('gif-', 'gallery-errors-')) else default
 
 

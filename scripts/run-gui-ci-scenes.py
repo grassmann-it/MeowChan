@@ -11,6 +11,10 @@ import sys
 import time
 from types import SimpleNamespace
 
+plan_spec = importlib.util.spec_from_file_location('gui_plan', Path(__file__).with_name('gui-ci-plan.py'))
+plan = importlib.util.module_from_spec(plan_spec)
+plan_spec.loader.exec_module(plan)
+
 NORMAL = ['normal-core', 'normal-grid', 'normal-settings-page', 'normal-diagnostics',
           'sources-page', 'normal-board-admission', 'pause-controls', 'rules-page', 'settings-core',
           'settings-fields-en-1', 'settings-fields-en-2', 'settings-fields-de-1', 'settings-fields-de-2']
@@ -146,7 +150,7 @@ def collect(entries, required, assembly, output, timeout, native=False, run=boun
             environment = {k: v for k, v in os.environ.items()
                            if k not in {'MEOWCHAN_GALLERY_TRANSITION_REVIEW', 'MEOWCHAN_GALLERY_HELP_REVIEW'}
                            and (not k.startswith('MEOWCHAN_') or not (k.endswith('_ONLY') or k in SELECTORS))}
-            scene_timeout = 300 if identifier in GIF + GALLERY_ERRORS else timeout
+            scene_timeout = plan.scene_timeout(identifier, timeout)
             audio_report = None
             audio_passed = True
             forwarded = []
@@ -264,9 +268,6 @@ def main():
             required = args.scenes.split(',')
             validate_scene_assignment(entries, required)
         if args.shard is not None:
-            plan_spec = importlib.util.spec_from_file_location('gui_plan', Path(__file__).with_name('gui-ci-plan.py'))
-            plan = importlib.util.module_from_spec(plan_spec)
-            plan_spec.loader.exec_module(plan)
             required = plan.scenes_for(required, args.shard, args.workers, timeout=args.timeout)
             runner_os = 'macOS' if sys.platform == 'darwin' else 'Windows' if sys.platform == 'win32' else 'Linux'
             budget = plan.budgets(inventory, args.shard, runner_os, os.environ.get('GUI_CI_SCENARIO', 'all'),

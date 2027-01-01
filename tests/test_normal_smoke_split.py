@@ -121,7 +121,9 @@ class NormalSplitTests(unittest.TestCase):
         manual = program.split('await SettingsChecks.RunAsync(mainWindow);', 1)[1].split('catch (Exception', 1)[0]
         self.assertIn('CloseNormalThroughCaption(mainWindow);', manual)
         dispatch = program.split('private static async Task<bool> RunSelectedAsync', 1)[1].split('private static bool VisibleText', 1)[0]
-        self.assertRegex(dispatch, r'if \(stage == SmokeStage.NormalHead\)\s+CloseNormalThroughCaption\(mainWindow\);\s+else\s*\{\s*_checksPassed = true;\s*mainWindow.Close\(\);')
+        self.assertRegex(dispatch, r'if \(stage == SmokeStage.NormalHead\)\s+CloseNormalThroughCaption\(mainWindow\);\s+else\s*\{\s*_checksPassed = true;\s*RequestSmokeExit\(mainWindow\);')
+        exit_path = program.split('internal static void RequestSmokeExit', 1)[1].split('private static async Task FinishExplicitShellCloseAsync', 1)[0]
+        self.assertRegex(exit_path, r'if \(OperatingSystem.IsMacOS\(\)\) mainWindow.RequestMacQuit\(\);\s+else mainWindow.Close\(\);')
         close = program.split('private static void CloseNormalThroughCaption', 1)[1].split('// Runs the selected', 1)[0]
         for diagnostic in ('mainWindow.OwnedWindows.Count', 'mainWindow.IsEnabled',
                            'mainWindow.IsEffectivelyEnabled', 'foreach (Window ownedWindow in mainWindow.OwnedWindows)',
@@ -132,6 +134,9 @@ class NormalSplitTests(unittest.TestCase):
         self.assertIn('mainWindow.FindControl<Button>("WindowCloseButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));', close)
         self.assertLess(close.index('_checksPassed = true;'), close.index('RaiseEvent('))
         self.assertNotIn('mainWindow.Close()', close)
+        self.assertIn('FinishMacCaptionClose(mainWindow);', close)
+        self.assertIn('mainWindow.SessionHost.IsProfileReleased', close)
+        self.assertIn('mainWindow.RequestMacQuit();', close)
 
     def test_failure_collects_every_scene_and_mode_on_all_platforms(self):
         # An ordinary failure in every family must still collect all later scenes.
@@ -143,8 +148,12 @@ class NormalSplitTests(unittest.TestCase):
                     outputs = [cmd[cmd.index('--output') + 1] for cmd, _ in calls]
                     self.assertEqual(len(set(outputs)), len(ALL))
                     for identifier, (cmd, _) in zip(ALL, calls):
-                        self.assertEqual(cmd[cmd.index('--timeout') + 1],
-                                         '300' if platform == 'macOS' or identifier in GIF + ERRORS else '180')
+                        deadline = '300' if platform == 'macOS' or identifier in GIF + ERRORS else '180'
+                        if identifier.startswith('settings-fields-'):
+                            deadline = '300'
+                        if identifier == 'reader-navigation':
+                            deadline = '360'
+                        self.assertEqual(cmd[cmd.index('--timeout') + 1], deadline)
                         self.assertEqual('--allow-native-desktop' in cmd, platform != 'Linux')
                     first_mode = len(NORMAL)
                     first_reader = first_mode + len(MODES)
