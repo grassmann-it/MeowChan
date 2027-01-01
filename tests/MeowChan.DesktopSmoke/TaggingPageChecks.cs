@@ -1578,8 +1578,13 @@ internal static class TaggingPageChecks
             bool autohide = !session.Config.MediaSidebarAutoHide;
             ReaderMediaSidebar sidebar = tagging.PanelForTests!;
             ToggleButton fileSection = PanelControl<ToggleButton>(sidebar, "MediaSectionFile");
-            await Program.WaitUntilAsync(() => fileSection.Content != null,
-                () => "The Tagging sidebar file section did not finish loading.");
+            // A loading slot already has a title. Shift+I can only toggle the
+            // actual file section after the selected picture has been verified.
+            await Program.WaitUntilAsync(() => sidebar.CanExposeStageSections
+                && fileSection.IsEffectivelyVisible && fileSection.Content != null
+                && fileSection.GetVisualAncestors().OfType<MediaInfoSection>()
+                    .Any(section => section.Header == fileSection && section.HasContent),
+                () => $"The Tagging sidebar file section did not finish loading (exposed={sidebar.CanExposeStageSections}, visible={fileSection.IsEffectivelyVisible}).");
             bool fileWasOpen = fileSection.IsChecked == true;
             await input.ChordAsync('i', MediaNativeInput.ShiftLeft);
             await Program.WaitUntilAsync(() => !sidebar.FactsFlyout.IsOpen && (fileSection.IsChecked == true) != fileWasOpen,
