@@ -219,6 +219,7 @@ public partial class MainWindow
 
     private void UpdateTitleBarVisibility()
     {
+        UpdateMacFullscreenInset();
         Border frame = WorkspaceTitleBarFrame;
         bool visible = !GalleryPictureOnly && (!TitleBarFloats || _titleBarRevealed);
         bool visibilityChanged = frame.IsVisible != visible;
@@ -228,6 +229,21 @@ public partial class MainWindow
         if (visible && !_isClosing) ThemeLogo.RefreshHeader(WorkspaceLogo);
         if (visibilityChanged) ApplyHeaderMonitorVisibility();
     }
+
+    // Cocoa can reveal the system menu over our floating header. Keep the
+    // activation strip at the very top and reserve that band inside the frame.
+    private void UpdateMacFullscreenInset()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        double inset = WindowState == WindowState.FullScreen && Screens.ScreenFromWindow(this) is { } screen
+            ? FullscreenMenuInset(screen.Bounds, screen.WorkingArea, screen.Scaling) : 0;
+        Thickness padding = WorkspaceTitleBarFrame.Padding;
+        WorkspaceTitleBarFrame.Padding = new Thickness(padding.Left, inset, padding.Right, padding.Bottom);
+        WorkspaceTitleBarHost.Height = WorkspaceMetrics.TitleBarHeight + inset;
+    }
+
+    internal static double FullscreenMenuInset(PixelRect bounds, PixelRect work, double scaling) =>
+        Math.Max(0, work.Y - bounds.Y) / scaling;
 
     private void RevealTitleBar()
     {

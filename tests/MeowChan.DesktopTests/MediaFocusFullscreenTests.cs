@@ -433,6 +433,19 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         Assert.Contains("_mediaFocusHeaderHidden || WindowState == WindowState.FullScreen", Source(Chrome));
     }
 
+    [Theory]
+    [InlineData(0, 25, 1, 25)]
+    [InlineData(0, 50, 2, 25)]
+    [InlineData(-2160, -2084, 2, 38)]
+    [InlineData(1080, 1080, 1, 0)]
+    [InlineData(0, -1, 1, 0)]
+    public void FullscreenMenuInsetUsesOnlyTheScreensTopReservation(int top, int workTop, double scale, double expected)
+    {
+        PixelRect bounds = new(0, top, 1920, 1080);
+        PixelRect work = new(0, workTop, 1920, 970);
+        Assert.Equal(expected, MainWindow.FullscreenMenuInset(bounds, work, scale));
+    }
+
     [Fact]
     public void FullscreenHeaderStaysReachableAndHidesWhenHoverFocusAndMenusEnd() => BooruComponentDispatcher.Run(async () =>
     {
@@ -523,12 +536,38 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             window.MouseDown(themeCenter, MouseButton.Left);
             Assert.Same(theme, window.FocusManager.GetFocusedElement());
             window.MouseUp(themeCenter, MouseButton.Left);
+            ContextGestures.Settle(window);
             Assert.True(frame.IsKeyboardFocusWithin);
-            departure.Restart();
-            window.MouseMove(page);
             Assert.True(frame.IsVisible);
-            await BooruTestSupport.WaitAsync(() => !frame.IsVisible, "the fullscreen header to hide after a button click");
-            Assert.True(departure.ElapsedMilliseconds >= delay - 20);
+            // MouseMove can drain the entire theme relayout, including the hide
+            // timer. Measure the first actual hide instead of sampling on return.
+            long? hiddenAt = null;
+            bool? visibleOnDeparture = null;
+            void RecordDeparture(object? sender, PointerEventArgs move)
+            {
+                // The window's tunnel handler has already processed the exit.
+                if (move.GetPosition(window) == page) visibleOnDeparture ??= frame.IsVisible;
+            }
+            void RecordHide(object? sender, AvaloniaPropertyChangedEventArgs change)
+            {
+                if (change.Property == Visual.IsVisibleProperty && !frame.IsVisible)
+                    hiddenAt ??= departure.ElapsedMilliseconds;
+            }
+            frame.PropertyChanged += RecordHide;
+            window.AddHandler(InputElement.PointerMovedEvent, RecordDeparture, RoutingStrategies.Bubble, handledEventsToo: true);
+            try
+            {
+                departure.Restart();
+                window.MouseMove(page);
+                Assert.True(visibleOnDeparture, "The header must still be visible as the pointer leaves it.");
+                await BooruTestSupport.WaitAsync(() => !frame.IsVisible, "the fullscreen header to hide after a button click");
+                Assert.True(hiddenAt >= delay - 20, $"Header hidden after {hiddenAt} ms, configured delay {delay} ms.");
+            }
+            finally
+            {
+                window.RemoveHandler(InputElement.PointerMovedEvent, RecordDeparture);
+                frame.PropertyChanged -= RecordHide;
+            }
             Assert.Same(content, window.FocusManager.GetFocusedElement());
         }
 

@@ -18,6 +18,8 @@ internal static class ShellPresentationChecks
     {
         WindowState origin = window.WindowState;
         ComboBox mode = window.FindControl<ComboBox>("WorkspaceModeComboBox")!;
+        Border titleFrame = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
+        Thickness originalPadding = titleFrame.Padding;
         RequireFooter(window, visible: true);
         Require(mode.Focus(), "The work-view chooser could not take focus in windowed mode.");
         Press(mode, Key.F11);
@@ -34,6 +36,9 @@ internal static class ShellPresentationChecks
         Require(focused is { IsEffectivelyVisible: true }, "Entering fullscreen left no visible focus target.");
         Press(focused!, Key.Escape);
         await WaitForSettledGeometryAsync(window, () => window.WindowState == origin, "windowed footer");
+        Require(titleFrame.Padding == originalPadding
+            && window.FindControl<Panel>("WorkspaceTitleBarHost")!.Height == WorkspaceMetrics.TitleBarHeight,
+            "The title bar kept its fullscreen inset in windowed mode.");
         RequireFooter(window, visible: true);
         Require(mode.Focus(), "The restored work-view chooser could not take focus.");
         if (Environment.GetEnvironmentVariable("MEOWCHAN_SHELL_BOORU_SETTINGS") == "1")
@@ -75,6 +80,13 @@ internal static class ShellPresentationChecks
                 await Program.WaitUntilAsync(() => native.OwnerHasInputFocus() && TopLevel.GetTopLevel(target) == window
                     && MediaInteractionSmokeHelpers.IsPointerTargetReady(target), State);
                 Point point = new Rect(target.Bounds.Size).Center;
+                if (mac)
+                {
+                    var screen = window.Screens.ScreenFromWindow(window)
+                        ?? throw new InvalidOperationException("The fullscreen window has no screen.");
+                    Require(target.PointToScreen(default).Y >= screen.WorkingArea.Y,
+                        $"The fullscreen {name} extends behind the macOS menu bar. {State()}");
+                }
                 Point expected = window.PointToClient(target.PointToScreen(point));
                 double pixel = 1 / window.RenderScaling;
                 bool received = false;

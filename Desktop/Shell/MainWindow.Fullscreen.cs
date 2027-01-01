@@ -162,6 +162,7 @@ public partial class MainWindow
     {
         if (WindowState == WindowState.FullScreen && Screens.ScreenFromWindow(this) == null && Screens.Primary is { } screen)
             Position = screen.WorkingArea.Position;
+        if (WindowState == WindowState.FullScreen) UpdateMacFullscreenInset();
     }
 
     internal void ToggleFullscreen()
