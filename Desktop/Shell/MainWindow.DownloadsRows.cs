@@ -129,7 +129,7 @@ public partial class MainWindow
         // times only (a deterministic failure must not spin the UI thread); the next engine event starts a fresh frame anyway.
         _pendingSessionProjection = null;
         if (++_abandonedRowFramesInARow <= MaxAbandonedRowFrameRetries) _sessionRefresh.RequestImmediate();
-        try { RefreshClipboardMonitor(); RefreshWorkspace(); }
+        try { RefreshClipboardMonitor(); RefreshWorkspace(); RefreshStageFavoriteAfterRows(); }
         catch (Exception error) { Log.Warning(error, "The download lists could not be refreshed after a failed row update."); }
     }
 
@@ -223,6 +223,7 @@ public partial class MainWindow
         _sessionRowsApplied?.TrySetResult();
         _sessionRowsApplied = null;
         RefreshWorkspaceForSessionProgress();
+        RefreshStageFavoriteAfterRows();
         TryRevealAdmittedWatch(); // DL-02: a watch that was added a moment ago may only now have its row
         _archivePage?.NotifyArchiveMediaCountsChanged();
         RefreshDiagnosticPage(complete.View); RefreshSourcesPage(complete.View);
@@ -234,6 +235,15 @@ public partial class MainWindow
             _pendingSessionProjection = null;
             _sessionRefresh.RequestImmediate();
         }
+    }
+
+    private void RefreshStageFavoriteAfterRows()
+    {
+        // A favorite notification can arrive between row slices. The command guard
+        // then hides the selection, disabling the star. An unchanged entry does
+        // not rebuild its stage, so recheck availability and the saved value now.
+        if (_inspectorStagedEntry != null && _inspectorStageFavorite is { IsEnabled: false } star)
+            star.Refresh();
     }
 
     private bool StepDownloadsResultFrame(DesktopSessionProjection projection)

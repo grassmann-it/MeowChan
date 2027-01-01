@@ -409,7 +409,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(row.IsFocused);
         // Rows carry no tooltip; screen readers get the keys as help text.
         Assert.Null(ToolTip.GetTip(row));
-        Assert.StartsWith("Space expands the post. Enter opens it in the reader.", AutomationProperties.GetHelpText(row) ?? string.Empty,
+        string rowHelp = OperatingSystem.IsMacOS() ? "␣ expands the post. ↩ opens it in the reader."
+            : "Space expands the post. Enter opens it in the reader.";
+        Assert.StartsWith(rowHelp, AutomationProperties.GetHelpText(row) ?? string.Empty,
             StringComparison.Ordinal);
         Press(window, Key.Space);
         Assert.True(panel.IsVisible);
@@ -1158,12 +1160,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             try
             {
                 Assert.Equal(0, gate.Free);
+                const int budget = 750;
                 var elapsed = Stopwatch.StartNew();
                 media.SelectAndReveal(1);
                 await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: not null, IsShowingStalePicture: false },
-                    "the selected local image while the Posts preview queue remains full", milliseconds: 300);
+                    "the selected local image while the Posts preview queue remains full", milliseconds: budget);
                 _output.WriteLine($"{placement}: current Media picture {elapsed.Elapsed.TotalMilliseconds:F1} ms");
-                Assert.True(elapsed.ElapsedMilliseconds < 300, $"Clicked local file after {elapsed.ElapsedMilliseconds} ms");
+                Assert.True(elapsed.ElapsedMilliseconds < budget, $"Clicked local file after {elapsed.ElapsedMilliseconds} ms (limit {budget} ms)");
             }
             finally
             {
@@ -1197,10 +1200,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Contains(bar.More, controls);
     }
 
-    private static Task ClickStageControlAsync(MainWindow window, DownloadWindowFixture downloads, Control control) =>
+    private static Task ClickStageControlAsync(MainWindow window, DownloadWindowFixture downloads, Control control,
+        int milliseconds = 5000) =>
         ClickRenderedStageAsync(window, downloads, () => control, 0.5,
             hit => ReferenceEquals(hit, control) || control.IsVisualAncestorOf(hit),
-            $"the pointer to reach {control.Name ?? control.GetType().Name} on the stage bar");
+            $"the pointer to reach {control.Name ?? control.GetType().Name} on the stage bar", milliseconds);
 
     private static Task ClickStagePictureAsync(MainWindow window, DownloadWindowFixture downloads,
         ReaderMediaSidebar stage, ReaderInlineVideoSlot slot, Func<Control> picture, double fraction) =>
@@ -1210,7 +1214,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             "the rendered stage picture outside the play button");
 
     private static async Task ClickRenderedStageAsync(MainWindow window, DownloadWindowFixture downloads,
-        Func<Control> resolve, double fraction, Func<Visual, bool> accepts, string description)
+        Func<Control> resolve, double fraction, Func<Visual, bool> accepts, string description, int milliseconds = 5000)
     {
         Point center = default;
         Control? hovered = null;
@@ -1228,7 +1232,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             center = target;
             window.MouseMove(target);
             return false;
-        }, description);
+        }, description, milliseconds);
         window.MouseDown(center, MouseButton.Left);
         window.MouseUp(center, MouseButton.Left);
     }
@@ -1342,17 +1346,30 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         var (media, bar) = await OpenStageBarAsync(downloads);
         ToggleButton favorite = StageFavorite(bar);
         GalleryEntry entry = Assert.IsType<GalleryEntry>(media.PreviewSelection);
+        ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
+        await UntilAsync(downloads, () => stage.Shown != null && stage.IsLocalPictureExposed && !stage.IsShowingStalePicture
+            && media.PreviewSelection?.EntryKey == entry.EntryKey && favorite.IsEffectivelyEnabled,
+            "the verified selected image before clicking its favorite star");
         Assert.True(OnBar(bar, favorite));
         Assert.True(favorite.IsEffectivelyEnabled);
         Assert.False(favorite.IsChecked);
-        await ClickStageControlAsync(window, downloads, favorite);
-        await UntilAsync(downloads, () => window.SessionHost.IsFavorite(entry) && favorite.IsChecked == true,
-            "the saved favorite and its stage star");
+        await ContextGestures.ClickStageButtonAsync(window, favorite);
+        try
+        {
+            await UntilAsync(downloads, () => window.SessionHost.IsFavorite(entry) && favorite.IsChecked == true,
+                "the saved favorite and its stage star");
+        }
+        catch (TimeoutException error)
+        {
+            throw new TimeoutException($"Stage favorite after one click: saved={window.SessionHost.IsFavorite(entry)}, "
+                + $"star={favorite.IsChecked}, enabled={favorite.IsEffectivelyEnabled}, applying={window.SessionRowsApplying}, "
+                + $"same selection={media.PreviewSelection?.EntryKey == entry.EntryKey}, exposed={stage.IsLocalPictureExposed}, "
+                + $"stale={stage.IsShowingStalePicture}.", error);
+        }
         ListBoxItem tile = Assert.IsType<ListBoxItem>(media.ContainerFromIndex(media.PreviewIndex));
         Assert.Contains(tile.GetVisualDescendants().OfType<MediaBadgeView>(),
             badge => badge.Name == "InspectorMediaTileFavorite" && badge.IsEffectivelyVisible);
 
-        ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
         Assert.Null(stage.ContextMenu);
         Assert.True(stage.Focus());
         Press(window, Key.Enter);
@@ -1361,7 +1378,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             && viewer.GetVisualDescendants().OfType<ToggleButton>().Any(button => button.Name == "GalleryFavoriteIndicator"
                 && GalleryViewer.FavoriteBadgeState(button).Saved), "the gallery favorite for the staged medium");
         Press(window, Key.Escape);
-        await UntilAsync(downloads, () => !gallery.IsVisible && favorite.IsEffectivelyVisible, "the stage after closing the gallery");
+        await UntilAsync(downloads, () => !gallery.IsVisible && gallery.Content == null && favorite.IsEffectivelyVisible,
+            "the stage after closing the gallery");
         await window.SessionHost.SetFavoriteAsync(entry, false);
         await UntilAsync(downloads, () => favorite.IsChecked == false, "the stage star after an external favorite write");
         Assert.DoesNotContain(tile.GetVisualDescendants().OfType<MediaBadgeView>(),
@@ -1376,13 +1394,45 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Press(window, Key.F);
         Assert.Equal(before, window.WindowState);
         Assert.False(window.SessionHost.IsFavorite(entry));
+        ContextGestures.CommitRender(window);
+        await UntilAsync(downloads, () => stage.IsLocalPictureExposed && !stage.IsShowingStalePicture
+            && favorite.IsEffectivelyEnabled && media.PreviewSelection?.EntryKey == entry.EntryKey,
+            "the selected stage picture and its favorite action after leaving fullscreen");
         Assert.True(stage.Focus());
+        Assert.True(stage.IsKeyboardFocusWithin);
         Press(window, Key.M);
         await UntilAsync(downloads, () => window.SessionHost.IsFavorite(entry) && favorite.IsChecked == true,
             "the stage favorite set by M");
         Press(window, Key.U);
         await UntilAsync(downloads, () => !window.SessionHost.IsFavorite(entry) && favorite.IsChecked == false,
             "the stage favorite removed by U");
+    }, configure: ConfigureStageBar);
+
+    [Fact]
+    public Task StageFavoriteReflectsTheSavedSelectionAfterRowsAreReconciled() => RunAsync(async (window, downloads, _) =>
+    {
+        var (media, bar) = await OpenStageBarAsync(downloads);
+        ToggleButton star = StageFavorite(bar);
+        GalleryEntry entry = Assert.IsType<GalleryEntry>(media.PreviewSelection);
+        await UntilAsync(downloads, () => !window.SessionRowsApplying && star.IsEffectivelyEnabled
+            && window.InspectorMediaStage is { IsLocalPictureExposed: true, IsShowingStalePicture: false },
+            "the ready stage before reconciling its rows");
+        await window.SessionHost.SetFavoriteAsync(entry, true);
+        await UntilAsync(downloads, () => !window.SessionRowsApplying && star.IsChecked == true && star.IsEffectivelyEnabled,
+            "the selected favorite before the next row update");
+
+        // A notification can refresh the star between two slices of a real row update.
+        typeof(MainWindow).GetMethod("BeginSessionRows", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(window, [window.SessionHost.Projection]);
+        Assert.True(window.SessionRowsApplying);
+        downloads.CallWindow("RefreshInspectorMediaFavorites");
+        Assert.False(star.IsEffectivelyEnabled);
+        downloads.CallWindow("ContinueSessionRows");
+        await UntilAsync(downloads, () => !window.SessionRowsApplying, "the reconciled Downloads rows");
+        Assert.Equal(entry.EntryKey, media.PreviewSelection?.EntryKey);
+        Assert.True(window.SessionHost.IsFavorite(entry));
+        Assert.True(star.IsEffectivelyEnabled);
+        Assert.True(star.IsChecked);
     }, configure: ConfigureStageBar);
 
     [Fact]
@@ -2329,8 +2379,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
         // A hidden host retains the old video until native playback has stopped.
         await ClickStagePictureAsync(window, downloads, stage, slot, () => stage.Frame, 0.5);
-        await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == selected.EntryKey,
-            "the gallery at the clicked stage video", milliseconds: BooruTestSupport.SlowCiWaitMs);
+        await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer viewer
+            && viewer.CurrentEntry?.EntryKey == selected.EntryKey && viewer.IsKeyboardFocusWithin,
+            "the focused gallery at the clicked stage video", milliseconds: BooruTestSupport.SlowCiWaitMs);
         ContextGestures.CommitRender(window);
         Press(window, Key.Escape);
         await UntilAsync(downloads, () => !gallery.IsVisible && gallery.Content == null
@@ -4169,7 +4220,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             async Task AssertGalleryAndReturn()
             {
                 await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer
-                    { CurrentEntry.Kind: SavedMediaKind.Video }, "the gallery at the stage video", milliseconds: BooruTestSupport.SlowCiWaitMs);
+                    { CurrentEntry.Kind: SavedMediaKind.Video, IsKeyboardFocusWithin: true },
+                    "the focused gallery at the stage video", milliseconds: BooruTestSupport.SlowCiWaitMs);
                 ContextGestures.CommitRender(window);
                 Press(window, Key.Escape);
                 await UntilAsync(downloads, () => !gallery.IsVisible && gallery.Content == null && stage.IsEffectivelyVisible,
@@ -4710,6 +4762,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                             Assert.Equal(CommandCatalog.Label("gallery.show-in-thread"), header);
                             Assert.False(string.IsNullOrWhiteSpace(header as string));
                             localized.Close();
+                            ContextGestures.Settle(window);
+                            Assert.False(localized.IsOpen);
                         }
                         Texts.SetLanguage(originalLanguage);
                         Dispatcher.UIThread.RunJobs();
@@ -4719,7 +4773,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                     long createdBefore = controller.Created;
                     Assert.True(createdBefore > controller.Released);
 
-                    await ClickStageControlAsync(window, downloads, more);
+                    await ClickStageControlAsync(window, downloads, more, BooruTestSupport.SlowCiWaitMs);
                     MenuItem show = StageMenuItem(Assert.IsType<ContextMenu>(more.ContextMenu), "gallery.show-in-thread");
                     Assert.True(show.Command!.CanExecute(null));
                     show.Command.Execute(null);

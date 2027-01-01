@@ -267,8 +267,13 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         int startPercent = 100 - config.InspectorStagePercent(horizontal, stacked: false, posts: true);
         double available = recent.Bounds.Width - grip.Bounds.Width;
 
+        // Headless pointer input uses the last rendered frame, not the latest layout.
+        ContextGestures.CommitRender(window);
         Point start = grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window)!.Value;
         Point end = start + new Vector(available * .06, 0);
+        window.MouseMove(start);
+        ContextGestures.CommitRender(window);
+        Assert.True(window.InputHitTest(start) is Visual hit && (ReferenceEquals(hit, grip) || grip.IsVisualAncestorOf(hit)));
         window.MouseDown(start, MouseButton.Left);
         window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         fixture.Layout();

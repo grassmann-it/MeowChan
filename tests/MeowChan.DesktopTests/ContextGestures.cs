@@ -38,9 +38,13 @@ internal static class ContextGestures
     internal static async Task<string> TraceCenterClickAsync(TopLevel root, Control target, MouseButton button,
         RawInputModifiers modifiers = RawInputModifiers.None)
     {
-        Point position = await RenderedCenterAsync(root, target, hover: false);
-        // Locate would drain layout jobs again between the hit test and the press.
-        string route = TracePointer(root, () => ClickAt(root, position, button, modifiers));
+        Point position = default;
+        string route = string.Empty;
+        await AtRenderedCenterAsync(root, target, hover: false, point =>
+        {
+            position = point;
+            route = TracePointer(root, () => ClickAt(root, point, button, modifiers));
+        });
         Settle(root);
         return $"point={position}, {route}";
     }
@@ -49,21 +53,28 @@ internal static class ContextGestures
     // Allow hover layout to finish, then deliver exactly one click to the verified button.
     internal static async Task ClickStageButtonAsync(TopLevel root, Button target)
     {
-        Point position = await RenderedCenterAsync(root, target, hover: true);
+        Point position = default;
         int clicks = 0;
         void Count(object? sender, RoutedEventArgs args) => clicks++;
         target.AddHandler(Button.ClickEvent, Count, handledEventsToo: true);
-        string route;
-        try { route = TracePointer(root, () => ClickAt(root, position, MouseButton.Left, RawInputModifiers.None)); }
+        string route = string.Empty;
+        try
+        {
+            await AtRenderedCenterAsync(root, target, hover: true, point =>
+            {
+                position = point;
+                route = TracePointer(root, () => ClickAt(root, point, MouseButton.Left, RawInputModifiers.None));
+            });
+        }
         finally { target.RemoveHandler(Button.ClickEvent, Count); }
         Settle(root);
         Assert.True(clicks == 1, $"{DescribeVisual(target)} at {position} received {clicks} clicks, {route}");
     }
 
-    private static async Task<Point> RenderedCenterAsync(TopLevel root, Control target, bool hover)
+    private static Task AtRenderedCenterAsync(TopLevel root, Control target, bool hover, Action<Point> click)
     {
         Point? position = null;
-        await BooruTestSupport.WaitAsync(() =>
+        return BooruTestSupport.WaitAsync(() =>
         {
             Settle(root);
             CommitRender(root);
@@ -74,14 +85,16 @@ internal static class ContextGestures
                 return false;
             bool moved = position != center;
             position = center;
-            if (hover && moved)
+            if (hover && (moved || !target.IsPointerOver))
             {
                 root.MouseMove(center);
                 return false;
             }
+            // An await after the hit test can let a newly measured info section
+            // replace the stage bar at this point. Deliver exactly once in this turn.
+            click(center);
             return true;
         }, $"the rendered center of {DescribeVisual(target)} to receive input");
-        return position!.Value;
     }
 
     internal static string TracePointer(TopLevel root, Action gesture)
