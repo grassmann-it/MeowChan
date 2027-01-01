@@ -80,6 +80,7 @@ internal static class ContextGestures
             CommitRender(root);
             if (!target.IsEffectivelyVisible || target.Bounds.Width <= 0 || target.Bounds.Height <= 0
                 || target.TranslatePoint(new Rect(target.Bounds.Size).Center, root) is not { } center
+                || (hover && (!target.IsEffectivelyEnabled || !PopupContentAssertions.VisibleBounds(target, root).Contains(center)))
                 || !new Rect(root.ClientSize).Contains(center)
                 || root.InputHitTest(center) is not Visual hit || !hit.GetSelfAndVisualAncestors().Contains(target))
                 return false;

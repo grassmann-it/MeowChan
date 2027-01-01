@@ -127,8 +127,8 @@ public sealed class GalleryMetadataLoadingTests
         });
     }
 
-    [Fact]
-    public void FilteringDuringARefreshRevokesTheMarkedTargetBeforeTheSameMetadataReturns()
+    [Theory, InlineData(false), InlineData(true)]
+    public void FilteringDuringARefreshRevokesTheMarkedTargetBeforeTheSameMetadataReturns(bool editing)
     {
         WithViewer(async (window, viewer, owner, read) =>
         {
@@ -138,7 +138,7 @@ public sealed class GalleryMetadataLoadingTests
             read.Handler = (_, _) => Task.FromResult(unchanged);
             await viewer.ShowAsync(current, [current, removed], 1, test);
             await viewer.MediaDetailsTask;
-            viewer.ShowTagPanel(owner, focusField: false);
+            viewer.ShowTagPanel(owner, focusField: editing);
             GalleryTagPanelController controller = Assert.IsType<GalleryTagPanelController>(viewer.TagPanelController);
             QuickTagSurface surface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
             Assert.True(controller.Mark(removed).Changed);
@@ -146,6 +146,12 @@ public sealed class GalleryMetadataLoadingTests
             Assert.True(surface.Session.IsSelection);
             Assert.Equal(1, surface.MarkedCount);
             surface.Input.Text = "draft";
+            if (editing)
+            {
+                ContextGestures.Settle(window);
+                surface.FocusField();
+                Assert.True(surface.Input.IsKeyboardFocusWithin);
+            }
             CancellationToken previous = surface.WriteToken;
             TaskCompletionSource started = NewSignal(), release = NewSignal();
             read.Handler = async (_, token) =>
@@ -166,12 +172,15 @@ public sealed class GalleryMetadataLoadingTests
                 Assert.False(surface.Session.Ready);
                 Assert.Equal(current.EntryKey, Assert.Single(controller.DecisionTargets()).EntryKey);
                 Assert.Equal("draft", surface.Input.Text);
+                ContextGestures.Settle(window);
+                if (editing) Assert.True(surface.Input.IsKeyboardFocusWithin);
             }
             finally { release.TrySetResult(); }
             await viewer.MediaDetailsTask.WaitAsync(test);
             Assert.True(surface.Session.Ready);
             Assert.False(surface.Session.IsSelection);
             Assert.Equal("draft", surface.Input.Text);
+            if (editing) Assert.True(surface.Input.IsKeyboardFocusWithin);
             await surface.Session.AddAsync("after_filter");
             Assert.Single(surface.Session.UndoSteps);
             Assert.Empty(owner.OpenTarget(removed, out _)!.Coverage().Carriers);
