@@ -24,6 +24,44 @@ public sealed class HeaderTaglineLayoutTests
     private static readonly double[] WindowWidths = [760, 900, 1100, 1400, 1800];
 
     [Fact]
+    public void ResizingAcrossTheFullTaglineThresholdKeepsBothHeaderGapsStable() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1, Language = "en",
+            HeaderTagline = TaglinePicker.ModeFixed, HeaderTaglineFixedId = "offline"
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost session = new(profile.Path, [],
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await using MainWindow window = new(session) { Height = 800, Classes = { MotionPolicy.OffClass } };
+        window.Show();
+        await window.StartupTimingRestoreTask;
+        BooruReviewTestPlatform.Resize(window, 2200);
+        Grid header = window.FindControl<Grid>("WorkspaceHeader")!;
+        Panel host = window.FindControl<Panel>("WorkspaceTaglineHost")!;
+        TextBlock subtitle = window.FindControl<TextBlock>("WorkspaceSubtitle")!;
+        Assert.Equal(HeaderTaglineStage.Full, window.TaglineStage);
+        Assert.Equal(12, header.ColumnSpacing);
+        double text = new HeaderTaglineMeasurer().Measure(subtitle.Text!, subtitle, window.RenderScaling).Width;
+        double occupied = window.ClientSize.Width - host.Bounds.Width;
+        using DockLayoutCycleProbe cycles = new();
+        // Keep enough room for the line, borrow 8 DIP from each gap, then grow again.
+        foreach (int surplus in new[] { 24, 16, -8, 16, 24 })
+        {
+            BooruReviewTestPlatform.Resize(window, occupied + text + surplus);
+            cycles.AssertNoCycles($"Tagline with {surplus} DIP to spare at regular spacing");
+            int gap = surplus < 0 ? 4 : 12;
+            Assert.True(header.ColumnSpacing == gap,
+                $"Expected {gap} DIP gaps for {text} DIP of text at {window.ClientSize.Width} DIP, "
+                + $"got {header.ColumnSpacing} with a {host.Bounds.Width} DIP column ({window.TaglineStage}).");
+            Assert.Equal(HeaderTaglineStage.Full, window.TaglineStage);
+            Assert.True(host.Bounds.Width >= text + HeaderTaglineFit.Tolerance);
+        }
+    });
+
+    [Fact]
     public void HidingTheHeaderTaglineSurvivesSavingAnOpenSettingsDraft() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -584,6 +622,10 @@ public sealed class HeaderTaglineLayoutTests
                 BooruResultActionsTests.Click(window.FindControl<Button>("SettingsNavigationButton")!);
                 Assert.True(window.SettingsPageVisible);
                 SettingsEditor editor = window.SettingsEditor;
+                // Getting the editor can replace the startup placeholder. Arrange its
+                // template before looking for the search box in the visual tree.
+                Settle();
+                Assert.Same(window, TopLevel.GetTopLevel(editor));
                 SearchBox search = Assert.Single(editor.GetVisualDescendants().OfType<SearchBox>(),
                     field => AutomationProperties.GetAutomationId(field) == "SettingsSearchBox");
                 if (pendingEmptySearch)

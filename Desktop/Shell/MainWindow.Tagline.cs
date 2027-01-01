@@ -417,11 +417,11 @@ public partial class MainWindow
         bool needsSpace = false;
         if (fullWidth > 0 && WorkspaceWordmark.IsVisible)
         {
-            var (room, _, _) = HeaderDisplayRoom();
-            ColumnDefinitions columns = WorkspaceHeader.ColumnDefinitions;
-            // Branding and tools flank the tagline. The menu has its own column in the title bar.
-            double beforeGaps = room - columns[0].ActualWidth - columns[2].ActualWidth - WorkspaceMenuBar.DesiredSize.Width;
-            int gaps = columns.Count - 1;
+            // The host gets its new width before the parent grid finishes arranging.
+            // Add back the current gaps once. ActualWidth on the flanking columns
+            // already includes spacing, so subtracting those widths counted it twice.
+            int gaps = WorkspaceHeader.ColumnDefinitions.Count - 1;
+            double beforeGaps = WorkspaceTaglineHost.Bounds.Width + WorkspaceHeader.ColumnSpacing * gaps;
             double regularRoom = Math.Min(WorkspaceTaglineHost.MaxWidth, beforeGaps - WorkspaceMetrics.Space12 * gaps);
             double compactRoom = Math.Min(WorkspaceTaglineHost.MaxWidth, beforeGaps - WorkspaceMetrics.Space4 * gaps);
             needsSpace = !HeaderTaglineFit.Fits(regularRoom, fullWidth, RenderScaling)
