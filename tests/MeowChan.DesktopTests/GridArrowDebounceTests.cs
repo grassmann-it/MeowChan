@@ -321,7 +321,7 @@ public sealed class GridArrowDebounceTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    private sealed class FakeDebounceClock : TimeProvider
+    internal sealed class FakeDebounceClock : TimeProvider
     {
         private readonly object _sync = new();
         private readonly List<FakeTimer> _timers = [];

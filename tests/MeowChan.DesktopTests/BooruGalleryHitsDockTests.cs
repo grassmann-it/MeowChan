@@ -292,9 +292,15 @@ public sealed class BooruGalleryHitsDockTests
             BooruGalleryHitsDock dock = Find<BooruGalleryHitsDock>(view, "BooruGalleryHitsDock");
             await BooruTestSupport.WaitAsync(() => dock.RealizedCount == 3, "the three gallery hits");
 
+            // Enter must act before the pending arrow navigation, even if the
+            // renderer needs more than the default delay to lay out the dock.
+            GridArrowDebounceTests.FakeDebounceClock clock = new();
+            dock.ArrowDebounceClock = clock;
+            Assert.Equal(Config.GridArrowDebounceMillisecondsDefault, dock.ArrowDebounceMilliseconds);
             Control hits = Find<Panel>(dock, "BooruGalleryHits");
             Assert.True(hits.Focus(NavigationMethod.Tab));
             Press(PhysicalKey.ArrowRight);
+            clock.Advance(TimeSpan.FromMilliseconds(dock.ArrowDebounceMilliseconds - 1), window);
             Assert.Equal("101", view.Gallery.CurrentPostId);
             Press(PhysicalKey.Enter);
             Assert.Equal("102", view.Gallery.CurrentPostId);
