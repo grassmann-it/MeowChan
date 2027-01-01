@@ -22,103 +22,113 @@ using SkiaSharp;
 namespace MeowChan.DesktopTests;
 
 [Collection("Gallery viewer construction")]
-public sealed class PageTopEdgeMatrixTests
+public sealed class PageTopEdgeMatrixTests(PageTopEdgeMatrixTests.Measurements report)
+    : IClassFixture<PageTopEdgeMatrixTests.Measurements>
 {
     private static readonly MediaSidebarPlacement[] DockEdges =
         [MediaSidebarPlacement.Left, MediaSidebarPlacement.FixedRight, MediaSidebarPlacement.Top, MediaSidebarPlacement.Bottom];
     private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
 
-    [Fact]
-    public async Task WorkspaceRowsFollowThePageGrid()
+    // Keep the optional report in the original order even if xUnit runs the cases out of order.
+    public sealed class Measurements : IDisposable
+    {
+        private readonly Dictionary<(string Language, int Width), List<string>> _rows = [];
+
+        internal List<string> For(string language, int width) => _rows[(language, width)] = [];
+
+        public void Dispose()
+        {
+            if (Environment.GetEnvironmentVariable("MEOWCHAN_PAGE_TOP_EDGE_MEASUREMENTS") is not { Length: > 0 } path) return;
+            var rows = _rows.OrderByDescending(pair => pair.Key.Language, StringComparer.Ordinal)
+                .ThenByDescending(pair => pair.Key.Width).SelectMany(pair => pair.Value);
+            File.WriteAllLines(path, rows.Prepend("Sprache|Breite|Seite|Zustand|Spalte|Oberkante 1|Mitte 1|Oberkante 2|Mitte 2"));
+        }
+    }
+
+    [Theory]
+    [InlineData("en", 1920)]
+    [InlineData("en", 1380)]
+    [InlineData("en", 960)]
+    [InlineData("de", 1920)]
+    [InlineData("de", 1380)]
+    [InlineData("de", 960)]
+    public async Task WorkspaceRowsFollowThePageGrid(string language, int width)
     {
         using ReaderArchiveTestFixture reader = new();
         ArchivedThreadView thread = await reader.CaptureAsync(new("offline", "reader", "1"), "Fixture",
             [new("1", 0, PostFieldPresence.All)]);
-        List<string> measurements = ["Sprache|Breite|Seite|Zustand|Spalte|Oberkante 1|Mitte 1|Oberkante 2|Mitte 2"];
+        List<string> measurements = report.For(language, width);
         List<string> failures = [];
-
+        string scope = $"{language}/{width}";
         try
         {
-            foreach (string language in new[] { "en", "de" })
-            foreach (int width in new[] { 1920, 1380, 960 })
+            DownloadWindowFixture.Run(fixture =>
             {
-                string scope = $"{language}/{width}";
-                try
+                MainWindow window = fixture.Window;
+                window.PlatformImpl!.Resize(new Size(width, 900), WindowResizeReason.User);
+                fixture.Layout();
+                Assert.Equal(width, window.Bounds.Width, 0);
+                MeasureWorkspace(fixture, thread, (page, state, columns, expectedTop, gap) =>
                 {
-                    DownloadWindowFixture.Run(fixture =>
+                    string context = $"{scope}/{page}/{state}";
+                    try
                     {
-                        MainWindow window = fixture.Window;
-                        window.PlatformImpl!.Resize(new Size(width, 900), WindowResizeReason.User);
-                        fixture.Layout();
-                        Assert.Equal(width, window.Bounds.Width, 0);
-                        MeasureWorkspace(fixture, thread, (page, state, columns, expectedTop, gap) =>
+                        Control title = fixture.Find<Control>("WorkspaceTitleBarHost");
+                        TopLevel root = TopLevel.GetTopLevel(columns[0].First)!;
+                        if (root != window) title = Find<WindowChromeBar>(root);
+                        double origin = Top(title, root) + title.Bounds.Height;
+                        List<(double Top, double Center, double? Second)> rows = [];
+                        foreach (Column column in columns)
                         {
-                            string context = $"{scope}/{page}/{state}";
-                            try
-                            {
-                                Control title = fixture.Find<Control>("WorkspaceTitleBarHost");
-                                TopLevel root = TopLevel.GetTopLevel(columns[0].First)!;
-                                if (root != window) title = Find<WindowChromeBar>(root);
-                                double origin = Top(title, root) + title.Bounds.Height;
-                                List<(double Top, double Center, double? Second)> rows = [];
-                                foreach (Column column in columns)
-                                {
-                                    if (!column.First.IsEffectivelyVisible || column.First.Bounds.Height <= 0)
-                                        throw new InvalidOperationException($"Zeile fehlt: {column.First.Name ?? column.Name}");
-                                    double top = Top(column.First, root) - origin;
-                                    double height = column.FirstTrack && column.First is Grid grid
-                                        ? grid.RowDefinitions[0].ActualHeight : column.First.Bounds.Height;
-                                    double center = top + height / 2;
-                                    double? secondTop = column.Second is { IsEffectivelyVisible: true, Bounds.Height: > 0 } secondRow
-                                        ? Top(secondRow, root) - origin : null;
-                                    double? second = secondTop + column.Second?.Bounds.Height / 2;
-                                    measurements.Add($"{language}|{width}|{page}|{state}|{column.Name}|{Dip(top)}|{Dip(center)}|{Dip(secondTop)}|{Dip(second)}");
-                                    rows.Add((top, center, second));
-                                }
+                            if (!column.First.IsEffectivelyVisible || column.First.Bounds.Height <= 0)
+                                throw new InvalidOperationException($"Zeile fehlt: {column.First.Name ?? column.Name}");
+                            double top = Top(column.First, root) - origin;
+                            double height = column.FirstTrack && column.First is Grid grid
+                                ? grid.RowDefinitions[0].ActualHeight : column.First.Bounds.Height;
+                            double center = top + height / 2;
+                            double? secondTop = column.Second is { IsEffectivelyVisible: true, Bounds.Height: > 0 } secondRow
+                                ? Top(secondRow, root) - origin : null;
+                            double? second = secondTop + column.Second?.Bounds.Height / 2;
+                            measurements.Add($"{language}|{width}|{page}|{state}|{column.Name}|{Dip(top)}|{Dip(center)}|{Dip(secondTop)}|{Dip(second)}");
+                            rows.Add((top, center, second));
+                        }
 
-                                if (gap is { } pair)
-                                {
-                                    double clearance = Top(pair.Lower, root) - Top(pair.Upper, root) - pair.Upper.Bounds.Height;
-                                    measurements.Add($"{language}|{width}|{page}|{state}|{pair.Name}|{Dip(clearance)}|–|–|–");
-                                    Near(pair.Expected, clearance, context + "/" + pair.Name, failures);
-                                }
-                                if (expectedTop is double topInset)
-                                {
-                                    Near(topInset, rows[0].Top, context + "/Oberkante", failures);
-                                    Near(topInset + WorkspacePageGrid.RowHeight / 2, rows[0].Center, context + "/Mitte 1", failures);
-                                }
-                                if (page is "Media" or "Archiv" or "Großer Reader" && rows[0].Second is double secondCenter)
-                                    Near(rows[0].Top + WorkspacePageGrid.RowHeight * 1.5 + WorkspacePageGrid.Gap,
-                                        secondCenter, context + "/Raster Mitte 2", failures);
-                                foreach (var (column, row) in columns.Skip(1).Zip(rows.Skip(1)))
-                                {
-                                    Near(rows[0].Top + column.FirstOffset, row.Top, context + "/Oberkanten", failures);
-                                    // The wide overlay combines title and metadata into one 40 DIP track.
-                                    double centerOffset = column.First is MediaCompactHeader header && header.Bounds.Width >= 504
-                                        && page == "Media" ? (40 - WorkspacePageGrid.RowHeight) / 2 : 0;
-                                    Near(rows[0].Center + column.FirstOffset + centerOffset, row.Center, context + "/Mitte 1", failures);
-                                    if (rows[0].Second is double firstSecond && row.Second is double second)
-                                        Near(firstSecond + column.SecondOffset, second, context + "/Mitte 2", failures);
-                                }
-                            }
-                            catch (Exception exception)
-                            {
-                                failures.Add($"{context}: {exception.Message}");
-                            }
-                        }, failures, scope);
-                        return Task.CompletedTask;
-                    }, language: language);
-                }
-                catch (Exception exception)
-                {
-                    failures.Add($"{scope}/Fenster: {exception.GetBaseException().Message}");
-                }
-            }
+                        if (gap is { } pair)
+                        {
+                            double clearance = Top(pair.Lower, root) - Top(pair.Upper, root) - pair.Upper.Bounds.Height;
+                            measurements.Add($"{language}|{width}|{page}|{state}|{pair.Name}|{Dip(clearance)}|–|–|–");
+                            Near(pair.Expected, clearance, context + "/" + pair.Name, failures);
+                        }
+                        if (expectedTop is double topInset)
+                        {
+                            Near(topInset, rows[0].Top, context + "/Oberkante", failures);
+                            Near(topInset + WorkspacePageGrid.RowHeight / 2, rows[0].Center, context + "/Mitte 1", failures);
+                        }
+                        if (page is "Media" or "Archiv" or "Großer Reader" && rows[0].Second is double secondCenter)
+                            Near(rows[0].Top + WorkspacePageGrid.RowHeight * 1.5 + WorkspacePageGrid.Gap,
+                                secondCenter, context + "/Raster Mitte 2", failures);
+                        foreach (var (column, row) in columns.Skip(1).Zip(rows.Skip(1)))
+                        {
+                            Near(rows[0].Top + column.FirstOffset, row.Top, context + "/Oberkanten", failures);
+                            // The wide overlay combines title and metadata into one 40 DIP track.
+                            double centerOffset = column.First is MediaCompactHeader header && header.Bounds.Width >= 504
+                                && page == "Media" ? (40 - WorkspacePageGrid.RowHeight) / 2 : 0;
+                            Near(rows[0].Center + column.FirstOffset + centerOffset, row.Center, context + "/Mitte 1", failures);
+                            if (rows[0].Second is double firstSecond && row.Second is double second)
+                                Near(firstSecond + column.SecondOffset, second, context + "/Mitte 2", failures);
+                        }
+                    }
+                    catch (Exception exception)
+                    {
+                        failures.Add($"{context}: {exception.Message}");
+                    }
+                }, failures, scope);
+                return Task.CompletedTask;
+            }, language: language, timeout: TimeSpan.FromSeconds(60));
         }
-        finally
+        catch (Exception exception)
         {
-            if (Environment.GetEnvironmentVariable("MEOWCHAN_PAGE_TOP_EDGE_MEASUREMENTS") is { Length: > 0 } path)
-                File.WriteAllLines(path, measurements);
+            failures.Add($"{scope}/Fenster: {exception.GetBaseException().Message}");
         }
         Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
     }
@@ -153,7 +163,7 @@ public sealed class PageTopEdgeMatrixTests
             BooruUiHarness watchers = new();
             watchers.Watchers.Seed(BooruUiFixtures.Watcher("w", "cat", clock: watchers.Clock));
             window.SessionHost.BooruServices = watchers.Services;
-            config.ShowBooruTools = true;
+            BooruComponentDispatcher.Wait(window.SessionHost.SaveViewPreferencesAsync(settings => settings.ShowBooruTools = true));
             fixture.Find<TabItem>("BooruWatchersTab").IsVisible = true;
             if (fixture.Find<Control>("WorkspaceInspector").IsEffectivelyVisible)
                 fixture.CallWindow("ToggleWorkspaceDetails");
@@ -172,9 +182,7 @@ public sealed class PageTopEdgeMatrixTests
                 foreach (ThreadPreviewPlacement placement in new[]
                          { ThreadPreviewPlacement.Right, ThreadPreviewPlacement.Left, ThreadPreviewPlacement.Top, ThreadPreviewPlacement.Bottom })
                 {
-                    config.ThreadPreviewPlacement = placement;
-                    fixture.CallWindow("UpdateWorkspaceLayout");
-                    fixture.Layout();
+                    SetPlacement(placement);
                     if (index != 2 && !fixture.Find<Control>("WorkspaceInspector").IsEffectivelyVisible)
                         fixture.CallWindow("ToggleWorkspaceDetails");
                     fixture.Layout();
@@ -183,7 +191,7 @@ public sealed class PageTopEdgeMatrixTests
             }
 
             tabs.SelectedIndex = 0;
-            config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+            SetPlacement(ThreadPreviewPlacement.Right);
             foreach (long[] selection in new[] { new long[] { 1 }, new long[] { 1, 2 } })
             {
                 fixture.Select(selection);
@@ -197,6 +205,17 @@ public sealed class PageTopEdgeMatrixTests
             fixture.Layout();
             ReadDownloads("Threads", "Right Suche");
             searchRow.IsVisible = false;
+
+            void SetPlacement(ThreadPreviewPlacement placement)
+            {
+                // A pending preference save publishes the whole confirmed configuration.
+                // Commit each move before measuring so it cannot revert to a previous edge.
+                BooruComponentDispatcher.Wait(window.SessionHost.SaveViewPreferencesAsync(
+                    settings => settings.ThreadPreviewPlacement = placement));
+                Assert.Equal(placement, config.ThreadPreviewPlacement);
+                fixture.CallWindow("UpdateWorkspaceLayout");
+                fixture.Layout();
+            }
 
             void ReadDownloads(string tab, string state)
             {

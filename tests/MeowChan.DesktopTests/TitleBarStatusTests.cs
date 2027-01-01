@@ -16,6 +16,7 @@ using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Theming;
 using MeowChan.DesktopTests.Support;
 using MeowChan.Persistence;
+using Microsoft.Extensions.Time.Testing;
 
 namespace MeowChan.DesktopTests;
 
@@ -59,6 +60,9 @@ public sealed class TitleBarStatusTests : IDisposable
             using var readWordCap = SetCapital(readWord);
             using var upRate = fixture.Find<TextBlock>("TransferUploadLabel").SetValue(TextBlock.TextProperty, "0 B/s", BindingPriority.Animation);
             using var writeRate = fixture.Find<TextBlock>("TransferDiskLabel").SetValue(TextBlock.TextProperty, "0 B/s", BindingPriority.Animation);
+            // Both rate grids reserve columns from the displayed words. Measure the fixture's H labels
+            // now so a later live sample cannot replace the original word widths during the comparison.
+            fixture.CallWindow("ApplyHeaderMonitorVisibility");
             downloadIcon.Foreground = problemIcon.Foreground = Brushes.White;
             downloadCount.Foreground = problemCount.Foreground = Brushes.White;
             foreach (IoGraph graph in new[] { network, disk })
@@ -150,6 +154,7 @@ public sealed class TitleBarStatusTests : IDisposable
             WriteableBitmap Frame()
             {
                 ContextGestures.Settle(window);
+                ContextGestures.CommitRender(window);
                 return Assert.IsType<WriteableBitmap>(window.CaptureRenderedFrame());
             }
 
@@ -172,7 +177,9 @@ public sealed class TitleBarStatusTests : IDisposable
     [InlineData("en")]
     [InlineData("de")]
     [InlineData("ru")]
-    public void TitleBarStatusKeepsItsWidthAndRoutesClicks(string language) =>
+    public void TitleBarStatusKeepsItsWidthAndRoutesClicks(string language)
+    {
+        FakeTimeProvider clock = new();
         DownloadWindowFixture.Run(async fixture =>
         {
             MainWindow window = fixture.Window;
@@ -239,7 +246,7 @@ public sealed class TitleBarStatusTests : IDisposable
 
                 DesktopThreadEntry failed = DownloadWindowFixture.Thread(2, status: MediaWorkStatus.NeedsIntervention);
                 fixture.ShowThreads([queuedOnly with { Snapshot = queuedOnly.Snapshot with { Downloads = new(3, 2) } }, failed]);
-                await BooruTestSupport.WaitAsync(() => activeCount.Text == "2" && problemCount.Text == "1", "updated title bar counts");
+                AdvanceActivityInterval();
                 AssertCounter(active, activeCount, "2", Texts.Count("footer.statistics.active.count", 2) + Environment.NewLine
                     + Texts.Count("footer.statistics.queued.count", 3));
                 AssertCounter(problems, problemCount, "1", Texts.Count("footer.statistics.problems.count", 1));
@@ -338,7 +345,11 @@ public sealed class TitleBarStatusTests : IDisposable
 
                 SetWindowField("_storageProgress", (0, 74));
                 fixture.ShowThreads([]);
-                await BooruTestSupport.WaitAsync(() => activeCount.Text == "0" && problemCount.Text == "0", "cleared title bar counts");
+                Assert.Equal(0, window.SessionHost.Projection.StatusActivity.Active);
+                Assert.Equal(0, window.SessionHost.Projection.StatusActivity.Problems);
+                AdvanceActivityInterval();
+                Assert.Equal("0", activeCount.Text);
+                Assert.Equal("0", problemCount.Text);
                 Assert.True(status.IsEffectivelyVisible && active.IsEffectivelyVisible && problems.IsEffectivelyVisible);
                 Assert.False(progress.IsEffectivelyVisible);
             }
@@ -346,6 +357,13 @@ public sealed class TitleBarStatusTests : IDisposable
             {
                 SetWindowField("_storageCheck", null);
                 SetWindowField("_storageProgress", null);
+            }
+
+            void AdvanceActivityInterval()
+            {
+                // Only advance the coalescer's clock. Its callback still has to run on the real dispatcher.
+                clock.Advance(TimeSpan.FromSeconds(1));
+                fixture.Layout();
             }
 
             void SetWindowField(string name, object? value) =>
@@ -399,7 +417,8 @@ public sealed class TitleBarStatusTests : IDisposable
                 window.MouseUp(point, MouseButton.Left);
                 fixture.Layout();
             }
-        }, language: language);
+        }, language: language, titleBarStatusClock: clock);
+    }
 
     [Fact]
     public void AllBuiltInAndBundledLanguagesSupplyTheStatisticsTexts()

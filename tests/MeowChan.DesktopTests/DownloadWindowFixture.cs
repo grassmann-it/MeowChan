@@ -73,7 +73,7 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
 
     internal static void Run(Func<DownloadWindowFixture, Task> exercise, Action? preparePlatform = null,
         string workspaceMode = "Advanced", string language = "en", bool compactDensity = false, Func<string, Task>? seed = null,
-        bool? macOS = null) =>
+        bool? macOS = null, TimeProvider? titleBarStatusClock = null, TimeSpan? timeout = null) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter(macOS: macOS);
@@ -95,7 +95,11 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
                 try
                 {
                     BooruComponentDispatcher.RecordPhase("creating Downloads shell");
-                    await using MainWindow window = new(host) { Classes = { MotionPolicy.OffClass } };
+                    await using MainWindow window = new(host)
+                    {
+                        Classes = { MotionPolicy.OffClass },
+                        TitleBarStatusClock = titleBarStatusClock ?? TimeProvider.System
+                    };
                     try
                     {
                         BooruComponentDispatcher.RecordPhase("showing Downloads shell and waiting for startup restore");
@@ -126,7 +130,7 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
                     BooruComponentDispatcher.RecordPhase("disposing Downloads session");
                 }
             }
-        });
+        }, timeout: timeout);
 
     internal void ShowThreads(DesktopThreadEntry[] entries, params long[] checkable) =>
         ShowRows(entries, host.Projection.View.Boards, checkable);

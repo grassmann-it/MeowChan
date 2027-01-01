@@ -125,6 +125,7 @@ public partial class MainWindow
     private readonly record struct TitleBarActivity(long? Active, long Queued, long? Problems, string? State, string? StartupError,
         int ConfiguredSlots, int EffectiveSlots, string Language);
 
+    internal TimeProvider TitleBarStatusClock { get; init; } = TimeProvider.System;
     private CoalescedUiUpdate? _titleBarStatusUpdate;
     private TitleBarActivity _pendingTitleBarActivity;
     private TitleBarActivity _shownTitleBarActivity;
@@ -150,7 +151,7 @@ public partial class MainWindow
             || Texts.Language != _shownTitleBarActivity.Language)
             ApplyTitleBarActivity();
         else
-            (_titleBarStatusUpdate ??= new CoalescedUiUpdate(ApplyTitleBarActivity, TimeSpan.FromSeconds(1))).Request();
+            (_titleBarStatusUpdate ??= new CoalescedUiUpdate(ApplyTitleBarActivity, TimeSpan.FromSeconds(1), TitleBarStatusClock)).Request();
     }
 
     private void ApplyTitleBarActivity()
