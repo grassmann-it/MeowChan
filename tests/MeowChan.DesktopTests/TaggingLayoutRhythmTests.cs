@@ -339,7 +339,9 @@ public sealed class TaggingLayoutRhythmTests
             }
             Assert.Contains(WorkspaceIcons.SquareClass, page.SelectionClearButton.Classes);
             Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(page.SelectionClearButton)));
-            Assert.Contains("Esc", ToolTip.GetTip(page.SelectionClearButton)!.ToString());
+            string clearTip = Texts.T("media.selection.clear") + (OperatingSystem.IsMacOS() ? " · ⎋" : " · Escape");
+            Assert.Equal(clearTip, ToolTip.GetTip(page.SelectionClearButton)?.ToString());
+            Assert.Equal(clearTip, AutomationProperties.GetHelpText(page.SelectionClearButton));
             Assert.DoesNotContain(WorkspaceIcons.SquareClass, page.AddButton.Classes);
             Assert.DoesNotContain(WorkspaceIcons.SquareClass, page.StartButton.Classes);
         }
