@@ -316,6 +316,10 @@ internal sealed class QuickTagSession : IDisposable
     internal bool InStamp(TagId tag) => Snapshot?.Find(tag) is { } definition && Stamp.Contains(definition.Name);
 
     internal IQuickTagTarget Target => _target;
+
+    /// <summary>Keeps the gallery's own metadata notifications from interrupting a multi-tag write.</summary>
+    internal Func<Func<Task>, Task>? HoldTarget { get; set; }
+
     /// <summary>The host's name for the medium of the target (the gallery panel: the file name); set before <see cref="Retarget"/>.
     /// Steps remember it, and an undo of a step made on another target names that medium in the status. Null: never named.</summary>
     internal string? Label { get; set; }
@@ -395,6 +399,8 @@ internal sealed class QuickTagSession : IDisposable
         TagEntry entry = TagEntryParser.Parse(name, Snapshot);
         // One plain name: the single write as before (an invalid name reports its own error there).
         if (TagEntryParser.IsPlain(entry, name)) return RunAsync(target => target.AddAsync(name, token));
+        if (entry.Items.Count > 1 && HoldTarget is { } hold)
+            return hold(() => AddEntryAsync(entry, token));
         return AddEntryAsync(entry, token);
     }
 
@@ -766,6 +772,7 @@ internal sealed class QuickTagSession : IDisposable
         _disposed = true;
         _target.Updated -= OnTargetUpdated;
         Stamp.Changed -= OnStampChanged;
+        HoldTarget = null;
         Updated = null;
         Applied = null;
     }

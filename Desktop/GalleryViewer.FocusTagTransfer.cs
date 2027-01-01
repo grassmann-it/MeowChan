@@ -118,7 +118,7 @@ internal sealed partial class GalleryViewer
         RefreshFocusTagTransfer();
     }
 
-    // One action can write several tags (copied tags, the stamp). Its own notifications must not replace the target in between:
+    // Typed, copied and stamped tags can share one action. Its notifications must not replace the target between writes:
     // the rest would stay unwritten and the action would count as unfinished. The refresh runs once, after the action.
     private async Task HoldTagTargetAsync(Func<Task> write)
     {

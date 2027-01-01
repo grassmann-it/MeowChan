@@ -1078,7 +1078,25 @@ public sealed class TaggingPageShellTests
             GalleryEntry source = Assert.IsType<GalleryEntry>(viewer.CurrentEntry);
             QuickTagSurface panel = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
             await WaitAsync(window, () => panel.Session.Ready && panel.CanEditTarget!.Invoke(), "the editable source image");
-            await panel.Session.AddAsync("stamp-one stamp-two stamp-three");
+            // The first tag can trigger a real metadata refresh while the next
+            // two are still being saved. It must not replace the source mid-entry.
+            int writes = 0;
+            bool deferred = false;
+            void OnSourceTag(TagDialogChange change)
+            {
+                if (++writes != 1) return;
+                Task before = viewer.MediaDetailsTask;
+                deferred = viewer.RefreshMediaDetails() && ReferenceEquals(before, viewer.MediaDetailsTask);
+            }
+            panel.Session.Applied += OnSourceTag;
+            try { await panel.Session.AddAsync("stamp-one stamp-two stamp-three"); }
+            finally { panel.Session.Applied -= OnSourceTag; }
+            MediaTagSubject original = Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(source));
+            Assert.Equal(new[] { "stamp-one", "stamp-three", "stamp-two" }, session.GetPublishedPrivateTagSnapshot().Snapshot!
+                .TagsOf(original).Select(tag => tag.Name.Display).Order());
+            Assert.Equal(3, writes);
+            Assert.True(deferred, "Refreshing the first tag replaced the source while the entry was still being written.");
+            await WaitAsync(window, () => panel.Session.Ready && panel.CanEditTarget!.Invoke(), "the refreshed source image");
 
             viewer.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GalleryNext")
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

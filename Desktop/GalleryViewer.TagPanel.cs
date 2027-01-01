@@ -183,7 +183,7 @@ internal sealed partial class GalleryViewer
         // Undo already has frozen write targets. A refresh of the current medium's metadata (including after a rating undo)
         // must not block it. The panel and the saved targets still have to pass their own admission checks.
         surface.CanUndoTarget = IsCurrentPanel;
-        surface.HoldTarget = HoldTagTargetAsync;
+        surface.Session.HoldTarget = HoldTagTargetAsync;
         if (_tagging != null) CoupleTaggingPanel(surface, controller); // the tagging mode's undo and stamp (PT3)
         if (!_detailsPending) ShowUnavailableReason(controller.UnavailableReason);
         surface.LoadSourceTags();
