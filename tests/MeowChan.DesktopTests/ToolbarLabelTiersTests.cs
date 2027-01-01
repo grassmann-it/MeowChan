@@ -76,7 +76,8 @@ public sealed class ToolbarLabelTiersTests
 
         var mac = EffectiveShortcutBindings.Build(null, ShortcutPlatform.MacOS);
         Assert.Equal("⌥⌘↩", CommandCatalog.ShortcutTooltipDisplay("reader.expand", macOS: true, "reader", mac));
-        Assert.Equal("⌃⌘F / F11 (Fn)", CommandCatalog.ShortcutTooltipDisplay("window.fullscreen", macOS: true, "reader", mac));
+        Assert.Equal("⌃⌘F / F11 (Fn)", mac.Display("window.fullscreen"));
+        Assert.Equal("⌃⌘F / F11 (Fn) / F", CommandCatalog.ShortcutTooltipDisplay("window.fullscreen", macOS: true, "reader", mac));
         Assert.Equal("⇧⌘M", CommandCatalog.ShortcutTooltipDisplay("reader.sidebar.toggle", macOS: true, "reader", mac));
         Assert.Equal("⎋", new ShortcutGesture("Escape", []).Display(ShortcutPlatform.MacOS));
     }
