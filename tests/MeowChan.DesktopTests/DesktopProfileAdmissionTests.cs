@@ -107,6 +107,48 @@ public sealed class DesktopProfileAdmissionTests
     }
 
     [Fact]
+    public async Task ShutdownObservesAReadPublishedAfterAdmissionClosed()
+    {
+        using TempDirectory profile = new();
+        new Config { DownloadPath = Path.Combine(profile.Path, "media"), AutomaticUpdateChecks = false }.SaveConfig(profile.Path);
+        TaskCompletionSource preview = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IOException failure = new("Late startup read failed.");
+        DesktopSessionHost host = new(profile.Path, providers: []);
+        AggregateException? disposalError = null;
+        try
+        {
+            host.AfterStartupPreviewForTests = _ => { preview.TrySetResult(); return resume.Task; };
+            Task startup = host.StartAsync();
+            await preview.Task.WaitAsync(Deadline);
+            await host.WaitForEarlyLocalReadsAsync().WaitAsync(Deadline);
+            Task stop = host.StopAsync();
+            Assert.Equal(DesktopSessionState.Stopping, host.State);
+            Assert.False(stop.IsCompleted);
+
+            // Model a worker that passed its state check before Stop, but has
+            // not yet published its combined reads when Stop seals admission.
+            typeof(DesktopSessionHost).GetField("_earlyLocalReadsTask", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(host, Task.FromException(failure));
+            Assert.False(startup.IsCompleted);
+            resume.SetResult();
+            await startup.WaitAsync(Deadline);
+            AggregateException error = await Assert.ThrowsAsync<AggregateException>(() => stop.WaitAsync(Deadline));
+            Assert.Same(failure, Assert.Single(error.Flatten().InnerExceptions));
+        }
+        finally
+        {
+            resume.TrySetResult();
+            try { await host.DisposeAsync().AsTask().WaitAsync(Deadline); }
+            catch (AggregateException error) { disposalError = error; }
+        }
+        Assert.NotNull(disposalError);
+        Assert.Same(failure, Assert.Single(disposalError.Flatten().InnerExceptions));
+        Assert.True(host.IsProfileReleased);
+        using ProfileLease reacquired = ProfileLease.Acquire(profile.Path);
+    }
+
+    [Fact]
     public async Task StopDuringBlockedRestoreSealsAdmissionWithoutReadyAndRetainsLeaseUntilDisposal()
     {
         await using HostFixture fixture = new(ControlledStore.Blocked());

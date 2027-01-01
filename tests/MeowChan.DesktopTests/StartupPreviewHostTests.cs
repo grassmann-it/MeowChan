@@ -85,6 +85,45 @@ public sealed class StartupPreviewHostTests
         if (before != null) Assert.Equal(before, File.ReadAllBytes(path)); // startup itself never repairs displaycache
     }
     [Fact]
+    public async Task StopDuringPreviewReadDiscardsTheLateResultAndReleasesTheSession()
+    {
+        using TempDirectory profile = new();
+        Seed(profile.Path);
+        string path = Path.Combine(profile.Path, "startup-preview.json");
+        byte[] before = File.ReadAllBytes(path);
+        ObservedStore store = new();
+        TaskCompletionSource reading = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool cancelledDuringRead = false;
+        int published = 0;
+        DesktopSessionHost host = new(profile.Path, Array.Empty<IImageBoard>(), (_, _) => store);
+        Task startup;
+        try
+        {
+            host.StartupPreviewChanged += () => Interlocked.Increment(ref published);
+            host.StartupPreviewReadForTests = ct =>
+            {
+                reading.TrySetResult();
+                // A synchronous disk read can return a valid result after Stop has won.
+                cancelledDuringRead = ct.WaitHandle.WaitOne(Deadline);
+                return Preview();
+            };
+            startup = host.StartAsync();
+            await reading.Task.WaitAsync(Deadline);
+            Assert.False(startup.IsCompleted);
+        }
+        finally { await host.DisposeAsync().AsTask().WaitAsync(Deadline); }
+        await startup.WaitAsync(Deadline);
+        Assert.True(cancelledDuringRead);
+        Assert.Equal(0, published);
+        Assert.Null(host.StartupPreview);
+        Assert.Equal(0, store.Loads);
+        Assert.Equal(DesktopSessionState.Stopped, host.State);
+        Assert.True(host.IsProfileReleased);
+        Assert.Equal(before, File.ReadAllBytes(path));
+        using ProfileLease next = ProfileLease.Acquire(profile.Path);
+    }
+
+    [Fact]
     public async Task StopAtPreviewBarrierCancelsStartupWithoutLateActivationOrOverwritingGoodCache()
     {
         using TempDirectory profile = new(); Seed(profile.Path);

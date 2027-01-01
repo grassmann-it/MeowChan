@@ -1305,13 +1305,16 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
 
     private async Task DrainEarlyLocalReadsForShutdownAsync(Task startup)
     {
+        // Stop can win between the startup worker's state check and publication
+        // of the combined read task. Join the publisher before taking the snapshot.
+        // The enclosing WhenAll already observes any startup failure.
+        await startup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         Task earlyReads = WaitForEarlyLocalReadsAsync();
         try { await earlyReads.ConfigureAwait(false); }
         catch (NotSupportedException error) when (earlyReads.Exception?.InnerExceptions.Count == 1)
         {
             // Unsupported media rules can fail both the optional preload and required startup.
             // Startup logs and publishes that failure. Preserve any distinct shutdown failure.
-            await startup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             if (!string.Equals(StartupError, error.Message, StringComparison.Ordinal)) throw;
         }
     }

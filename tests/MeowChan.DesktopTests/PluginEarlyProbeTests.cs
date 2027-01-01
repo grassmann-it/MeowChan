@@ -38,29 +38,56 @@ public sealed class PluginEarlyProbeTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DisposingTheHostDuringTheProbeCancelsItAndReapsItsWorkers(bool started)
+    public Task DisposingTheHostDuringTheProbeCancelsItAndReapsItsWorkers(bool started) =>
+        CheckProbeShutdownAsync(started ? StopPoint.Starting : StopPoint.Constructed);
+
+    [Fact]
+    public Task StopImmediatelyAfterStartingWithALiveWorker() => CheckProbeShutdownAsync(StopPoint.Queued);
+
+    [Fact]
+    public Task StopDuringTheProbeAfterPreview() => CheckProbeShutdownAsync(StopPoint.Preview);
+
+    [Fact]
+    public Task StopDuringTheProbeWithAReadableCatalog() => CheckProbeShutdownAsync(StopPoint.Catalog);
+
+    private enum StopPoint { Constructed, Queued, Starting, Preview, Catalog }
+
+    private static async Task CheckProbeShutdownAsync(StopPoint point)
     {
         using TempDirectory profile = new();
         Configure(profile.Path);
+        TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task Hold(CancellationToken ct)
+        {
+            reached.TrySetResult();
+            return Task.Delay(Timeout.InfiniteTimeSpan, ct);
+        }
         DesktopSessionHost host = new(profile.Path, pluginTransportFactory: () => new HttpClient(new Offline()));
         Task? startup = null;
         try
         {
-            if (started)
-            {
-                // Startup holds before the plugin phase, so only the early probe is running.
-                host.AfterCatalogReadableForTests = ct => Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            // Keep the original free-running race and also exercise each side of
+            // catalog initialization with the real startup cancellation token.
+            host.AfterCatalogReadableForTests = Hold;
+            if (point == StopPoint.Preview) host.AfterStartupPreviewForTests = Hold;
+            if (point is StopPoint.Starting or StopPoint.Preview or StopPoint.Catalog)
                 startup = host.StartAsync();
-            }
             Assert.True(SpinWait.SpinUntil(() => WorkerWorkspaces(profile.Path).Length != 0, Deadline),
                 "The probe did not reach a describe worker.");
+            if (point == StopPoint.Queued) startup = host.StartAsync();
+            if (point is StopPoint.Preview or StopPoint.Catalog)
+            {
+                await reached.Task.WaitAsync(Deadline);
+                Assert.Equal(point == StopPoint.Catalog, host.CatalogReadable);
+            }
             Task probe = host.Plugins!.StartupProbeForTests!;
             Assert.False(probe.IsCompleted);
         }
         finally { await host.DisposeAsync().AsTask().WaitAsync(Deadline); }
         Assert.True(host.Plugins!.StartupProbeForTests!.IsCompleted);
         if (startup != null) await startup.WaitAsync(Deadline);
-        Assert.NotEqual(DesktopSessionState.Ready, host.State);
+        Assert.Equal(DesktopSessionState.Stopped, host.State);
+        Assert.True(host.IsProfileReleased);
         AssertProbeLeftNothingRunning(profile.Path);
         Assert.False(File.Exists(StatePath(profile.Path)), "A cancelled probe wrote the plugin profile.");
         using ProfileLease reacquired = ProfileLease.Acquire(profile.Path);

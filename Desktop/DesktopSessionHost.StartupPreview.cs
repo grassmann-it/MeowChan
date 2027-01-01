@@ -299,6 +299,18 @@ internal sealed partial class DesktopSessionHost
         else Persist();
     }
 
+    // Keep ownership of the session monitor inside a synchronous call. The
+    // caller handles cancellation and notifies observers only after it returns.
+    private bool TryPublishStartupPreview(StartupPreviewSnapshot? preview, CancellationToken cancellationToken)
+    {
+        lock (_lifecycle)
+        {
+            if (_state != DesktopSessionState.Starting || cancellationToken.IsCancellationRequested) return false;
+            Volatile.Write(ref _startupPreview, preview);
+            return true;
+        }
+    }
+
     private async Task LoadStartupPreviewAsync(CancellationToken cancellationToken)
     {
         if (Config.SaveUrlsOnExit && Config.WarmstartCacheLimitMiB > 0 && !Config.StartInTray
@@ -309,11 +321,10 @@ internal sealed partial class DesktopSessionHost
                 StartupPreviewSnapshot? preview = StartupPreviewReadForTests is { } read
                     ? read(cancellationToken)
                     : new StartupPreviewStore(ProfileDirectory, _profileLease).Load(cancellationToken);
-                lock (_lifecycle)
+                if (!TryPublishStartupPreview(preview, cancellationToken))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (_state != DesktopSessionState.Starting) return;
-                    Volatile.Write(ref _startupPreview, preview);
+                    return;
                 }
                 if (preview != null) NotifyStartupPreviewChanged();
             }
