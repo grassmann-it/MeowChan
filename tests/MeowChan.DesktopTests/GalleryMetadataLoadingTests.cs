@@ -128,6 +128,58 @@ public sealed class GalleryMetadataLoadingTests
     }
 
     [Fact]
+    public void FilteringDuringARefreshRevokesTheMarkedTargetBeforeTheSameMetadataReturns()
+    {
+        WithViewer(async (window, viewer, owner, read) =>
+        {
+            GalleryEntry current = owner.Entries[0], removed = owner.Entries[1];
+            CancellationToken test = BooruComponentDispatcher.Cancellation;
+            GalleryMediaDetails unchanged = new(3, null, true, [], null, null, true);
+            read.Handler = (_, _) => Task.FromResult(unchanged);
+            await viewer.ShowAsync(current, [current, removed], 1, test);
+            await viewer.MediaDetailsTask;
+            viewer.ShowTagPanel(owner, focusField: false);
+            GalleryTagPanelController controller = Assert.IsType<GalleryTagPanelController>(viewer.TagPanelController);
+            QuickTagSurface surface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+            Assert.True(controller.Mark(removed).Changed);
+            viewer.RetargetTagPanel(current, refreshTarget: true);
+            Assert.True(surface.Session.IsSelection);
+            Assert.Equal(1, surface.MarkedCount);
+            surface.Input.Text = "draft";
+            CancellationToken previous = surface.WriteToken;
+            TaskCompletionSource started = NewSignal(), release = NewSignal();
+            read.Handler = async (_, token) =>
+            {
+                started.TrySetResult();
+                await release.Task.WaitAsync(token);
+                return unchanged;
+            };
+            Assert.True(viewer.RefreshMediaDetails());
+            try
+            {
+                await started.Task.WaitAsync(test);
+                viewer.RefreshEntries(current, [current], 2);
+                Assert.False(viewer.MediaDetailsTask.IsCompleted);
+                Assert.True(previous.IsCancellationRequested);
+                Assert.Equal(0, surface.MarkedCount);
+                Assert.False(surface.Session.IsSelection);
+                Assert.False(surface.Session.Ready);
+                Assert.Equal(current.EntryKey, Assert.Single(controller.DecisionTargets()).EntryKey);
+                Assert.Equal("draft", surface.Input.Text);
+            }
+            finally { release.TrySetResult(); }
+            await viewer.MediaDetailsTask.WaitAsync(test);
+            Assert.True(surface.Session.Ready);
+            Assert.False(surface.Session.IsSelection);
+            Assert.Equal("draft", surface.Input.Text);
+            await surface.Session.AddAsync("after_filter");
+            Assert.Single(surface.Session.UndoSteps);
+            Assert.Empty(owner.OpenTarget(removed, out _)!.Coverage().Carriers);
+            Assert.Single(owner.OpenTarget(current, out _)!.Coverage().Carriers);
+        });
+    }
+
+    [Fact]
     public void FailedReadKeepsThePriorRatingAndTagsUntilTheNoticeDelayHasElapsed()
     {
         WithViewer(async (window, viewer, owner, read) =>

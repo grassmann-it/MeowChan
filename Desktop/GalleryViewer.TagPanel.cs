@@ -25,6 +25,7 @@ namespace MeowChan.Desktop;
 internal sealed partial class GalleryViewer
 {
     private const string TagPanelName = "GalleryTagPanel";
+    private static readonly GalleryTagUnavailableTarget RestrictedTagTarget = new(null);
     private GalleryTagPanelController? _tagController;
     private QuickTagSurface? _tagSurface;
     private bool _announcedBlockedTagKey;
@@ -323,6 +324,14 @@ internal sealed partial class GalleryViewer
         if (!_detailsPending) TrackThreadDockEntry(current);
         _marks?.RetainEntries(entries);
         _tagController?.RestrictToEntries(entries);
+        // A metadata refresh normally keeps the last target until the read finishes.
+        // A changed content boundary must revoke it before handing out a fresh write token.
+        if (_detailsPending)
+        {
+            (_tagController ?? _taggingUndoController)?.Session.Retarget(RestrictedTagTarget);
+            if (_tagSurface is { } pendingSurface) pendingSurface.MarkedCount = _marks?.Count ?? 0;
+        }
+        _galleryBulkTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
         if (!_tagPanelOpen && _taggingUndoController is { } retained)
         {
             if (_tagController == null) retained.RestrictToEntries(entries);
@@ -341,7 +350,6 @@ internal sealed partial class GalleryViewer
         _decisionRow?.SetError(null);
         GalleryTagPanelFrame frame = controller.Frame(current);
         ApplyTagPanelFrame(frame, surface);
-        _galleryBulkTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
         RefreshThreadDock();
     }
 
@@ -360,6 +368,8 @@ internal sealed partial class GalleryViewer
     internal void RetargetTagPanel(GalleryEntry entry, bool refreshTarget = false, GalleryDecisionView? markedView = null)
     {
         TrackThreadDockEntry(entry);
+        // Even an unchanged snapshot must replace the temporary read-only target.
+        refreshTarget |= ReferenceEquals((_tagController ?? _taggingUndoController)?.Session.Target, RestrictedTagTarget);
         if (!_tagPanelOpen)
         {
             if (_taggingUndoController is { } retained && (refreshTarget || retained.Entry.EntryKey != entry.EntryKey))

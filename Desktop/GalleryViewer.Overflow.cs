@@ -169,8 +169,7 @@ internal sealed partial class GalleryViewer
     {
         InitializeFitModeMenu();
         _overflowButton.Content = OverflowGlyph();
-        // The collection source and target need the same pointer root throughout
-        // the drag, including on platforms that use a native window for popups.
+        // Normally collection drags need the source and target in the same root.
         _overflowFlyout.Popup.ShouldUseOverlayLayer = true;
         _overflowFlyout.FlyoutPresenterClasses.Add("gallery-overflow");
         _overflowFlyout.Content = new ScrollViewer
@@ -186,6 +185,9 @@ internal sealed partial class GalleryViewer
         _overflowPanel.AddHandler(Button.ClickEvent, OnOverflowItemClick);
         _overflowFlyout.Opening += (_, _) =>
         {
+            // A client-layer popup cannot receive clicks through the separate Windows
+            // video surface. Re-evaluate on every open as this viewer also shows images.
+            _overflowFlyout.Popup.ShouldUseOverlayLayer = !_nativeOverlayActive && !_nativeOverlayFallback;
             _overflowDockWidth = DockWidth;
             _overflowHadFocus = false;
             CloseLayoutMenu();

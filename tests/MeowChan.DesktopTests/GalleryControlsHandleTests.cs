@@ -225,6 +225,53 @@ public sealed class GalleryControlsHandleTests
     });
 
     [Fact]
+    public void GalleryMenusUseNativePopupsAboveTheVideoAndReturnToClientOverlaysForImages() => WithGallery((viewer, host, _) =>
+    {
+        int closeRequests = 0;
+        viewer.CloseRequested += () => closeRequests++;
+        foreach (bool separate in new[] { false, true, false })
+        {
+            Field("_nativeOverlayActive").SetValue(viewer, separate);
+            try
+            {
+                viewer.SetOverflowOpen(true);
+                Layout(host);
+                Assert.True(viewer.IsOverflowOpen);
+                Assert.Equal(!separate, viewer.OverflowFlyout.Popup.ShouldUseOverlayLayer);
+                Dismiss(viewer.OverflowMenuContent, separate);
+                Assert.False(viewer.IsOverflowOpen);
+                Assert.True(viewer.SetLayoutMenuOpen(true, viewer));
+                Layout(host);
+                Assert.True(viewer.IsLayoutMenuOpen);
+                Assert.Equal(!separate, viewer.LayoutFlyout.Popup.ShouldUseOverlayLayer);
+                Dismiss(viewer.GalleryView.Surface, separate);
+                Assert.False(viewer.IsLayoutMenuOpen);
+            }
+            finally
+            {
+                viewer.SetLayoutMenuOpen(false);
+                viewer.SetOverflowOpen(false);
+                Field("_nativeOverlayActive").SetValue(viewer, false);
+            }
+        }
+
+        void Dismiss(Control menu, bool separate)
+        {
+            TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(menu));
+            Assert.Equal(separate, root is PopupRoot);
+            ContextGestures.Settle(root);
+            Control target = menu.GetVisualDescendants().OfType<Button>().First(button =>
+                button.Focusable && button.IsEffectivelyEnabled && button.IsEffectivelyVisible);
+            Assert.True(target.Focus(NavigationMethod.Tab));
+            root.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            // KeyDown destroys a native PopupRoot. The release belongs to the owner.
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Layout(host);
+            Assert.Equal(0, closeRequests);
+        }
+    }, overlayPopups: false);
+
+    [Fact]
     public void SeparateVideoOverlayRootRoutesMotionAndKeysToTheSameHandleState() => WithGallery((viewer, owner, _) =>
     {
         var surface = Assert.IsType<NativeVideoOverlayRoot>(Field("_nativeVideoOverlay").GetValue(viewer));
@@ -322,9 +369,10 @@ public sealed class GalleryControlsHandleTests
     private static IconGlyph Chevron(Button handle) =>
         Assert.Single(handle.GetVisualDescendants().OfType<IconGlyph>());
 
-    private static void WithGallery(Action<GalleryViewer, Window, GalleryEntry> test, double scaling = 1, bool multipleEntries = false) => BooruComponentDispatcher.Run(() =>
+    private static void WithGallery(Action<GalleryViewer, Window, GalleryEntry> test, double scaling = 1,
+        bool multipleEntries = false, bool overlayPopups = true) => BooruComponentDispatcher.Run(() =>
     {
-        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using IDisposable platform = BooruReviewTestPlatform.Enter(overlayPopups);
         TransientPopupPolicy.Install();
         BooruComponentDispatcher.Wait(Exercise());
 

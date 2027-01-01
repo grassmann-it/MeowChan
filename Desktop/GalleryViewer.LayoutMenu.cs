@@ -74,6 +74,7 @@ internal sealed partial class GalleryViewer
         _galleryView.Surface.AddHandler(KeyUpEvent, OnContextKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         _galleryView.Flyout.Opening += (_, _) =>
         {
+            _galleryView.Flyout.Popup.ShouldUseOverlayLayer = !_nativeOverlayActive && !_nativeOverlayFallback;
             _overflowFlyout.Hide();
             if (MediaMenu?.IsOpen == true) InvalidateMediaMenu();
             HoldSlideshowAdvance();
