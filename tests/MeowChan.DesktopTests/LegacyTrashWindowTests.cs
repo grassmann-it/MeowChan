@@ -1141,6 +1141,11 @@ public sealed class LegacyTrashWindowTests
             Task shown = dialog.ShowDialog(owner);
             await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Image,
                 "parked image preview decoded");
+            // A cache hit can finish before ShowDialog has attached its content presenter.
+            ContextGestures.Settle(dialog);
+            await BooruTestSupport.WaitAsync(() => dialog.GetVisualDescendants().OfType<Border>()
+                .Any(control => control.Name == "LegacyTrashPreview" && control.IsEffectivelyVisible && control.Bounds.Width > 0),
+                "the decoded preview to be mounted in the trash dialog");
             Border preview = Find<Border>(dialog, "LegacyTrashPreview");
             Image image = Find<Image>(dialog, "LegacyTrashPreviewImage");
             StackPanel placeholder = Find<StackPanel>(dialog, "LegacyTrashPreviewPlaceholder");

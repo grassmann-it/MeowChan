@@ -388,7 +388,15 @@ public sealed class GalleryLayoutMenuTests : IDisposable
             if (id is "gallery.layout.info" or "gallery.layout.hints")
                 Assert.Equal(GalleryShortcutScheme.LayoutDefaults[id], Assert.Single(command.DefaultGestures).Display(ShortcutPlatform.Linux));
             else if (id == GalleryLayoutMenu.OpenCommandId)
-                Assert.Equal("Alt+V", Assert.Single(command.DefaultGestures).Display(ShortcutPlatform.Linux));
+            {
+                foreach (var platform in new[] { ShortcutPlatform.Linux, ShortcutPlatform.Windows, ShortcutPlatform.MacOS })
+                {
+                    var gesture = Assert.Single(EffectiveShortcutBindings.Defaults(command, platform));
+                    Assert.Equal(platform == ShortcutPlatform.MacOS ? "⌃⌘V" : "Alt+V", gesture.Display(platform));
+                }
+                Assert.Equal(OperatingSystem.IsMacOS() ? "⌃⌘V" : "Alt+V",
+                    Assert.Single(command.DefaultGestures).Display(EffectiveShortcutBindings.CurrentPlatform));
+            }
             else
                 Assert.Empty(command.DefaultGestures);
             Assert.False(string.IsNullOrWhiteSpace(CommandCatalog.Label(id)));

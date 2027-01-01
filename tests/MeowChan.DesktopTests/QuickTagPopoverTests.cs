@@ -512,9 +512,11 @@ public sealed class QuickTagPopoverTests : IDisposable
         window.Show();
         try
         {
+            window.PlatformImpl!.Activated?.Invoke();
             ContextGestures.Settle(window);
             foreach (QuickTagInitialFocus focus in new[] { QuickTagInitialFocus.Rating, new RateAndTagRequest().InitialFocus })
             {
+                Assert.True(anchor.Focus(NavigationMethod.Tab));
                 using QuickTagSession session = fixture.Session();
                 QuickTagPopover popover = QuickTagPopover.Open(anchor, session, "photo", new QuickTagPopoverOptions
                 {
@@ -522,6 +524,7 @@ public sealed class QuickTagPopoverTests : IDisposable
                 });
                 try
                 {
+                    ContextGestures.CommitRender(window);
                     await BooruTestSupport.WaitAsync(() => focus == QuickTagInitialFocus.Rating
                         ? popover.DecisionRow?.IsRatingFocused == true : popover.Surface?.Input.IsKeyboardFocusWithin == true,
                         $"initial {focus} focus in the rendered tag editor");

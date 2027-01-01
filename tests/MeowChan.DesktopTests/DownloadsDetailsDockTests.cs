@@ -30,12 +30,14 @@ public sealed class DownloadsDetailsDockTests
         Open(fixture, width, 900);
         Control intake = fixture.Find<Control>("UrlInput");
         Assert.True(intake.Focus());
-        fixture.Window.KeyPress(Key.V, RawInputModifiers.Alt, PhysicalKey.V, null);
-        fixture.Window.KeyRelease(Key.V, RawInputModifiers.Alt, PhysicalKey.V, null);
+        bool mac = OperatingSystem.IsMacOS();
+        RawInputModifiers view = mac ? RawInputModifiers.Control | RawInputModifiers.Meta : RawInputModifiers.Alt;
+        fixture.Window.KeyPress(Key.V, view, PhysicalKey.V, null);
+        fixture.Window.KeyRelease(Key.V, view, PhysicalKey.V, null);
         fixture.Layout();
         Assert.True(fixture.Window.DownloadsView.IsOpen);
         Assert.NotNull(fixture.Window.DownloadsView.Flyout.Target);
-        Press(fixture.Window.DownloadsView.Surface, Key.V, KeyModifiers.Alt);
+        Press(fixture.Window.DownloadsView.Surface, Key.V, mac ? KeyModifiers.Control | KeyModifiers.Meta : KeyModifiers.Alt);
         Assert.False(fixture.Window.DownloadsView.IsOpen);
         return Task.CompletedTask;
     });
@@ -231,6 +233,7 @@ public sealed class DownloadsDetailsDockTests
             ShortcutService.Publish(savedBindings.Set(MediaPanelKeys.PlacementBottomCommandId, [ShortcutGesture.Parse("Ctrl+Shift+F8")]));
             Press(close, Key.F8, KeyModifiers.Control | KeyModifiers.Shift);
             fixture.Layout();
+            Assert.Equal(ThreadPreviewPlacement.Bottom, window.SessionHost.Config.ThreadPreviewPlacement);
             Assert.Equal(2, Grid.GetRow(panel));
             Assert.True(close.IsFocused);
         }

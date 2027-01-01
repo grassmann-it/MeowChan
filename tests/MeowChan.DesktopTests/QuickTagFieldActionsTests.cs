@@ -97,7 +97,7 @@ public sealed class QuickTagFieldActionsTests : IDisposable
             }
             else
             {
-                Surface = new QuickTagSurface(Session, options, "Field", ShortcutPlatform.Linux, inline: true) { Suggestions = suggestions };
+                Surface = new QuickTagSurface(Session, options, "Field", inline: true) { Suggestions = suggestions };
                 content = new Border { Width = width, Child = Surface };
             }
             Surface.FocusOnAttach = false;
@@ -267,7 +267,8 @@ public sealed class QuickTagFieldActionsTests : IDisposable
         rig.Settle();
         Assert.Equal([first], rig.Assigned());
         Assert.True(surface.UndoButton.IsEffectivelyVisible);
-        Assert.Contains("Ctrl+Z", ToolTip.GetTip(surface.UndoButton)?.ToString(), StringComparison.Ordinal);
+        bool mac = OperatingSystem.IsMacOS();
+        Assert.Contains(mac ? "⌘Z" : "Ctrl+Z", ToolTip.GetTip(surface.UndoButton)?.ToString(), StringComparison.Ordinal);
         Assert.Equal(Texts.T("tags.quick.undoName", 1), AutomationProperties.GetName(surface.UndoButton));
 
         rig.Click(surface.UndoButton);
@@ -277,7 +278,7 @@ public sealed class QuickTagFieldActionsTests : IDisposable
         surface.ToggleSuggestionAsync(0).GetAwaiter().GetResult();
         rig.Settle();
         Assert.True(surface.UndoButton.IsVisible);
-        Assert.True(rig.Press(Key.Z, KeyModifiers.Control).Handled);
+        Assert.True(rig.Press(Key.Z, mac ? KeyModifiers.Meta : KeyModifiers.Control).Handled);
         Assert.Empty(rig.Assigned());
         Assert.False(surface.UndoButton.IsVisible);
     });
@@ -297,8 +298,10 @@ public sealed class QuickTagFieldActionsTests : IDisposable
         Assert.Equal(("check-square", "Apply stamp: sky, cat"), surface.FooterLabelOf(surface.StampButton));
         string tip = ToolTip.GetTip(surface.StampButton)?.ToString() ?? "";
         Assert.Contains("Right-click a tag", tip, StringComparison.Ordinal);
-        Assert.Contains("Ctrl+Shift+Enter", tip, StringComparison.Ordinal);
-        Assert.Equal(QuickTagKeys.StampGesture(ShortcutPlatform.Linux), AutomationProperties.GetAcceleratorKey(surface.StampButton));
+        bool mac = OperatingSystem.IsMacOS();
+        string stamp = mac ? "⇧⌘↩" : "Ctrl+Shift+Enter";
+        Assert.Contains(stamp, tip, StringComparison.Ordinal);
+        Assert.Equal(stamp, AutomationProperties.GetAcceleratorKey(surface.StampButton));
 
         rig.Click(surface.StampButton);
         Assert.Equal(["cat", "sky"], rig.Assigned());
@@ -309,7 +312,7 @@ public sealed class QuickTagFieldActionsTests : IDisposable
         rig.Click(surface.UndoButton);
         Assert.True(rig.Assigned().Count < 2);
         Assert.False(surface.StampShownComplete);
-        Assert.True(rig.Press(Key.Enter, KeyModifiers.Control | KeyModifiers.Shift).Handled);
+        Assert.True(rig.Press(Key.Enter, (mac ? KeyModifiers.Meta : KeyModifiers.Control) | KeyModifiers.Shift).Handled);
         Assert.Equal(["cat", "sky"], rig.Assigned());
         Assert.True(surface.StampShownComplete);
 
@@ -361,16 +364,20 @@ public sealed class QuickTagFieldActionsTests : IDisposable
         int shown = surface.Shown.Count;
         Assert.InRange(shown, 1, Offered.Length);
         int numbered = Math.Min(shown, QuickTagOptions.NumberedSuggestions);
-        Assert.Equal(numbered == 1 ? "Alt+1" : "Alt+1–" + numbered, surface.SuggestionLegend.Text);
+        // Option+digit can enter text on macOS. The writing layer uses Control there.
+        bool mac = OperatingSystem.IsMacOS();
+        KeyModifiers choose = mac ? KeyModifiers.Control : KeyModifiers.Alt;
+        string first = mac ? "⌃1" : "Alt+1";
+        Assert.Equal(numbered == 1 ? first : first + "–" + numbered, surface.SuggestionLegend.Text);
         if (width >= 900) Assert.Equal(QuickTagOptions.NumberedSuggestions, numbered);
 
         string third = surface.Shown[Math.Min(2, shown - 1)].Name.Display;
-        Assert.True(rig.Press(Key.D1 + Math.Min(2, shown - 1), KeyModifiers.Alt).Handled);
+        Assert.True(rig.Press(Key.D1 + Math.Min(2, shown - 1), choose).Handled);
         Assert.Contains(third, rig.Assigned());
         if (numbered < QuickTagOptions.NumberedSuggestions)
         {
             int before = rig.Assigned().Count;
-            rig.Press(Key.D9, KeyModifiers.Alt);
+            rig.Press(Key.D9, choose);
             Assert.Equal(before, rig.Assigned().Count);
         }
     });

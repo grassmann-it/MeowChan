@@ -250,6 +250,8 @@ public sealed class SettingsActionLayoutTests
             ContextGestures.Settle(window);
             DataGrid table = Assert.Single(editor.GetVisualDescendants().OfType<DataGrid>(),
                 grid => grid.Name == "WorkViewOverviewTable");
+            Grid overview = Assert.Single(table.GetVisualAncestors().OfType<Grid>(),
+                grid => grid.Name == "SettingsWorkViewsPage");
             ScrollViewer scroll = editor.FindControl<ScrollViewer>("SettingsScrollViewer")!;
             double smallTableHeight = table.Bounds.Height;
             double smallViewport = scroll.Viewport.Height;
@@ -267,14 +269,21 @@ public sealed class SettingsActionLayoutTests
 
             editor.SelectCategory("settings.interface");
             ContextGestures.Settle(window);
-            // Visited categories stay mounted so their editors retain the draft.
-            Assert.Same(window, TopLevel.GetTopLevel(table));
-            Assert.False(table.IsEffectivelyVisible);
+            // A detached DataGrid can report its own visibility after its presenter leaves
+            // the tree. Check both the page state and the actual window contents.
+            Assert.False(overview.IsVisible);
+            Assert.Null(TopLevel.GetTopLevel(table));
+            Assert.False(table.IsAttachedToVisualTree());
+            Assert.DoesNotContain(table, window.GetVisualDescendants());
             Assert.Equal(ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
             Assert.True(scroll.Viewport.Height > 0);
 
             editor.SelectCategory("settings.workviews");
             ContextGestures.Settle(window);
+            Assert.Same(window, TopLevel.GetTopLevel(table));
+            Assert.True(overview.IsEffectivelyVisible);
+            Assert.Same(table, Assert.Single(editor.GetVisualDescendants().OfType<DataGrid>(),
+                grid => grid.Name == "WorkViewOverviewTable"));
             Assert.True(table.IsEffectivelyVisible);
             Assert.Equal(ScrollBarVisibility.Disabled, scroll.VerticalScrollBarVisibility);
             Assert.Equal(ScrollBarVisibility.Auto, table.VerticalScrollBarVisibility);

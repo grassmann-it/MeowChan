@@ -841,6 +841,9 @@ public sealed class TaggingPageShellTests
             Assert.Equal(MainWindow.WorkspacePage.Media, window.SelectedPage);
             MediaPage media = Assert.IsType<MediaPage>(window.MediaPageForTests);
             await media.BuildTask;
+            // The archive scan may have published a partial tile set. Its final grouped
+            // presentation runs separately from the index build.
+            await media.PresentTask;
             Assert.Equal(2, media.ShownEntries.Count);
             MediaLibraryTile group = Assert.Single(media.Tiles, tile => tile.IsGroup);
             Assert.Equal(2, group.Occurrences.Count);

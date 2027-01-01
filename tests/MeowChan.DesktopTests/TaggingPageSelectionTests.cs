@@ -191,7 +191,8 @@ public sealed class TaggingPageSelectionTests
         Assert.Equal(1, page.SelectedCount);
         if (finished)
         {
-            ContextGestures.KeyStroke(entry, Key.Enter, PhysicalKey.Enter, RawInputModifiers.Control);
+            ContextGestures.KeyStroke(entry, Key.Enter, PhysicalKey.Enter,
+                OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control);
             Assert.Equal(Texts.T("tagging.page.continue.notOpen"), Find<TextBlock>(window, "TaggingStatus").Text);
         }
 

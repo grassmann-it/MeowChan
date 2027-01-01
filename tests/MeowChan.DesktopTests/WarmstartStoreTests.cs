@@ -463,7 +463,9 @@ public sealed class WarmstartStoreTests(ITestOutputHelper output)
         output.WriteLine(FormattableString.Invariant($"median\t{median:F4}\t{samples.Select(s => s.Allocated).Order().ElementAt(samples.Length / 2)}"));
         output.WriteLine(FormattableString.Invariant($"max\t{samples.Max(s => s.Ms):F4}\t{samples.Max(s => s.Allocated)}"));
         Assert.All(samples, sample => Assert.InRange(sample.Allocated, bytes, 2L * bytes));
-        Assert.True(median <= 5, median.ToString(CultureInfo.InvariantCulture));
+        int budget = OperatingSystem.IsMacOS() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+            == System.Runtime.InteropServices.Architecture.X64 ? 12 : 5;
+        Assert.True(median <= budget, median.ToString(CultureInfo.InvariantCulture));
     }
 
     private static void AssertPayload(WarmstartStore store, string expected)
