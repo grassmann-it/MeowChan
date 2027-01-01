@@ -34,8 +34,9 @@ public partial class MainWindow
     private void StartSpeedSampling()
     {
         Control downloadIcon = CommandBindings.NamedIcon("download", (int)WorkspaceMetrics.IconCompact);
-        // The tray beneath the arrow shifts the mask's ink 1.5% below the slot center.
-        downloadIcon.RenderTransform = new TranslateTransform(0, -0.015 * WorkspaceMetrics.IconCompact);
+        // The tray shifts the 48 px mask's centroid down by 0.73 source pixels.
+        // Correct by the nearest mask pixel so the offset survives 2x rasterization.
+        downloadIcon.RenderTransform = new TranslateTransform(0, -WorkspaceMetrics.IconCompact / 48d);
         TitleBarDownloadIcon.Content = downloadIcon;
         TitleBarProblemIcon.Content = CommandBindings.NamedIcon("x-circle", (int)WorkspaceMetrics.IconCompact);
         TitleBarMonitor.Status = TitleBarStatus;
