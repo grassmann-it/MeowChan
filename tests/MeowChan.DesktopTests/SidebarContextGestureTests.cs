@@ -1114,7 +1114,7 @@ public sealed class SidebarContextGestureTests
     {
         Button next = Assert.IsType<MediaStageBar>(sidebar.StageBar).Next;
         Assert.True(next.IsEffectivelyVisible && next.IsEffectivelyEnabled);
-        if (pointer) ContextGestures.Click(next);
+        if (pointer) await ContextGestures.ClickStageButtonAsync(root, next);
         else ContextGestures.KeyStroke(next, Key.Space, PhysicalKey.Space);
         await BooruTestSupport.WaitAsync(() =>
         {
