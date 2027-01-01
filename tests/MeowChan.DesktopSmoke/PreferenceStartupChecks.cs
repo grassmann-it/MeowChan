@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Input;
+using Avalonia.Rendering.Composition;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -507,7 +508,15 @@ internal static class PreferenceStartupChecks
             .Single(h => h.IsEffectivelyVisible && Equals(h.Content, column.Header));
         Require(header.IsEffectivelyEnabled && header.Bounds.Width > 16 && header.Bounds.Height > 0,
             "Native column resize has no enabled, laid-out header.");
-        double before = column.ActualWidth;
+        // The first pointer entry can still move the header while the owned
+        // window is being placed. Resolve the gripper from the rendered hover layout.
+        Point center = header.TranslatePoint(new Rect(header.Bounds.Size).Center, shell)
+            ?? throw new InvalidOperationException("The startup column has no window position.");
+        await native.MoveAsync(shell, center);
+        await Dispatcher.UIThread.InvokeAsync(shell.UpdateLayout, DispatcherPriority.Background, token);
+        var compositor = ElementComposition.GetElementVisual(shell)?.Compositor
+            ?? throw new InvalidOperationException("The startup shell has no compositor.");
+        Task rendered = compositor.RequestCompositionBatchCommitAsync().Rendered;
         // DataGrid's native right-edge resize hit area. No routed PointerPressed/DragDelta or synthetic fallback.
         // Fractional widths can put the last DIP in the adjacent header's left
         // gripper. Select a real hit-tested point just inside THIS right-edge band;
@@ -518,6 +527,8 @@ internal static class PreferenceStartupChecks
         // synchronous property burst. Await the actual hit geometry, not a fixed sleep.
         await UntilAsync(() =>
         {
+            if (!rendered.IsCompleted) return false;
+            rendered.GetAwaiter().GetResult();
             shell.UpdateLayout();
             // A column-profile refresh may replace realized headers. Always inspect
             // the current visual header, never a detached predecessor's bounds.
@@ -527,6 +538,7 @@ internal static class PreferenceStartupChecks
             {
                 Point? candidate = header.TranslatePoint(new Point(header.Bounds.Width - inset, header.Bounds.Height / 2), shell);
                 if (candidate is not Point point) continue;
+                point = shell.PointToClient(shell.PointToScreen(point));
                 lastHit = shell.InputHitTest(point) as Visual;
                 if (ReferenceEquals(lastHit, header) || lastHit?.GetVisualAncestors().Contains(header) == true)
                 { ownEdge = point; return true; }
@@ -538,6 +550,7 @@ internal static class PreferenceStartupChecks
         token.ThrowIfCancellationRequested();
         // After the 128 edits the star column can be at its minimum. Drag back
         // into the available space and prove the opposite change on that column.
+        double before = column.ActualWidth;
         int direction = shrink ? -1 : 1;
         if (shrink) Require(before - column.MinWidth >= 24, "No room to shrink the edited column.");
         await native.MoveAsync(shell, edge);
