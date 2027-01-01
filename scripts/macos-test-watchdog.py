@@ -14,15 +14,13 @@ PROJECTS = (
     ('desktop', 'tests/MeowChan.DesktopTests/MeowChan.DesktopTests.csproj'),
 )
 
-# Candidate validation uses the smallest evidence-based headroom over run
-# 43806146605: macOS core reached 372.16s and desktop 788.56s while the
-# completed desktop process exited 0 and cleanup found no live members. The
-# budgets remain bounded and leave two minutes in the 22-minute workflow step
-# for timeout sampling, process-group cleanup, and writing bounded evidence.
+# Core reached 372.16s in 43806146605. In 53164629312 the desktop suite
+# was still completing cases at 810s on both architectures. Give candidate
+# suites 30 minutes including discovery, plus two minutes for cleanup.
 STANDARD_CORE_TIMEOUT = 300
 STANDARD_DESKTOP_TIMEOUT = 600
 CANDIDATE_CORE_TIMEOUT = 390
-CANDIDATE_DESKTOP_TIMEOUT = 810
+CANDIDATE_DESKTOP_TIMEOUT = 1410
 
 # Keep MSBuild single-node and let vstest terminate a genuinely stalled test host
 # before the suite watchdog has to kill the whole process group. The latter is

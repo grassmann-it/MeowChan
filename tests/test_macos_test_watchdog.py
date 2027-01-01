@@ -150,15 +150,14 @@ class WatchdogTests(unittest.TestCase):
             self.assertEqual(2, error.exception.code)
 
     def test_candidate_budget_has_evidence_based_headroom_and_stays_bounded(self):
-        # Run 43806146605 measured 372.16s (core) and 788.56s (desktop) on
-        # macOS Intel. Keep a small fixed margin, not an unbounded retry path.
+        # The candidate must cover a full desktop shard after the core suite.
         self.assertEqual(390, watchdog.CANDIDATE_CORE_TIMEOUT)
-        self.assertEqual(810, watchdog.CANDIDATE_DESKTOP_TIMEOUT)
+        self.assertEqual(1410, watchdog.CANDIDATE_DESKTOP_TIMEOUT)
         self.assertGreater(watchdog.CANDIDATE_CORE_TIMEOUT, 372.16)
-        self.assertGreater(watchdog.CANDIDATE_DESKTOP_TIMEOUT, 788.56)
+        self.assertGreater(watchdog.CANDIDATE_DESKTOP_TIMEOUT, 810)
         self.assertLessEqual(
             watchdog.CANDIDATE_CORE_TIMEOUT + watchdog.CANDIDATE_DESKTOP_TIMEOUT,
-            20 * 60,
+            30 * 60,
         )
 
     def test_candidate_validation_uses_the_evidence_based_defaults(self):

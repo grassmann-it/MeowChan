@@ -574,7 +574,7 @@ def suite_budget(name, candidate, completed):
         return watchdog.STANDARD_CORE_TIMEOUT if name == 'core' else watchdog.STANDARD_DESKTOP_TIMEOUT
     if name == 'core':
         return watchdog.CANDIDATE_CORE_TIMEOUT
-    # The candidate step reserves 20 minutes for the two sequential suites.
+    # The candidate step reserves 30 minutes for the two sequential suites.
     # On a fast core shard, use only its unspent whole seconds for desktop.
     core = completed[0]
     if not core['passed']:

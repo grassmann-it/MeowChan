@@ -66,15 +66,16 @@ def budgets(required, shard, runner_os, scenario='all', *, workers=None, runner_
     dedicated = [name for name, owner in owners(workers).items() if owner == shard
                  and (scenario == 'all' or name not in ('media_input', 'tray_lifecycle'))]
     dedicated_seconds = sum(dedicated_timeout(name) for name in dedicated)
-    offline = (22 if mac else 35) * 60 if scenario == 'all' else 0
+    offline = (32 if mac else 35) * 60 if scenario == 'all' else 0
     audio = sum(45 for name in scenes if runner_os == 'Linux' and name.startswith('gallery-errors-'))
     declared = apps + dedicated_seconds + offline
-    limit = (56 if mac else 73) * 60
+    limit = (66 if mac else 73) * 60
+    job_minutes = (115 if runner_arch == 'X64' else 85) if mac else 75
     return dict(scene_app_seconds=apps, dedicated_app_seconds=dedicated_seconds,
                 offline_step_seconds=offline, declared_app_plus_offline_seconds=declared,
                 app_plus_offline_limit_seconds=limit, app_plus_offline_fits=declared <= limit,
                 registry_deadline_seconds=120, runner_outer_overhead_seconds=45 * len(scenes) + audio,
-                outer_expiry_cleanup_max_seconds=35, job_timeout_seconds=(105 if mac and runner_arch == 'X64' else 75) * 60,
+                outer_expiry_cleanup_max_seconds=35, job_timeout_seconds=job_minutes * 60,
                 excludes=['build/restore', 'fixture suites/upgrades', 'desktop preparation',
                           'capture/runner overhead', 'private audio startup', 'artifact upload'],
                 whole_job_worst_case_fits=False)

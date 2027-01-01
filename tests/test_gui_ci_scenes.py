@@ -243,8 +243,8 @@ class NativeShardTests(unittest.TestCase):
         required = gui.full_scene_inventory()
         for runner_os, arch, workers, job_minutes, limit_minutes in (
                 ('Linux', 'X64', 5, 75, 73), ('Linux', 'ARM64', 5, 75, 73),
-                ('Windows', 'X64', 5, 75, 73), ('macOS', 'ARM64', 8, 75, 56),
-                ('macOS', 'X64', 8, 105, 56)):
+                ('Windows', 'X64', 5, 75, 73), ('macOS', 'ARM64', 8, 85, 66),
+                ('macOS', 'X64', 8, 115, 66)):
             with self.subTest(runner_os=runner_os, arch=arch):
                 groups = [self.plan.scenes_for(required, shard, workers) for shard in range(1, workers + 1)]
                 self.assertCountEqual([n for group in groups for n in group], EXPECTED_INVENTORY)
@@ -254,6 +254,7 @@ class NativeShardTests(unittest.TestCase):
                     report = self.plan.budgets(required, shard, runner_os, workers=workers, runner_arch=arch)
                     self.assertFalse(report['whole_job_worst_case_fits'])
                     self.assertEqual(report['job_timeout_seconds'], job_minutes * 60)
+                    self.assertEqual(report['offline_step_seconds'], (32 if runner_os == 'macOS' else 35) * 60)
                     self.assertLessEqual(report['declared_app_plus_offline_seconds'], limit_minutes * 60)
                     self.assertTrue(report['app_plus_offline_fits'])
 

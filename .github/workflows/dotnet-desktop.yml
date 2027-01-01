@@ -153,9 +153,10 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.validate-plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    # INT-R28 Intel reached 75 minutes before tray evidence finalized. Reserve
-    # another 22 minutes for the full native offline step and 8 for finalization.
-    timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 105 || 75 }}
+    # Intel previously needed 75 minutes for GUI evidence. Reserve another
+    # 32 minutes for native tests and 8 for finalization. ARM keeps the same
+    # additional ten minutes for native tests. Portable jobs are unchanged.
+    timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 115 || matrix.os == 'macos-15' && 85 || 75 }}
     steps:
       - uses: actions/checkout@v7
         id: checkout_source
@@ -318,9 +319,9 @@ jobs:
         continue-on-error: true
         if: runner.os == 'macOS' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all')
         # Native workers partition each compiled inventory.
-        # Discovery is INCLUDED in the unchanged 300/600s (candidate 390/810s)
-        # bounds. Leave two minutes for diagnostic sampling and group cleanup.
-        timeout-minutes: 22
+        # Discovery counts toward each suite. Candidates share 30 minutes
+        # across core and desktop. Allow two minutes for diagnostics and cleanup.
+        timeout-minutes: 32
         run: |
           watchdog_args=()
           if [[ "${{ inputs.mode }}" == prerelease-candidate || "${{ inputs.mode }}" == stable-candidate ]]; then

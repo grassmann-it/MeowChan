@@ -339,11 +339,11 @@ class ShardTests(unittest.TestCase):
     def test_candidate_desktop_can_use_only_the_remaining_time_after_core(self):
         self.assertEqual(390, runner.suite_budget('core', True, []))
         self.assertEqual(600, runner.suite_budget('desktop', False, []))
-        for seconds, expected in [(119.62, 1080), (120, 1079), (389.99, 810), (390.2, 810)]:
+        for seconds, expected in [(119.62, 1680), (120, 1679), (389.99, 1410), (390.2, 1410)]:
             with self.subTest(seconds=seconds):
                 core = dict(passed=True, seconds=seconds, discovery=dict(seconds=10), run=dict(seconds=100))
                 self.assertEqual(expected, runner.suite_budget('desktop', True, [core]))
-        self.assertEqual(810, runner.suite_budget('desktop', True, [dict(passed=False, seconds=1)]))
+        self.assertEqual(1410, runner.suite_budget('desktop', True, [dict(passed=False, seconds=1)]))
         for invalid in [None, 0, -1, True, '1', float('nan'), float('inf')]:
             with self.subTest(seconds=invalid), self.assertRaisesRegex(ValueError, 'Invalid core duration'):
                 runner.suite_budget('desktop', True, [dict(passed=True, seconds=invalid)])
@@ -359,7 +359,7 @@ class ShardTests(unittest.TestCase):
             core.update(budget_seconds=390, seconds=310.5)
             core['discovery']['seconds'] = 35
             core['run']['seconds'] = 240
-            desktop.update(budget_seconds=889)
+            desktop.update(budget_seconds=1489)
             runner.write_json(path, data)
         self.assertTrue(runner.aggregate(self.root, ['macos-15'], SOURCE, 8, candidate=True)['passed'])
         desktop['budget_seconds'] += 1
@@ -470,7 +470,7 @@ class ShardTests(unittest.TestCase):
 
     def test_deadline_exit_zero_is_not_success_and_old_budgets_remain(self):
         self.assertFalse(runner.process_passed(dict(OK, timeout=True)))
-        self.assertEqual((300, 600, 390, 810), (runner.watchdog.STANDARD_CORE_TIMEOUT,
+        self.assertEqual((300, 600, 390, 1410), (runner.watchdog.STANDARD_CORE_TIMEOUT,
                          runner.watchdog.STANDARD_DESKTOP_TIMEOUT, runner.watchdog.CANDIDATE_CORE_TIMEOUT,
                          runner.watchdog.CANDIDATE_DESKTOP_TIMEOUT))
 
