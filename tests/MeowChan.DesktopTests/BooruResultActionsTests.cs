@@ -36,8 +36,17 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class BooruResultActionsTests(ITestOutputHelper output)
 {
+    private const int WatcherSamples = 20;
+    private const int LegacyFirstId = 300;
+
+    // Measure each host separately. Both exercise the original 100 cards and 20 concurrent commits.
     [Fact]
-    public void ListActionsUseOneWorkerReadAndNoUiProbesForOneHundredResults() => Run(() =>
+    public void ListActionsUseOneWorkerReadAndNoUiProbesForOneHundredResults() => CheckListActions(measureLegacy: false);
+
+    [Fact]
+    public void LegacyListActionsUseTheExpectedUiProbesForOneHundredResults() => CheckListActions(measureLegacy: true);
+
+    private void CheckListActions(bool measureLegacy) => Run(() =>
         WithCatalogResults((catalog, port, posts, settings, content, now) =>
         {
             Dictionary<BooruPostView, BooruResultMediaStatus> media = new(ReferenceEqualityComparer.Instance);
@@ -105,12 +114,28 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
                 Assert.Equal(120, showReads);
                 Assert.Equal(40, similarityReads);
                 output.WriteLine($"UI catalog probes per 100-card list render, legacy hosts: {showReads} media, {similarityReads} similarity");
-                MeasureWatcherCommits(fallback, catalog, now, firstId: 300, label: "legacy probes");
+                if (measureLegacy)
+                    MeasureWatcherCommits(fallback, catalog, now, firstId: LegacyFirstId, label: "legacy probes");
+                else
+                {
+                    // Keep the host transition and the same catalog revisions before the production measurement.
+                    for (int index = 0; index < WatcherSamples; index++)
+                    {
+                        BooruComponentDispatcher.Checkpoint($"preparing watcher history {index + 1}/{WatcherSamples}");
+                        BooruCatalogPageBatch batch = StageWatcherPost(catalog, now, LegacyFirstId + index);
+                        Assert.True(catalog.CommitPageBatch(batch, admission: null, cancellationToken: cancellation));
+                    }
+                    fallback.View.ForceRebuildForTests();
+                    fallback.Settle("legacy watcher history before switching hosts");
+                }
                 ContextMenu menu = OpenContext(fallback.Window, fallback.Hit("101"));
                 Assert.True(Item(menu, BooruWorkbenchView.MenuShowInMedia).IsEnabled);
                 Assert.True(Item(menu, BooruWorkbenchView.MenuFindSimilar).IsEnabled);
                 menu.Close();
+                Assert.Empty(fallback.LocallyOpened);
+                Assert.Equal(0, similarityInvocations);
             }
+            if (measureLegacy) return;
 
             BooruComponentDispatcher.Checkpoint("creating production Booru results fixture");
             using Fixture production = new(grid: false, queue: port, content: content);
@@ -234,17 +259,23 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
         return counters.FullReads + counters.CachedReads;
     }
 
+    private static BooruCatalogPageBatch StageWatcherPost(BooruCatalogStore catalog, DateTimeOffset now, int id)
+    {
+        BooruCatalogPageBatch batch = catalog.BeginPageBatch();
+        catalog.RecordObservation(BooruClaimMapper.Map(BooruUiFixtures.Post(id.ToString()).Post),
+            now, BooruFindingKind.Watcher, "watcher", "cat", batch: batch);
+        return batch;
+    }
+
     private void MeasureWatcherCommits(Fixture fixture, BooruCatalogStore catalog, DateTimeOffset now, int firstId, string label)
     {
-        double[] gaps = new double[20];
+        double[] gaps = new double[WatcherSamples];
         CancellationToken cancellation = BooruComponentDispatcher.Cancellation;
         for (int index = 0; index < gaps.Length; index++)
         {
             string sample = $"watcher sample {index + 1}/{gaps.Length} ({label})";
             BooruComponentDispatcher.Checkpoint($"staging {sample}");
-            BooruCatalogPageBatch batch = catalog.BeginPageBatch();
-            catalog.RecordObservation(BooruClaimMapper.Map(BooruUiFixtures.Post((firstId + index).ToString()).Post),
-                now, BooruFindingKind.Watcher, "watcher", "cat", batch: batch);
+            BooruCatalogPageBatch batch = StageWatcherPost(catalog, now, firstId + index);
             TaskCompletionSource committing = new(TaskCreationOptions.RunContinuationsAsynchronously);
             using ManualResetEventSlim renderStarted = new();
             catalog.BeforeAdmittedMutationForTests = _ =>
