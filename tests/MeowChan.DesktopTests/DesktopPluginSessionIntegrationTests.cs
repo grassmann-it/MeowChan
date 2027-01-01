@@ -25,6 +25,7 @@ namespace MeowChan.DesktopTests;
 public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper output)
 {
     private const string FilterId = "meowchan.example.image-dimensions";
+    private static readonly TimeSpan StartupDeadline = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(45);
 
     [Theory]
@@ -137,7 +138,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         await using DesktopSessionHost host = Create(profile.Path, fixture);
         try
         {
-            await host.StartAsync().WaitAsync(Deadline);
+            await host.StartAsync().WaitAsync(StartupDeadline);
             Assert.Equal(DesktopSessionState.Ready, host.State);
             Assert.Null(host.StartupError);
             Assert.Empty(host.GetView().Warnings);
@@ -349,7 +350,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
             await using DesktopSessionHost host = Create(profile.Path, fixture);
             try
             {
-                await host.StartAsync().WaitAsync(Deadline);
+                await host.StartAsync().WaitAsync(StartupDeadline);
                 Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
                 baseline = await EnableKohlchanAsync(host);
                 Assert.True(Plugin(baseline).Enabled);
@@ -367,7 +368,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
                 await using DesktopSessionHost updated = Create(profile.Path, offline);
                 try
                 {
-                    await updated.StartAsync().WaitAsync(Deadline);
+                    await updated.StartAsync().WaitAsync(StartupDeadline);
                     Assert.True(updated.State == DesktopSessionState.Ready, updated.StartupError);
                     PluginProfileStore store = Assert.IsType<PluginProfileStore>(updated.Plugins!.ProfileStore);
                     PluginProfileSnapshot active = await store.ReadAsync();
@@ -544,7 +545,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         string cache = Path.Combine(host.ProfileDirectory, "plugin-cache", "artifacts");
         int priorArtifacts = Directory.Exists(cache) ? Directory.GetDirectories(cache).Length : 0;
         Stopwatch startup = Stopwatch.StartNew();
-        try { await host.StartAsync().WaitAsync(Deadline); }
+        try { await host.StartAsync().WaitAsync(StartupDeadline); }
         finally
         {
             output.WriteLine("DESKTOP_PLUGIN_STARTUP " + JsonSerializer.Serialize(new

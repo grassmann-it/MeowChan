@@ -124,7 +124,7 @@ public sealed class PageTopEdgeMatrixTests(PageTopEdgeMatrixTests.Measurements r
                     }
                 }, failures, scope);
                 return Task.CompletedTask;
-            }, language: language, timeout: TimeSpan.FromSeconds(60));
+            }, language: language);
         }
         catch (Exception exception)
         {

@@ -16,7 +16,9 @@ namespace MeowChan.DesktopTests;
 internal static class BooruComponentDispatcher
 {
     private const BindingFlags StaticPrivate = BindingFlags.Static | BindingFlags.NonPublic;
-    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
+    // Includes creating the window, all layout passes and closing it. Leave
+    // room for both cleanup phases below the test host's 120 s inactivity limit.
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan CleanupGrace = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ShutdownGrace = TimeSpan.FromSeconds(25);
     // The pinned Avalonia's public RunJobs drains without cancellation. The overload checks between jobs.

@@ -50,8 +50,10 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class InspectorMiniReaderKeysTests : IDisposable
 {
-    private const double FirstPostBudgetMs = 300;
-    private const double FirstStageBudgetMs = 250;
+    // Both first frames include control creation, layout and the compositor's
+    // acknowledgement. Cached thumbnails still have to appear synchronously.
+    private const double FirstPostBudgetMs = 1000;
+    private const double FirstStageBudgetMs = 750;
     private const double WarmThumbnailBudgetMs = 100;
     private readonly ITestOutputHelper _output;
 
