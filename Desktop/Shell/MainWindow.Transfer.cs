@@ -176,13 +176,22 @@ public partial class MainWindow
         Grid.SetRow(title, 0);
         Grid.SetColumn(title, 0);
         Grid.SetColumnSpan(title, 2);
-        if (!type.ShowTitle) return;
+        if (type.ShowTitle)
+        {
+            grid.RowDefinitions = new RowDefinitions("Auto,Auto,Auto");
+            grid.RowDefinitions[0].Height = new GridLength(type.TitleLineHeight);
+            Grid.SetRow(firstWord, 1);
+            Grid.SetRow(firstValue, 1);
+            Grid.SetRow(secondWord, 2);
+            Grid.SetRow(secondValue, 2);
+        }
 
-        grid.RowDefinitions = new RowDefinitions("Auto,Auto,Auto");
-        Grid.SetRow(firstWord, 1);
-        Grid.SetRow(firstValue, 1);
-        Grid.SetRow(secondWord, 2);
-        Grid.SetRow(secondValue, 2);
+        // A fixed label alone still receives an infinite measure constraint
+        // from an Auto row. Give the grid the same line box as the renderer.
+        bool icons = firstWord is Panel cell && cell.Children.OfType<HeaderIoMarker>().Any(marker => marker.IsVisible);
+        GridLength row = new(icons ? Math.Max(HeaderIoMarker.DefaultHeight, type.RateLineHeight) : type.RateLineHeight);
+        grid.RowDefinitions[Grid.GetRow(firstValue)].Height = row;
+        grid.RowDefinitions[Grid.GetRow(secondValue)].Height = row;
     }
 
     internal readonly record struct HeaderRateTypography(double RateLineHeight, double TitleLineHeight, double RowSpacing, bool ShowTitle)
@@ -202,6 +211,7 @@ public partial class MainWindow
 
     private static void SetRateLineHeight(double height, Control firstWord, TextBlock firstValue, Control secondWord, TextBlock secondValue)
     {
+        firstValue.Height = secondValue.Height = height;
         firstValue.LineHeight = secondValue.LineHeight = height;
         foreach (Control word in new[] { firstWord, secondWord })
         {
@@ -328,12 +338,23 @@ public partial class MainWindow
 
     private bool HeaderMonitorFitsMeasured(double room, double fixedParts, double gap)
     {
-        double monitor = HeaderMonitorFit.Width(_headerLayout,
-            HeaderWordWidth(TransferDownMark, TransferDownMarker), HeaderWordWidth(TransferUpMark, TransferUpMarker),
-            HeaderWordWidth(TransferReadMark, TransferReadMarker), HeaderWordWidth(TransferWriteMark, TransferWriteMarker),
-            ReserveHeaderRateWidth(),
-            _headerRateType.ShowTitle ? HeaderTextWidth(TransferNetworkTitle.Text ?? string.Empty, TransferNetworkTitle) : 0,
-            _headerRateType.ShowTitle ? HeaderTextWidth(TransferDiskTitle.Text ?? string.Empty, TransferDiskTitle) : 0);
+        double rate = ReserveHeaderRateWidth();
+        double first = Math.Max(_headerLayout.NetValue ? HeaderWordWidth(TransferDownMark, TransferDownMarker) : 0,
+            _headerLayout.DiskValue ? HeaderWordWidth(TransferReadMark, TransferReadMarker) : 0);
+        double second = Math.Max(_headerLayout.NetValue ? HeaderWordWidth(TransferUpMark, TransferUpMarker) : 0,
+            _headerLayout.DiskValue ? HeaderWordWidth(TransferWriteMark, TransferWriteMarker) : 0);
+        if (_headerLayout.TwoLineLabels)
+        {
+            double title = !_headerRateType.ShowTitle ? 0 : Math.Max(
+                _headerLayout.NetValue ? HeaderTextWidth(TransferNetworkTitle.Text ?? string.Empty, TransferNetworkTitle) : 0,
+                _headerLayout.DiskValue ? HeaderTextWidth(TransferDiskTitle.Text ?? string.Empty, TransferDiskTitle) : 0);
+            first = second = Math.Max(Math.Max(first, second), title - HeaderMonitorFit.ColumnSpacing - rate);
+        }
+        // Both matrices belong to one shared-size scope. Give them the same
+        // measured columns up front so neither can resize the other during layout.
+        ReserveHeaderColumns(TransferSpeedText, first, second, rate);
+        ReserveHeaderColumns(TransferDiskText, first, second, rate);
+        double monitor = HeaderMonitorFit.Width(_headerLayout, first, second, first, second, rate);
         Thickness padding = TransferSpeed.Padding, border = TransferSpeed.BorderThickness;
         monitor += padding.Left + padding.Right - HeaderMonitorFit.ButtonPadding + border.Left + border.Right;
         return HeaderMonitorFit.Fits(room, fixedParts, monitor, gap);
@@ -358,19 +379,21 @@ public partial class MainWindow
             _headerRateWidth = width;
         }
 
-        // Fit and arrange use the same reserved width. A live text change during
-        // resize must not start another auto-size pass across both rate grids.
-        // Switching between rows and blocks creates new columns even on a cache hit.
-        GridLength reserved = new(_headerRateWidth);
-        Reserve(TransferSpeedText);
-        Reserve(TransferDiskText);
         return _headerRateWidth;
+    }
 
-        void Reserve(Grid grid)
+    private static void ReserveHeaderColumns(Grid grid, double first, double second, double rate)
+    {
+        foreach (ColumnDefinition column in grid.ColumnDefinitions)
         {
-            foreach (ColumnDefinition column in grid.ColumnDefinitions)
-                if (column.SharedSizeGroup == "HeaderIoRate" && column.Width != reserved)
-                    column.Width = reserved;
+            GridLength width = column.SharedSizeGroup switch
+            {
+                "HeaderIoLabel" => new GridLength(first),
+                "HeaderIoLabel2" => new GridLength(second + HeaderMonitorFit.SecondPairGap),
+                "HeaderIoRate" => new GridLength(rate),
+                _ => column.Width
+            };
+            if (column.Width != width) column.Width = width;
         }
     }
 

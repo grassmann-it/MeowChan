@@ -518,8 +518,9 @@ public sealed class FooterDisplayInteractionTests
     {
         TextBlock read = Find<TextBlock>(window, "TransferDiskReadLabel");
         TextBlock write = Find<TextBlock>(window, "TransferDiskLabel");
+        using DockLayoutCycleProbe cycles = new();
         long bytes = 0;
-        foreach (int width in new[] { 1260, 1280, 1600, 1920, 1260 })
+        foreach (int width in new[] { 950, 1260, 1280, 1600, 1920, 1260 })
         {
             // Deliver the next rate and resize together, including switches
             // between the four-column row and the two-column block.
@@ -533,9 +534,17 @@ public sealed class FooterDisplayInteractionTests
             Assert.Equal("0 B/s", write.Text);
             Assert.Equal(read.Width, read.Bounds.Width);
             Assert.Equal(read.Width, write.Bounds.Width);
+            Assert.Equal(read.LineHeight, read.Height);
+            Assert.Equal(write.LineHeight, write.Height);
+            Assert.True(read.IsMeasureValid && read.IsArrangeValid && write.IsMeasureValid && write.IsArrangeValid);
+            Assert.Equal(new Size(read.Width, read.Height),
+                Avalonia.Layout.LayoutInformation.GetPreviousMeasureConstraint(read));
+            cycles.AssertNoCycles($"Live disk rates at {width} DIP");
             foreach (string name in new[] { "TransferSpeedText", "TransferDiskText" })
             {
-                var columns = Find<Grid>(window, name).ColumnDefinitions.Where(c => c.SharedSizeGroup == "HeaderIoRate").ToArray();
+                var tracks = Find<Grid>(window, name).ColumnDefinitions;
+                Assert.All(tracks, track => Assert.True(track.Width.GridUnitType == GridUnitType.Pixel && track.Width.Value > 0));
+                var columns = tracks.Where(c => c.SharedSizeGroup == "HeaderIoRate").ToArray();
                 Assert.Equal(width < IoStatsDisplay.HeaderBlocksMinimumWidth ? 2 : 1, columns.Length);
                 Assert.All(columns, column => Assert.Equal(new GridLength(read.Width), column.Width));
             }
