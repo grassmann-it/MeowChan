@@ -247,8 +247,6 @@ internal static class ReaderPassiveFocusChecks
             await catalog.CaptureAsync(Snapshot(2));
             page = new(token => ArchiveReader.OpenAsync(directory, token),
                 (_, _) => Task.CompletedTask, _ => { }) { IsAvailable = true, CanFollowLive = _ => true };
-            // Own the polling clock so the awaited check is the complete reload operation.
-            ((DispatcherTimer)typeof(ArchivePage).GetField("_readerUpdateTimer", Private)!.GetValue(page)!).Stop();
             TextBox external = new() { Text = "new external live-reload focus" };
             Grid surface = new() { RowDefinitions = new RowDefinitions("Auto,*") };
             Control pane = page.DetachReader(); Grid.SetRow(pane, 1);
@@ -256,6 +254,11 @@ internal static class ReaderPassiveFocusChecks
             host = new() { Width = 1100, Height = 800, Content = surface, Title = "PF05 passive live reader" };
             host.Show(owner); host.Activate();
             await Program.WaitUntilAsync(() => host.IsActive);
+            // Showing the detached reader starts its parked timer. Stop it after
+            // attachment so only the awaited check can consume each new revision.
+            var updates = (DispatcherTimer)typeof(ArchivePage).GetField("_readerUpdateTimer", Private)!.GetValue(page)!;
+            updates.Stop();
+            await page.ReaderVisibilityCatchUpTask;
             await page.LoadThreadAsync(id);
             await page.MediaLoadTask;
             await page.SetFollowLiveAsync(true);
@@ -268,6 +271,7 @@ internal static class ReaderPassiveFocusChecks
                 await page.FocusPostAsync("1000");
                 Control original = PostContainer(posts, "1000");
                 Require(original.IsKeyboardFocusWithin, scenario + ": no initial live-reader focus.");
+                Require(!updates.IsEnabled, scenario + ": the live reader restarted automatic updates.");
                 await catalog.CaptureAsync(Snapshot(++count));
                 TaskCompletionSource entered = Signal();
                 TaskCompletionSource gate = release = Signal();
