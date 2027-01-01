@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -80,8 +82,57 @@ public partial class Config
     private int _inspectorTileMinimumEdge = InspectorTileMinimumEdgeDefault;
     private int _inspectorTileMaximumEdge = InspectorTileMaximumEdgeDefault;
 
+    private bool _downloadsInspectorClosedWide;
+
+    // A queued save must not undo the next gesture, even if it starts its I/O
+    // after that gesture. Only a live config needs to track edits, not its clones.
+    private readonly object _dockGate = new();
+    private Dictionary<string, long>? _dockEdits;
+    private long _dockRevision;
+
+    internal long CaptureDockEdits()
+    {
+        lock (_dockGate)
+        {
+            _dockEdits ??= new(StringComparer.Ordinal);
+            return _dockRevision;
+        }
+    }
+
+    private void EditDock<T>(ref T field, T value, [CallerMemberName] string property = "")
+    {
+        lock (_dockGate)
+        {
+            field = value;
+            if (_dockEdits != null) _dockEdits[property] = ++_dockRevision;
+        }
+    }
+
+    internal void CopyDockFrom(Config saved, IReadOnlyDictionary<string, long>? queued = null)
+    {
+        lock (_dockGate)
+        {
+            bool CanApply(string property) => queued == null ||
+                (queued.TryGetValue(property, out long atSave)
+                    && (_dockEdits == null || !_dockEdits.TryGetValue(property, out long edit) || edit <= atSave));
+
+            if (CanApply(nameof(ThreadPreviewPlacement))) _threadPreviewPlacement = saved.ThreadPreviewPlacement;
+            if (CanApply(nameof(DownloadsInspectorClosedWide))) _downloadsInspectorClosedWide = saved.DownloadsInspectorClosedWide;
+            if (CanApply(nameof(InspectorSplitPostsPercent))) _inspectorSplitPostsPercent = saved.InspectorSplitPostsPercent;
+            if (CanApply(nameof(InspectorStageRightPercent))) _inspectorStageRightPercent = saved.InspectorStageRightPercent;
+            if (CanApply(nameof(InspectorStageBottomPercent))) _inspectorStageBottomPercent = saved.InspectorStageBottomPercent;
+            if (CanApply(nameof(InspectorStageBottomPercentManual))) _inspectorStageBottomPercentManual = saved.InspectorStageBottomPercentManual;
+            if (CanApply(nameof(InspectorPostsStageStackedPercent))) _inspectorPostsStageStackedPercent = saved.InspectorPostsStageStackedPercent;
+            if (CanApply(nameof(InspectorStageStackedPercent))) _inspectorStageStackedPercent = saved.InspectorStageStackedPercent;
+        }
+    }
+
     [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
-    public bool DownloadsInspectorClosedWide { get; set; }
+    public bool DownloadsInspectorClosedWide
+    {
+        get => _downloadsInspectorClosedWide;
+        set => EditDock(ref _downloadsInspectorClosedWide, value);
+    }
 
     [JsonConverter(typeof(DownloadsInspectorDockWidthConverter))]
     public double? DownloadsInspectorDockWidth
@@ -152,7 +203,7 @@ public partial class Config
     public int InspectorSplitPostsPercent
     {
         get => _inspectorSplitPostsPercent;
-        set => _inspectorSplitPostsPercent = Math.Clamp(value, InspectorSplitPostsPercentMinimum, InspectorSplitPostsPercentMaximum);
+        set => EditDock(ref _inspectorSplitPostsPercent, Math.Clamp(value, InspectorSplitPostsPercentMinimum, InspectorSplitPostsPercentMaximum));
     }
 
     public bool InspectorSplitFacts { get; set; }
@@ -196,28 +247,34 @@ public partial class Config
     public int InspectorPostsStageStackedPercent
     {
         get => _inspectorPostsStageStackedPercent;
-        set => _inspectorPostsStageStackedPercent = Math.Clamp(value, InspectorStagePercentMinimum, InspectorStagePercentMaximum);
+        set => EditDock(ref _inspectorPostsStageStackedPercent, Math.Clamp(value, InspectorStagePercentMinimum, InspectorStagePercentMaximum));
     }
 
     public int InspectorStageStackedPercent
     {
         get => _inspectorStageStackedPercent;
-        set => _inspectorStageStackedPercent = Math.Clamp(value, InspectorStagePercentMinimum, InspectorStagePercentMaximum);
+        set => EditDock(ref _inspectorStageStackedPercent, Math.Clamp(value, InspectorStagePercentMinimum, InspectorStagePercentMaximum));
     }
 
     public int InspectorStageRightPercent
     {
         get => _inspectorStageRightPercent;
-        set => _inspectorStageRightPercent = Math.Clamp(value, InspectorStagePercentMinimum, InspectorStagePercentMaximum);
+        set => EditDock(ref _inspectorStageRightPercent, Math.Clamp(value, InspectorStagePercentMinimum, InspectorStagePercentMaximum));
     }
 
     [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
-    public bool InspectorStageBottomPercentManual { get; set; }
+    public bool InspectorStageBottomPercentManual
+    {
+        get => _inspectorStageBottomPercentManual;
+        set => EditDock(ref _inspectorStageBottomPercentManual, value);
+    }
+
+    private bool _inspectorStageBottomPercentManual;
 
     public int InspectorStageBottomPercent
     {
         get => _inspectorStageBottomPercent;
-        set => _inspectorStageBottomPercent = Math.Clamp(value, InspectorStagePercentMinimum, InspectorStagePercentMaximum);
+        set => EditDock(ref _inspectorStageBottomPercent, Math.Clamp(value, InspectorStagePercentMinimum, InspectorStagePercentMaximum));
     }
 
     internal static int InspectorStagePercentDefault(bool bottom, bool stacked = false, bool posts = false) =>

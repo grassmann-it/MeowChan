@@ -3876,7 +3876,9 @@ namespace MeowChan
         }
 
         /// <summary>Applies validated values without changing this instance's profile.</summary>
-        public void CopyFrom(Config source)
+        public void CopyFrom(Config source) => CopyFrom(source, beforeViewSave: null);
+
+        internal void CopyFrom(Config source, IReadOnlyDictionary<string, long>? beforeViewSave)
         {
             ArgumentNullException.ThrowIfNull(source);
             source.Validate();
@@ -3930,11 +3932,7 @@ namespace MeowChan
             MonitorClipboardUrls = source.MonitorClipboardUrls;
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
             InspectorTileCount = source.InspectorTileCount;
-            InspectorStageRightPercent = source.InspectorStageRightPercent;
-            InspectorPostsStageStackedPercent = source.InspectorPostsStageStackedPercent;
-            InspectorStageStackedPercent = source.InspectorStageStackedPercent;
-            InspectorStageBottomPercent = source.InspectorStageBottomPercent;
-            InspectorStageBottomPercentManual = source.InspectorStageBottomPercentManual;
+            CopyDockFrom(source, beforeViewSave);
             InspectorTileSize = source.InspectorTileSize;
             InspectorTileMinimumEdge = source.InspectorTileMinimumEdge;
             InspectorTileMaximumEdge = source.InspectorTileMaximumEdge;
@@ -3948,7 +3946,6 @@ namespace MeowChan
             InspectorPostsWithMedia = source.InspectorPostsWithMedia;
             LastWatcherInspectorTab = source.LastWatcherInspectorTab;
             InspectorSplitMode = source.InspectorSplitMode;
-            InspectorSplitPostsPercent = source.InspectorSplitPostsPercent;
             InspectorSplitFacts = source.InspectorSplitFacts;
             InspectorExcerptLines = source.InspectorExcerptLines;
             InspectorMediaHeightPercent = source.InspectorMediaHeightPercent;
@@ -4394,11 +4391,9 @@ namespace MeowChan
             GalleryThreadDockExpanded = source.GalleryThreadDockExpanded;
             ArchiveSplitWidth = source.ArchiveSplitWidth;
             DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth;
-            DownloadsInspectorClosedWide = source.DownloadsInspectorClosedWide;
             DownloadsDetailsDockSize = source.DownloadsDetailsDockSize;
             DownloadsDetailsDockHeight = source.DownloadsDetailsDockHeight;
             DownloadsDetailsListRows = source.DownloadsDetailsListRows;
-            ThreadPreviewPlacement = source.ThreadPreviewPlacement;
             DownloadsLayoutLocked = source.DownloadsLayoutLocked;
             DownloadsPanelDrag = source.DownloadsPanelDrag;
             MediaLayoutLocked = source.MediaLayoutLocked;

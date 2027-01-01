@@ -15,7 +15,7 @@ namespace MeowChan.Desktop;
 internal sealed partial class DesktopSessionHost
 {
     private sealed record PreferenceValue(string[] Path, JsonNode? Value, bool Remove, long Revision = 0,
-        string? WorkspacePage = null, long? WorkspacePageDueAt = null, long? WorkspacePageQueuedAt = null);
+        string? WorkspacePage = null, long? WorkspacePageDueAt = null, long? WorkspacePageQueuedAt = null, long DockEdit = -1);
     private const string WorkspacePagePreferenceKey = "[\"" + nameof(Config.LastWorkspacePage) + "\"]";
     private static readonly string[] WorkspacePagePreferencePath = [nameof(Config.LastWorkspacePage)];
     private enum FinalWriteFamilyState { AwaitingStartup, Prepared, Open, CutDraining, Suspended, TerminalOpen, TerminalNoAuthority, Sealed, Released }
@@ -135,10 +135,10 @@ internal sealed partial class DesktopSessionHost
 
     internal DownloadRootBinding? ConfirmedDownloadRoot => Volatile.Read(ref _confirmedConfig)?.ConfirmedDownloadRoot;
 
-    private void PublishConfig(Config candidate)
+    private void PublishConfig(Config candidate, IReadOnlyDictionary<string, long>? beforeViewSave = null)
     {
         DownloadRootBinding? previousRoot = ConfirmedDownloadRoot;
-        Config.CopyFrom(candidate);
+        Config.CopyFrom(candidate, beforeViewSave);
         VideoDecoding.Setting = candidate.VideoHardwareDecoding;
         Volatile.Write(ref _confirmedConfig, candidate.Clone());
         if (previousRoot != candidate.ConfirmedDownloadRoot)
@@ -203,6 +203,7 @@ internal sealed partial class DesktopSessionHost
         {
             if (_finalWritesSealed || _finalWriteFamilyState is FinalWriteFamilyState.TerminalNoAuthority or FinalWriteFamilyState.Released)
                 return Task.FromException(new InvalidOperationException("Final preferences unavailable: Stopping without authority."));
+            long dockEdits = Config.CaptureDockEdits();
             Config confirmed = (Volatile.Read(ref _confirmedConfig) ?? Config).Clone();
             Config desired = confirmed.Clone();
             var known = new Dictionary<string, PreferenceValue>(StringComparer.Ordinal);
@@ -241,11 +242,15 @@ internal sealed partial class DesktopSessionHost
             long revision = ++_finalWriteRevision;
             batch.Preferences.Clear();
             foreach (var pair in values)
+            {
+                bool update = !known.TryGetValue(pair.Key, out var prior) || changed.ContainsKey(pair.Key);
                 batch.Preferences[pair.Key] = pair.Value with
                 {
-                    Revision = changed.ContainsKey(pair.Key) || !known.TryGetValue(pair.Key, out var prior) ? revision : prior.Revision,
+                    Revision = update ? revision : prior!.Revision,
+                    DockEdit = update ? dockEdits : prior!.DockEdit,
                     WorkspacePageQueuedAt = pair.Key == WorkspacePagePreferenceKey ? pageQueuedAt : null
                 };
+            }
             batch.Revision = revision;
             if (wasWaitingForWorkspacePage) WakeFinalWriteBundling();
             StartFinalWriteLoop("view");
@@ -389,8 +394,14 @@ internal sealed partial class DesktopSessionHost
                             if (batch.Preferences.Count == 1 && batch.Preferences.TryGetValue(WorkspacePagePreferenceKey, out var page)
                                 && page.WorkspacePage == Config.LastWorkspacePage)
                                 return false;
-                            Config candidate = Config.Clone(); ApplyPreferenceValues(candidate, batch.Preferences); candidate.Validate();
-                            candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission); PublishConfig(candidate);
+                            Config candidate = Config.Clone();
+                            // A drag can be live but not submitted yet. Only confirmed dock
+                            // values plus this batch belong in the persisted snapshot.
+                            if (Volatile.Read(ref _confirmedConfig) is { } confirmed) candidate.CopyDockFrom(confirmed);
+                            ApplyPreferenceValues(candidate, batch.Preferences);
+                            candidate.Validate();
+                            candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission);
+                            PublishConfig(candidate, DockEditsFor(batch.Preferences));
                             Interlocked.Increment(ref _viewPreferenceWrites); return true;
                         }, ProfileAdmissionKind.Ordinary);
                         if (Config.PhotoHashEnabled != photoHashWasEnabled)
@@ -517,6 +528,15 @@ internal sealed partial class DesktopSessionHost
         else if (path.Length == 1 && path[0] == nameof(Config.LastWorkspacePage) && after is JsonValue page)
             values[WorkspacePagePreferenceKey] = new(path, null, false, WorkspacePage: page.GetValue<string>());
         else values[JsonSerializer.Serialize(path)] = new(path, after?.DeepClone(), false);
+    }
+
+    // An older value carried into a newer batch keeps its original edit boundary.
+    private static Dictionary<string, long> DockEditsFor(IReadOnlyDictionary<string, PreferenceValue> values)
+    {
+        Dictionary<string, long> edits = new(StringComparer.Ordinal);
+        foreach (PreferenceValue value in values.Values)
+            if (value.DockEdit >= 0 && value.Path.Length == 1) edits[value.Path[0]] = value.DockEdit;
+        return edits;
     }
 
     private static void ApplyPreferenceValues(Config config, IReadOnlyDictionary<string, PreferenceValue> values)

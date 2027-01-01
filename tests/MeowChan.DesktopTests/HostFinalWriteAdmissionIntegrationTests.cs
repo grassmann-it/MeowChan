@@ -32,6 +32,149 @@ public sealed class HostFinalWriteAdmissionIntegrationTests
     }
     private static DesktopSessionHost Host(string path) => new(path, Array.Empty<IImageBoard>());
 
+    [Fact]
+    public async Task APlacementQueuedBeforeTheNextGestureCannotRollBackTheLiveDock()
+    {
+        using TempDirectory directory = new();
+        Seed(directory.Path);
+        await using DesktopSessionHost host = Host(directory.Path);
+        await host.StartAsync().WaitAsync(Deadline);
+        Config live = host.Config;
+        TaskCompletionSource entered = Signal();
+        using ManualResetEventSlim resume = new();
+        host.BeforeFinalWriteIoForTests = unit =>
+        {
+            if (unit != "view") return;
+            entered.TrySetResult();
+            if (!resume.Wait(Deadline)) throw new TimeoutException("Queued placement was not released.");
+        };
+        live.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+        Task right = host.SaveViewPreferencesAsync(c => c.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
+        try
+        {
+            await entered.Task.WaitAsync(Deadline);
+            // A second gesture changes the live dock before the first writer even
+            // snapshots it. The layout pass can run before the second save is queued.
+            live.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+        }
+        finally
+        {
+            host.BeforeFinalWriteIoForTests = null;
+            resume.Set();
+        }
+        await right.WaitAsync(Deadline);
+        Assert.Equal(ThreadPreviewPlacement.Right, Config.LoadConfig(directory.Path).ThreadPreviewPlacement);
+        Assert.Equal(ThreadPreviewPlacement.Bottom, live.ThreadPreviewPlacement);
+        await host.SaveViewPreferencesAsync(c => c.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom).WaitAsync(Deadline);
+        Assert.Equal(ThreadPreviewPlacement.Bottom, Config.LoadConfig(directory.Path).ThreadPreviewPlacement);
+        Assert.Equal(ThreadPreviewPlacement.Bottom, live.ThreadPreviewPlacement);
+        // Callers that submit a preference without applying it locally still get it on success.
+        await host.SaveViewPreferencesAsync(c => c.ThreadPreviewPlacement = ThreadPreviewPlacement.Left).WaitAsync(Deadline);
+        Assert.Equal(ThreadPreviewPlacement.Left, live.ThreadPreviewPlacement);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PublishingAnOlderViewSaveKeepsNewerLiveDownloadsDockChanges(bool beforeSnapshot)
+    {
+        using TempDirectory directory = new();
+        Seed(directory.Path);
+        await using DesktopSessionHost host = Host(directory.Path);
+        await host.StartAsync().WaitAsync(Deadline);
+        Config live = host.Config;
+        ThreadPreviewPlacement original = live.ThreadPreviewPlacement;
+        ThreadPreviewPlacement next = original == ThreadPreviewPlacement.Bottom ? ThreadPreviewPlacement.Right : ThreadPreviewPlacement.Bottom;
+        bool closed = !live.DownloadsInspectorClosedWide;
+        int percent = live.InspectorSplitPostsPercent == 48 ? 42 : 48;
+        void ChangeDock(Config config)
+        {
+            config.ThreadPreviewPlacement = next;
+            config.DownloadsInspectorClosedWide = closed;
+            config.InspectorSplitPostsPercent = percent;
+            config.SetInspectorStagePercent(true, 100 - percent);
+        }
+
+        TaskCompletionSource writing = Signal();
+        using ManualResetEventSlim release = new();
+        void Hold()
+        {
+            writing.TrySetResult();
+            if (!release.Wait(Deadline)) throw new TimeoutException("View save was not released.");
+        }
+        if (beforeSnapshot) host.BeforeFinalWriteIoForTests = unit => { if (unit == "view") Hold(); };
+        else live.BeforeAdmittedSaveMutationForTests = _ => Hold();
+        Task prior = host.SaveViewPreferencesAsync(config => config.ShowShortcutHelp = !config.ShowShortcutHelp);
+        try
+        {
+            await writing.Task.WaitAsync(Deadline);
+            ChangeDock(live);
+        }
+        finally
+        {
+            host.BeforeFinalWriteIoForTests = null;
+            live.BeforeAdmittedSaveMutationForTests = null;
+            release.Set();
+        }
+        await prior.WaitAsync(Deadline);
+        Assert.Equal(original, Config.LoadConfig(directory.Path).ThreadPreviewPlacement);
+        Check(live);
+        await host.SaveViewPreferencesAsync(ChangeDock).WaitAsync(Deadline);
+        Check(live);
+        Check(Config.LoadConfig(directory.Path));
+
+        void Check(Config config)
+        {
+            Assert.Equal(next, config.ThreadPreviewPlacement);
+            Assert.Equal(closed, config.DownloadsInspectorClosedWide);
+            Assert.Equal(percent, config.InspectorSplitPostsPercent);
+            Assert.Equal(100 - percent, config.InspectorStageBottomPercent);
+            Assert.True(config.InspectorStageBottomPercentManual);
+        }
+    }
+
+    [Fact]
+    public async Task CoalescingAnotherDividerChangePreservesTheNewerUnsubmittedDrag()
+    {
+        using TempDirectory directory = new();
+        Seed(directory.Path);
+        await using DesktopSessionHost host = Host(directory.Path);
+        await host.StartAsync().WaitAsync(Deadline);
+        Config live = host.Config;
+        using ManualResetEventSlim resume = new();
+        TaskCompletionSource entered = Signal();
+        host.BeforeFinalWriteIoForTests = unit =>
+        {
+            if (unit != "view") return;
+            entered.TrySetResult();
+            if (!resume.Wait(Deadline)) throw new TimeoutException("First view save was not released.");
+        };
+        Task first = host.SaveViewPreferencesAsync(c => c.ShowShortcutHelp = !c.ShowShortcutHelp);
+        Task pending;
+        try
+        {
+            await entered.Task.WaitAsync(Deadline);
+            live.InspectorStageRightPercent = 60;
+            pending = host.SaveViewPreferencesAsync(c => c.InspectorStageRightPercent = 60);
+            live.InspectorStageRightPercent = 75;
+            live.InspectorSplitPostsPercent = 40;
+            Assert.Same(pending, host.SaveViewPreferencesAsync(c => c.InspectorSplitPostsPercent = 40));
+        }
+        finally
+        {
+            host.BeforeFinalWriteIoForTests = null;
+            resume.Set();
+        }
+        await Task.WhenAll(first, pending).WaitAsync(Deadline);
+        Config saved = Config.LoadConfig(directory.Path);
+        Assert.Equal(60, saved.InspectorStageRightPercent);
+        Assert.Equal(40, saved.InspectorSplitPostsPercent);
+        Assert.Equal(75, live.InspectorStageRightPercent);
+        Assert.Equal(40, live.InspectorSplitPostsPercent);
+        await host.SaveViewPreferencesAsync(c => c.InspectorStageRightPercent = 75).WaitAsync(Deadline);
+        Assert.Equal(75, Config.LoadConfig(directory.Path).InspectorStageRightPercent);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

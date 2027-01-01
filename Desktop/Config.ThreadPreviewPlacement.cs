@@ -17,7 +17,7 @@ public partial class Config
     public ThreadPreviewPlacement ThreadPreviewPlacement
     {
         get => _threadPreviewPlacement;
-        set => _threadPreviewPlacement = Enum.IsDefined(value) ? value : ThreadPreviewPlacement.Auto;
+        set => EditDock(ref _threadPreviewPlacement, Enum.IsDefined(value) ? value : ThreadPreviewPlacement.Auto);
     }
 }
 
