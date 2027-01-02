@@ -152,7 +152,7 @@ class NormalSplitTests(unittest.TestCase):
                         if identifier.startswith('settings-fields-'):
                             deadline = '300'
                         if identifier == 'reader-navigation':
-                            deadline = '360'
+                            deadline = '480'
                         self.assertEqual(cmd[cmd.index('--timeout') + 1], deadline)
                         self.assertEqual('--allow-native-desktop' in cmd, platform != 'Linux')
                     first_mode = len(NORMAL)

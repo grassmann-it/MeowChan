@@ -49,8 +49,9 @@ def scenes_for(required, shard, workers=8, *, timeout=180):
 
 def scene_timeout(name, default):
     if name == 'reader-navigation':
-        # Intel macOS finished the layout checks at 300 s with teardown still in progress.
-        return max(360, default)
+        # This one process also checks favorites, quote history and every toolbar
+        # layout. A successful single-core run took nearly six minutes to close.
+        return max(480, default)
     if name.startswith('settings-fields-'):
         # These complete field matrices exceed 180 s on Windows and Linux ARM64.
         return max(300, default)

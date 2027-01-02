@@ -12,6 +12,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
@@ -911,6 +912,42 @@ internal static class ReaderInteractionChecks
         }
     }
 
+    private static readonly TimeSpan FavoriteLoadTimeout = TimeSpan.FromSeconds(45);
+
+    private static void RequireFavoriteOverviewOpen(Task? lifetime)
+    {
+        if (lifetime?.IsCompleted != true) return;
+        lifetime.GetAwaiter().GetResult();
+        throw new InvalidOperationException("The favorites overview closed before publishing its rows.");
+    }
+
+    private static async Task WaitForFavoriteRowsAsync(Window dialog, int expectedRows,
+        FavoriteAssetKey? selected = null, Task? lifetime = null)
+    {
+        ListBox list = Named<ListBox>(dialog, "FavoritesList");
+        Button export = Named<Button>(dialog, "FavoritesExportOriginals");
+        Button remove = Named<Button>(dialog, "FavoritesRemove");
+        TextBlock empty = Named<TextBlock>(dialog, "FavoritesEmpty");
+        ComboBox scope = Named<ComboBox>(dialog, "FavoritesScope");
+        string State() => $"favorites scope={scope.SelectedIndex}, rows={list.ItemCount}/{expectedRows}, "
+            + $"export={export.IsEnabled}, remove={remove.IsEnabled}, empty={empty.IsEffectivelyVisible}";
+
+        await Program.WaitUntilAsync(() =>
+        {
+            RequireFavoriteOverviewOpen(lifetime);
+            if (!dialog.IsVisible) throw new InvalidOperationException("The favorites overview closed while loading. " + State());
+            if (dialog.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "FavoritesReload" && b.IsEffectivelyVisible))
+                throw new InvalidOperationException("Loading the favorites failed. " + State());
+            // Switching scope clears the old rows synchronously. Only the completed
+            // load can publish the empty state or enable actions on the new rows.
+            if (expectedRows == 0) return empty.IsEffectivelyVisible && list.ItemCount == 0;
+            return list.ItemCount == expectedRows && export.IsEnabled && (selected == null || remove.IsEnabled);
+        }, FavoriteLoadTimeout, State);
+        if (selected != null)
+            Require(list.SelectedItem is InspectorDialogMediaItem { Value: FavoriteEntry item } && item.Key == selected,
+                "The favorites overview selected a different favorite. " + State());
+    }
+
     private static async Task CheckFavoritesOverviewAsync(MainWindow window, ArchivePage page)
     {
         // Quote/history navigation can restart the asynchronous manifest scan.
@@ -926,22 +963,15 @@ internal static class ReaderInteractionChecks
             && window.SessionHost.IsFavorite(remaining) && entry.Key != remaining.Key,
             "The two distinct favorites were not committed before opening their overview.");
         Task overview = page.OpenFavoritesOverviewAsync();
-        await Program.WaitUntilAsync(() => window.OwnedWindows.Any(dialog => dialog.Name == "FavoritesOverviewDialog"));
-        Window dialog = window.OwnedWindows.Single(dialog => dialog.Name == "FavoritesOverviewDialog");
-        ListBox list = Named<ListBox>(dialog, "FavoritesList");
-        Button export = Named<Button>(dialog, "FavoritesExportOriginals");
+        static bool IsOverview(Window candidate) => candidate.Name == "FavoritesOverviewDialog" && candidate.IsVisible;
         await Program.WaitUntilAsync(() =>
         {
-            if (overview.IsCompleted)
-            {
-                overview.GetAwaiter().GetResult();
-                throw new InvalidOperationException("The favorites overview closed before publishing its rows.");
-            }
-            if (dialog.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "FavoritesReload" && b.IsEffectivelyVisible))
-                throw new InvalidOperationException("Loading the favorites failed before export became available.");
-            return list.ItemCount == 2 && export.IsEnabled;
-        }, TimeSpan.FromSeconds(30), () =>
-            $"favorites rows={list.ItemCount}, export enabled={export.IsEnabled}, scope={Named<ComboBox>(dialog, "FavoritesScope").SelectedIndex}");
+            RequireFavoriteOverviewOpen(overview);
+            return window.OwnedWindows.Any(IsOverview);
+        }, FavoriteLoadTimeout);
+        Window dialog = window.OwnedWindows.Single(IsOverview);
+        await WaitForFavoriteRowsAsync(dialog, 2, lifetime: overview);
+        ListBox list = Named<ListBox>(dialog, "FavoritesList");
         list.SelectedIndex = 0;
         Require(Equals(Named<Button>(dialog, "FavoritesExportOriginals").Content, Texts.T("viewer.favorites.exportShown", 2)),
             "Selecting one favorite hid the actual two-item export scope.");
@@ -958,18 +988,21 @@ internal static class ReaderInteractionChecks
         dialog.UpdateLayout();
         Program.CaptureWindow(dialog, "smoke-favorites-review.png");
         Click(Named<Button>(dialog, "FavoritesView"));
-        await Program.WaitUntilAsync(() => window.FindControl<ContentControl>("GalleryHost")!.IsVisible);
-        GalleryViewer viewer = (GalleryViewer)window.FindControl<ContentControl>("GalleryHost")!.Content!;
+        ContentControl gallery = window.FindControl<ContentControl>("GalleryHost")!;
+        await Program.WaitUntilAsync(() => gallery.IsVisible && gallery.Content is GalleryViewer active
+            && active.CaptureState().Key != null, FavoriteLoadTimeout);
+        GalleryViewer viewer = (GalleryViewer)gallery.Content!;
         Require(viewer.CaptureState().Key == entry.Key, "Favorite View opened a different identity.");
         Click(viewer.GetGalleryVisualDescendants().OfType<Button>().Single(button => button.Name == "GalleryClose"));
-        await overview;
-        await Program.WaitUntilAsync(() => window.OwnedWindows.Any(candidate => candidate.Name == "FavoritesOverviewDialog"));
-        dialog = window.OwnedWindows.Single(candidate => candidate.Name == "FavoritesOverviewDialog");
-        list = Named<ListBox>(dialog, "FavoritesList");
-        await Program.WaitUntilAsync(() => Named<Button>(dialog, "FavoritesRemove").IsEnabled);
-        Require(Named<TextBox>(dialog, "FavoritesSearch").Text == "reader.png" && list.SelectedItem != null, "Favorite return lost search or exact selection.");
+        await overview.WaitAsync(FavoriteLoadTimeout);
+        Window previous = dialog;
+        bool IsRestored(Window candidate) => !ReferenceEquals(candidate, previous) && IsOverview(candidate);
+        await Program.WaitUntilAsync(() => window.OwnedWindows.Any(IsRestored), FavoriteLoadTimeout);
+        dialog = window.OwnedWindows.Single(IsRestored);
+        await WaitForFavoriteRowsAsync(dialog, 2, FavoriteAssetKey.From(entry.Key.Thread, entry.Asset));
+        Require(Named<TextBox>(dialog, "FavoritesSearch").Text == "reader.png", "Favorite return lost the search.");
         Click(Named<Button>(dialog, "FavoritesRemove"));
-        await Program.WaitUntilAsync(() => list.ItemCount == 1 && Named<Button>(dialog, "FavoritesRemove").IsEnabled);
+        await WaitForFavoriteRowsAsync(dialog, 1, FavoriteAssetKey.From(remaining.Key.Thread, remaining.Asset));
         Require(File.Exists(row.Asset.Path) && !window.SessionHost.IsFavorite(entry), "Removing a favorite deleted the original or kept the mark.");
         Require(window.SessionHost.IsFavorite(remaining) && Named<Button>(dialog, "FavoritesExportOriginals").IsEnabled,
             "Removing one of two visible favorites left the remaining original export disabled.");
@@ -977,14 +1010,19 @@ internal static class ReaderInteractionChecks
             "Removing a favorite left a stale export count.");
         await CheckRemainingFavoriteExportAsync(window, page, dialog, remaining);
         Named<ComboBox>(dialog, "FavoritesScope").SelectedIndex = 2;
-        await Program.WaitUntilAsync(() => list.ItemCount == 0);
+        await WaitForFavoriteRowsAsync(dialog, 0);
         Require(!Named<Button>(dialog, "FavoritesExportOriginals").IsEnabled, "Empty favorites retained an enabled original export.");
         Named<TextBox>(dialog, "FavoritesSearch").Text = string.Empty;
-        Require(Named<TextBlock>(dialog, "FavoritesEmpty").Text == Texts.T("viewer.favorites.emptyScope")
+        Require(Named<ComboBox>(dialog, "FavoritesScope").SelectedIndex == 2
+            && Named<TextBlock>(dialog, "FavoritesEmpty").Text == Texts.T("viewer.favorites.emptyScope")
             && !Named<Button>(dialog, "FavoritesClearSearch").IsVisible,
             "An empty favorite scope was presented as an active search.");
+        TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        dialog.Closed += (_, _) => closed.TrySetResult();
         dialog.Close();
-        await FlushAsync();
+        await closed.Task.WaitAsync(FavoriteLoadTimeout);
+        await Program.WaitUntilAsync(() => !dialog.IsVisible && !window.OwnedWindows.Contains(dialog),
+            () => "The restored favorites overview was still attached after closing.");
     }
 
     private static async Task CheckRemainingFavoriteExportAsync(MainWindow window, ArchivePage page, Window overview, GalleryEntry remaining)
@@ -1023,20 +1061,24 @@ internal static class ReaderInteractionChecks
             Require(resolutions == 1 && window.SessionHost.IsFavorite(remaining),
                 "A repeated favorite action escaped the pending original-export guard.");
             gate.TrySetResult();
-            await Program.WaitUntilAsync(() => overview.OwnedWindows.Any());
+            await Program.WaitUntilAsync(() => overview.OwnedWindows.Any(w => w.IsVisible), FavoriteLoadTimeout);
             exportDialog = overview.OwnedWindows.Single();
             // The dialog owns a frozen set even if the favorite is removed before copying.
             await window.SessionHost.SetFavoriteAsync(remaining, false);
             Button start = Named<Button>(exportDialog, "OriginalExportStart");
             Require(start.IsEnabled, "The remaining favorite could not be exported immediately after removal of another.");
-            Click(start);
             Button close = Named<Button>(exportDialog, "OriginalExportClose");
-            await Program.WaitUntilAsync(() => Equals(close.Content, CommandCatalog.Label("export.close")));
+            // Close has the same label before and after the copy. Only a finished
+            // export makes it the primary action and leaves Start disabled.
+            Require(!close.Classes.Contains("primary"), "The export was already marked complete before Start.");
+            Click(start);
+            await Program.WaitUntilAsync(() => close.Classes.Contains("primary") && !start.IsEnabled
+                && Equals(close.Content, CommandCatalog.Label("export.close")), FavoriteLoadTimeout);
             string[] copied = Directory.GetFiles(destination, "*", SearchOption.AllDirectories);
             Require(copied.Length == 1 && File.ReadAllBytes(copied[0]).SequenceEqual(File.ReadAllBytes(remaining.Asset.Path)),
                 "Original export lost its frozen target or changed the remaining original bytes.");
             Click(close);
-            await Program.WaitUntilAsync(() => export.IsEnabled && remove.IsEnabled);
+            await Program.WaitUntilAsync(() => !exportDialog.IsVisible && export.IsEnabled && remove.IsEnabled, FavoriteLoadTimeout);
             Console.WriteLine("SMOKE favorites: remove one of two, immediate original export, pending-action guard and frozen original bytes passed.");
         }
         finally

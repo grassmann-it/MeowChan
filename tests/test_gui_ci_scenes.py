@@ -183,10 +183,15 @@ class CollectionTests(unittest.TestCase):
         for name in names:
             self.assertEqual(gui.plan.scene_timeout(name, 180), 300)
             self.assertEqual(gui.plan.scene_timeout(name, 400), 400)
-        self.assertEqual(gui.plan.scene_timeout('reader-navigation', 180), 360)
-        self.assertEqual(gui.plan.scene_timeout('reader-navigation', 300), 360)
-        self.assertEqual(gui.plan.scene_timeout('reader-navigation', 400), 400)
         self.assertEqual(gui.plan.scene_timeout('settings-core', 180), 180)
+
+    def test_only_the_complete_reader_navigation_journey_gets_the_longer_deadline(self):
+        for default in (180, 300, 400, 480, 600):
+            with self.subTest(default=default):
+                self.assertEqual(gui.plan.scene_timeout('reader-navigation', default), max(480, default))
+                for other in gui.READER:
+                    if other != 'reader-navigation':
+                        self.assertEqual(gui.plan.scene_timeout(other, default), default)
 
     def test_split_families_are_exact_and_unsplit_modes_not_in_default(self):
         self.assertEqual(len(gui.GIF), 5)
