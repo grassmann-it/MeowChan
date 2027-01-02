@@ -699,8 +699,11 @@ internal static class SettingsChecks
             Require(Directory.Exists(Path.Combine(profile, "settings.json")), "Direct save failure replaced an unreadable settings path.");
             await AssertErrorInViewportAsync(window);
             Directory.Delete(Path.Combine(profile, "settings.json"));
-            Click(save);
-            await dialog.WaitAsync(TimeSpan.FromSeconds(5));
+            Click(await WaitForButtonAsync(window, "Save & Close"));
+            // After a failed save the settings window can still be releasing
+            // its pages after the retry has already committed the file.
+            await dialog.WaitAsync(TimeSpan.FromSeconds(30));
+            Require(!window.IsVisible, "The successfully retried settings dialog stayed open.");
             Require(config.RecheckTimer == 120 && Config.LoadConfig(profile).RecheckTimer == 120, "Direct save retry failed to commit settings.");
         }
         finally
