@@ -4210,6 +4210,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(stage.Focus());
             Press(window, Key.Space);
             await UntilAsync(downloads, () => slot.Player?.IsPlaybackRequested == false, "Space to pause the video", milliseconds: BooruTestSupport.SlowCiWaitMs);
+            // The player can acknowledge pause while the selected post is still
+            // being reconciled. The gallery command needs the current post.
+            await UntilAsync(downloads, () => !window.SessionRowsApplying && !stage.IsShowingStalePicture
+                && ReferenceEquals(stage, window.FocusManager?.GetFocusedElement()),
+                "the focused paused video and the current Downloads selection", milliseconds: BooruTestSupport.SlowCiWaitMs);
             Press(window, Key.Enter);
             await AssertGalleryAndReturn();
 

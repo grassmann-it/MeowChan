@@ -184,7 +184,7 @@ public sealed class TitleBarStatusTests : IDisposable
         {
             MainWindow window = fixture.Window;
             Config config = window.SessionHost.Config;
-            config.StatsHeaderGraph = IoStatsDisplay.HeaderGraphText;
+            await window.SessionHost.SaveViewPreferencesAsync(snapshot => snapshot.StatsHeaderGraph = IoStatsDisplay.HeaderGraphText);
             window.ApplyFooterDisplayPreferences();
             BooruReviewTestPlatform.Resize(window, 1920);
             fixture.Layout();
@@ -279,15 +279,13 @@ public sealed class TitleBarStatusTests : IDisposable
                 Click(progress);
                 Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
 
-                config.ShowTitleBarStatus = false;
-                window.ApplyFooterDisplayPreferences();
+                await SetStatusAsync(false);
                 fixture.Layout();
                 Assert.False(status.IsVisible);
                 Assert.False(progress.IsEffectivelyVisible);
                 Assert.Equal(2, footer.ColumnDefinitions.Count);
 
-                config.ShowTitleBarStatus = true;
-                window.ApplyFooterDisplayPreferences();
+                await SetStatusAsync(true);
                 fixture.Layout();
                 Assert.True(status.IsEffectivelyVisible);
                 Assert.Equal(2, footer.ColumnDefinitions.Count);
@@ -307,8 +305,7 @@ public sealed class TitleBarStatusTests : IDisposable
                 double narrowWidth = Math.Max(window.MinWidth, Math.Ceiling(chromeWidth + compactWidth + 8));
                 Assert.True(narrowWidth < MainWindow.HeaderMonitorMinimumWidth);
                 // Give the compact rate action the measured slot without competing with the status badges.
-                config.ShowTitleBarStatus = false;
-                window.ApplyFooterDisplayPreferences();
+                await SetStatusAsync(false);
                 BooruReviewTestPlatform.Resize(window, narrowWidth);
                 fixture.Layout();
                 Assert.Equal(narrowWidth, window.ClientSize.Width);
@@ -334,8 +331,7 @@ public sealed class TitleBarStatusTests : IDisposable
                 Assert.Equal(2, footer.ColumnDefinitions.Count);
                 if (compactIcon.IsEffectivelyVisible)
                     Assert.True(new Rect(header.Bounds.Size).Contains(BoundsIn(rates, header)));
-                config.ShowTitleBarStatus = true;
-                window.ApplyFooterDisplayPreferences();
+                await SetStatusAsync(true);
                 BooruReviewTestPlatform.Resize(window, 1920);
                 fixture.Layout();
                 Assert.True(status.IsEffectivelyVisible);
@@ -364,6 +360,15 @@ public sealed class TitleBarStatusTests : IDisposable
                 // Only advance the coalescer's clock. Its callback still has to run on the real dispatcher.
                 clock.Advance(TimeSpan.FromSeconds(1));
                 fixture.Layout();
+            }
+
+            async Task SetStatusAsync(bool visible)
+            {
+                // Page navigation and resizing also queue preferences. Commit this
+                // option through the same writer before measuring the resulting chrome.
+                await window.SessionHost.SaveViewPreferencesAsync(snapshot => snapshot.ShowTitleBarStatus = visible);
+                Assert.Equal(visible, config.ShowTitleBarStatus);
+                window.ApplyFooterDisplayPreferences();
             }
 
             void SetWindowField(string name, object? value) =>
