@@ -18,6 +18,7 @@ on:
           - validate
           - offline-retest
           - smoke-retest
+          - platform-retest
           - prerelease-candidate
           - stable-candidate
           - macos-diagnose
@@ -156,7 +157,8 @@ jobs:
     # Intel previously needed 75 minutes for GUI evidence. Reserve another
     # 32 minutes for native tests and 8 for finalization. ARM keeps the same
     # additional ten minutes for native tests. Portable jobs are unchanged.
-    timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 115 || matrix.os == 'macos-15' && 85 || 75 }}
+    # Windows lane A spent 36 min on setup and build before tests and GUI.
+    timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 115 || matrix.os == 'macos-15' && 85 || matrix.os == 'windows-2022' && 95 || 75 }}
     steps:
       - uses: actions/checkout@v7
         id: checkout_source
@@ -2020,13 +2022,78 @@ jobs:
       only: ${{ inputs.smoke }}
       single: true
 
+  # Fixed regression set from 53304358298. No package or candidate gate.
+  platform-retest:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'platform-retest' && inputs.scenario == 'all' && inputs.platform == 'all'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            rid: win-x64
+            scenes: reader-stability,gif-successors,gif-verified-failures,gallery-errors-retirement-clip,video-lifecycle
+          - os: macos-15-intel
+            rid: osx-x64
+            scenes: normal-core,sources-page,settings-fields-en-1
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages*.lock.json'
+      - name: Prepare disposable desktop and record revision
+        run: |
+          mkdir -p artifacts/retest
+          git rev-parse HEAD > artifacts/retest/source.txt
+          test "$(cat artifacts/retest/source.txt)" = "$GITHUB_SHA"
+          python scripts/prepare-ci-desktop.py --allow-disposable-desktop --min-work-height 960 --report artifacts/retest/desktop.json
+          python scripts/prepare-ci-desktop.py --allow-disposable-desktop --verify-only --min-work-height 960 --report artifacts/retest/verified.json
+      - name: Build affected Release projects
+        run: |
+          projects=(MeowChan.DesktopSmoke)
+          if [[ "$RUNNER_OS" == Windows ]]; then projects+=(MeowChan.DesktopTests); fi
+          for project in "${projects[@]}"; do
+            dotnet restore "tests/$project/$project.csproj" -p:Configuration=Release --locked-mode -warnaserror:NU1900
+            dotnet build "tests/$project/$project.csproj" -c Release --no-restore
+          done
+          python scripts/package-plugins.py --verify tests/MeowChan.DesktopSmoke/bin/Release/net10.0 --runtime "${{ matrix.rid }}" --development --report artifacts/retest/plugins.json
+      - name: Verify the Windows gallery, video and trash cases
+        id: windows_cases
+        if: runner.os == 'Windows'
+        run: python scripts/retest-windows-gallery.py artifacts/retest
+      - name: Exercise affected and interrupted native scenes
+        if: ${{ !cancelled() && (success() || steps.windows_cases.outcome == 'failure') }}
+        env:
+          MEOWCHAN_MAC_SCREENSHOTS: ${{ runner.os == 'macOS' && '1' || '0' }}
+          GUI_CI_SCENES: ${{ matrix.scenes }}
+        run: |
+          python scripts/run-gui-ci-scenes.py \
+            --assembly tests/MeowChan.DesktopSmoke/bin/Release/net10.0/MeowChan.DesktopSmoke.dll \
+            --allow-native-desktop --timeout "${{ runner.os == 'macOS' && '300' || '180' }}" \
+            --scenes "$GUI_CI_SCENES" --output artifacts/retest/scenes
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: platform-retest-${{ matrix.os }}-${{ github.sha }}
+          path: artifacts/retest/
+          if-no-files-found: error
+          retention-days: 14
+
   # Workflow-wide status, including ordinary full sweeps and focused retests.
   # Mode/platform-excluded jobs may skip; coverage and candidate gates above
   # remain strict and their failure/cancellation can never be hidden here.
   full-sweep-aggregate:
     name: Desktop full-sweep aggregate
     if: ${{ always() && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' }}
-    needs: [validate, validate-plan, macos-offline-gate, desktop-offline-gate, library-package, package, macos-package, package-media, linux-distribution, macos-source-candidate, current-source-inventory, ap04-upgrade, release-candidate-gate, macos-diagnose, homebrew-macos, smoke-retest]
+    needs: [validate, validate-plan, macos-offline-gate, desktop-offline-gate, library-package, package, macos-package, package-media, linux-distribution, macos-source-candidate, current-source-inventory, ap04-upgrade, release-candidate-gate, macos-diagnose, homebrew-macos, smoke-retest, platform-retest]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -2053,8 +2120,9 @@ jobs:
               fi
             fi
           fi
+          if [[ "$VALIDATE_MODE" == platform-retest ]]; then strict=platform-retest; fi
           python3 scripts/aggregate-release-gates.py needs --json-env SWEEP_NEEDS \
-            --required validate,validate-plan,macos-offline-gate,desktop-offline-gate,library-package,package,macos-package,package-media,linux-distribution,macos-source-candidate,current-source-inventory,ap04-upgrade,release-candidate-gate,macos-diagnose,homebrew-macos,smoke-retest \
+            --required validate,validate-plan,macos-offline-gate,desktop-offline-gate,library-package,package,macos-package,package-media,linux-distribution,macos-source-candidate,current-source-inventory,ap04-upgrade,release-candidate-gate,macos-diagnose,homebrew-macos,smoke-retest,platform-retest \
             --allow-skipped --require-success "$strict" --report artifacts/full-sweep-aggregate.json
       - uses: actions/upload-artifact@v7
         if: always()

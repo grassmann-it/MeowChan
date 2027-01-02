@@ -83,7 +83,7 @@ class AP04CandidateWorkflowTests(unittest.TestCase):
 
         workflow = CandidateWorkflowFixtures()
         timeout = re.search(r'^    timeout-minutes: (.+)$', JOBS['validate'], re.M)[1]
-        platform_budgets = {'macos-15-intel': 115, 'macos-15': 85, 'windows-2022': 75,
+        platform_budgets = {'macos-15-intel': 115, 'macos-15': 85, 'windows-2022': 95,
                             'ubuntu-24.04': 75, 'ubuntu-24.04-arm': 75}
         for platform, expected in platform_budgets.items():
             with self.subTest(platform=platform):

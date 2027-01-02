@@ -357,6 +357,43 @@ class OfflineRetestTests(unittest.TestCase):
             ran = predicate(expr, "workflow_dispatch", "smoke-retest", "all", False, "Linux", "X64")
             self.assertEqual(job in {"smoke-retest", "full-sweep-aggregate"}, ran, job)
 
+    def test_platform_retest_is_isolated_and_requires_both_platforms(self):
+        for job, expr in job_conditions().items():
+            ran = predicate(expr, "workflow_dispatch", "platform-retest", "all", False, "Windows", "X64")
+            self.assertEqual(job in {"platform-retest", "full-sweep-aggregate"}, ran, job)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        block = workflow.split("\n  platform-retest:\n", 1)[1].split("\n  full-sweep-aggregate:", 1)[0]
+        self.assertEqual(re.findall(r"^          - os: (.+)$", block, re.M), ["windows-2022", "macos-15-intel"])
+        self.assertNotIn("continue-on-error", block)
+        self.assertIn("strict=platform-retest", workflow)
+        self.assertIn("fail-fast: false", block)
+        self.assertIn("scripts/retest-windows-gallery.py", block)
+        self.assertIn('--scenes "$GUI_CI_SCENES"', block)
+        for group in re.findall(r"^            scenes: (.+)$", block, re.M):
+            names = group.split(",")
+            self.assertEqual(len(names), len(set(names)))
+            self.assertTrue(set(names) <= set(balance.scenes.full_scene_inventory()))
+
+    def test_windows_retest_requires_every_parameter_and_no_skips(self):
+        import io
+        import xml.etree.ElementTree as ET
+        retest = load("windows_gallery", "retest-windows-gallery.py")
+        root = ET.Element("TestRun")
+        for name in retest.CASES:
+            ET.SubElement(root, "UnitTestResult", testName=retest.PREFIX + name, outcome="Passed")
+        self.assertEqual(len(root), 8)
+        retest.verify(io.BytesIO(ET.tostring(root)))
+        for outcome in ("Failed", "NotExecuted"):
+            root[0].set("outcome", outcome)
+            with self.assertRaises(ValueError):
+                retest.verify(io.BytesIO(ET.tostring(root)))
+        root.remove(root[0])
+        with self.assertRaises(ValueError):
+            retest.verify(io.BytesIO(ET.tostring(root)))
+        root.append(root[0])
+        with self.assertRaises(ValueError):
+            retest.verify(io.BytesIO(ET.tostring(root)))
+
     def test_candidate_modes_keep_complete_requirements(self):
         for mode in ("prerelease-candidate", "stable-candidate"):
             required = compute.required_steps("workflow_dispatch", mode, "all", "lane-a", "Linux", "X64")

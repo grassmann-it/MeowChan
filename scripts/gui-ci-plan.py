@@ -44,7 +44,14 @@ def scenes_for(required, shard, workers=8, *, timeout=180):
     secondary_end = 1 + (workers - 1) * 5
     if shard == 1:
         return required[:1] + required[secondary_end:]
-    return required[shard - 1:secondary_end:workers - 1]
+    # Worker 3 also runs preference startup and the tray lifecycle. Give
+    # the longer English matrix to worker 4 without moving other scenes.
+    secondary = list(required[1:secondary_end])
+    if 'settings-fields-en-1' in secondary and 'settings-fields-en-2' in secondary:
+        first = secondary.index('settings-fields-en-1')
+        second = secondary.index('settings-fields-en-2')
+        secondary[first], secondary[second] = secondary[second], secondary[first]
+    return secondary[shard - 2::workers - 1]
 
 
 def scene_timeout(name, default):
@@ -52,8 +59,8 @@ def scene_timeout(name, default):
         # This one process also checks favorites, quote history and every toolbar
         # layout. A successful single-core run took nearly six minutes to close.
         return max(480, default)
-    if name == 'settings-fields-de-1':
-        # The Intel Mac reached field 20 of 22 after 300 seconds.
+    if name in ('settings-fields-de-1', 'settings-fields-en-1'):
+        # The Intel Mac reached fields 20 (DE) and 19 (EN) of 22 in 300 s.
         return max(420, default)
     if name.startswith('settings-fields-'):
         # These complete field matrices exceed 180 s on Windows and Linux ARM64.
@@ -80,7 +87,7 @@ def budgets(required, shard, runner_os, scenario='all', *, workers=None, runner_
     audio = sum(45 for name in scenes if runner_os == 'Linux' and name.startswith('gallery-errors-'))
     declared = apps + dedicated_seconds + offline
     limit = (66 if mac else 73) * 60
-    job_minutes = (115 if runner_arch == 'X64' else 85) if mac else 75
+    job_minutes = (115 if runner_arch == 'X64' else 85) if mac else (95 if runner_os == 'Windows' else 75)
     return dict(scene_app_seconds=apps, dedicated_app_seconds=dedicated_seconds,
                 offline_step_seconds=offline, declared_app_plus_offline_seconds=declared,
                 app_plus_offline_limit_seconds=limit, app_plus_offline_fits=declared <= limit,

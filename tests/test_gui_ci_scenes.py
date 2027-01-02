@@ -181,7 +181,7 @@ class CollectionTests(unittest.TestCase):
         names = [name for name in gui.NORMAL if name.startswith('settings-fields-')]
         self.assertEqual(len(names), 4)
         for name in names:
-            minimum = 420 if name == 'settings-fields-de-1' else 300
+            minimum = 420 if name in ('settings-fields-de-1', 'settings-fields-en-1') else 300
             for default in (180, 300, 400, 480):
                 self.assertEqual(gui.plan.scene_timeout(name, default), max(default, minimum))
         self.assertEqual(gui.plan.scene_timeout('settings-core', 180), 180)
@@ -260,7 +260,7 @@ class NativeShardTests(unittest.TestCase):
         required = gui.full_scene_inventory()
         for runner_os, arch, workers, job_minutes, limit_minutes in (
                 ('Linux', 'X64', 5, 75, 73), ('Linux', 'ARM64', 5, 75, 73),
-                ('Windows', 'X64', 5, 75, 73), ('macOS', 'ARM64', 8, 85, 66),
+                ('Windows', 'X64', 5, 95, 73), ('macOS', 'ARM64', 8, 85, 66),
                 ('macOS', 'X64', 8, 115, 66)):
             with self.subTest(runner_os=runner_os, arch=arch):
                 groups = [self.plan.scenes_for(required, shard, workers) for shard in range(1, workers + 1)]
