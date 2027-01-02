@@ -20,6 +20,7 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private const int InspectorPostMediaRetryDelayMs = 1000;
+    internal TimeProvider InspectorPostMediaClock { get; init; } = TimeProvider.System;
     private const int InspectorPostMediaRefreshCooldownMs = 5000;
     private const int InspectorPostSkeletonDelayMs = 100;
     private readonly record struct InspectorPostStamp(InspectorCaptureStamp Capture, CompiledPostFilters Filters,
@@ -313,7 +314,7 @@ public partial class MainWindow
             {
                 if (attempt != 0)
                 {
-                    await Task.Delay(InspectorPostMediaRetryDelayMs, token);
+                    await Task.Delay(TimeSpan.FromMilliseconds(InspectorPostMediaRetryDelayMs), InspectorPostMediaClock, token);
                     if (!Current() || _inspectorRequestedPostMedia != media) return;
                 }
 

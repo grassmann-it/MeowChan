@@ -59,7 +59,10 @@ public sealed class InspectorPostThumbnailRecoveryTests
             using HttpClient client = new(transport, disposeHandler: false);
             await using DesktopSessionHost host = new(profile.Path, [new FourChanImageBoard(client)],
                 updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
-            await using MainWindow window = new(host) { Classes = { MotionPolicy.OffClass } };
+            // Hold the single retry until the first bitmap is actually on screen.
+            // A slow first layout can otherwise outlast the entire retry interval.
+            IoManualClock retryClock = new(DateTimeOffset.UnixEpoch);
+            await using MainWindow window = new(host) { Classes = { MotionPolicy.OffClass }, InspectorPostMediaClock = retryClock };
             DownloadWindowFixture downloads = new(window, host);
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
@@ -89,10 +92,15 @@ public sealed class InspectorPostThumbnailRecoveryTests
             object? posts = recent.ItemsSource;
             ThreadRow before = Assert.IsType<ThreadRow>(downloads.Threads.SelectedItem);
             var media = (before.Snapshot.DownloadDirectory, before.CompletedMedia, before.Snapshot.CompletedMedia);
+            Assert.Equal(1, retryClock.ActiveTimers);
             long readsBeforeRecovery = window.InspectorReads.ManifestReads;
+            retryClock.Advance(TimeSpan.FromMilliseconds(999));
+            Assert.Equal(1, retryClock.ActiveTimers);
 
             Directory.Move(offline, reply.Directory);
             Assert.True(File.Exists(reply.Asset.Path));
+            retryClock.Advance(TimeSpan.FromMilliseconds(1));
+            Assert.Equal(0, retryClock.ActiveTimers);
             try
             {
                 await BooruTestSupport.WaitAsync(() =>
@@ -108,6 +116,7 @@ public sealed class InspectorPostThumbnailRecoveryTests
                     $"Reply {reply.Asset.AssetId} was restored. Manifest reads: {readsBeforeRecovery} before restore, " +
                     $"{window.InspectorReads.ManifestReads} after restore. Same posts: {ReferenceEquals(posts, recent.ItemsSource)}.", error);
             }
+            Assert.True(window.InspectorReads.ManifestReads > readsBeforeRecovery);
             Assert.Same(posts, recent.ItemsSource);
             ThreadRow after = Assert.IsType<ThreadRow>(downloads.Threads.SelectedItem);
             Assert.Equal(watch, after.WatchId);
