@@ -629,7 +629,9 @@ internal sealed class CoreProcessProbe(Type testClass, string childMethod, TimeS
 {
     private const string RootVariable = "MEOWCHAN_CORE_PROCESS_PROBE_ROOT";
     private const string TestVariable = "MEOWCHAN_CORE_PROCESS_PROBE_TEST";
-    private static readonly TimeSpan StartupLimit = TimeSpan.FromSeconds(60);
+    // On hosted Windows the nested VSTest host can take more than a minute
+    // to signal ready. The operation still runs against its own child timestamp.
+    private static readonly TimeSpan StartupLimit = TimeSpan.FromSeconds(OperatingSystem.IsWindows() ? 120 : 60);
     private static readonly TimeSpan SetupLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ExitLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ReapLimit = TimeSpan.FromSeconds(10);
