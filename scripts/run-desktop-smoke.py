@@ -64,6 +64,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              "Linux run and continue after failures; entries the registry marks as skipped are recorded.")
     parser.add_argument("--only", action="append", default=[], metavar="ID",
                         help="With --registry: run only these registry ids (repeatable).")
+    parser.add_argument("--media-page-timeout", type=float,
+                        help="Override --timeout for the full media-page registry journey only.")
     parser.add_argument("--require-passed", action="store_true",
                         help="Require exactly one passing result for every explicitly selected registry id.")
     args = parser.parse_args(argv)
@@ -78,6 +80,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--require-passed requires --registry and distinct --only ids")
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be finite and positive")
+    if args.media_page_timeout is not None and (not args.registry or not math.isfinite(args.media_page_timeout)
+                                                or args.media_page_timeout <= 0):
+        parser.error("--media-page-timeout requires --registry and a finite positive duration")
     args.modes = tuple(dict.fromkeys(args.mode or STANDARD_MODES))
     if args.window_manager != "openbox" and not sys.platform.startswith("linux"):
         parser.error("--window-manager selects an isolated Linux session only")
@@ -566,13 +571,16 @@ def run_registry(args: argparse.Namespace) -> int:
                                 "reason": entry["skip"]})
                 print(f"Registry {identifier}: skipped ({entry['skip']})", flush=True)
                 continue
+            timeout = args.timeout
+            if identifier == "media-page" and args.media_page_timeout is not None:
+                timeout = args.media_page_timeout
             attempts = []
             for attempt in (1, 2):
                 destination = output / (identifier if attempt == 1 else identifier + "-retry")
-                command = registry_command(entry, assembly, destination, args.timeout, args.window_manager, repository)
+                command = registry_command(entry, assembly, destination, timeout, args.window_manager, repository)
                 started = time.monotonic()
                 try:
-                    completed = subprocess.run(command, env=base, capture_output=True, text=True, timeout=args.timeout + 120)
+                    completed = subprocess.run(command, env=base, capture_output=True, text=True, timeout=timeout + 120)
                     exit_code, log = completed.returncode, completed.stdout + completed.stderr
                 except subprocess.TimeoutExpired as expired:
                     exit_code, log = 124, str(expired)

@@ -56,6 +56,26 @@ class FullSweepTests(unittest.TestCase):
                 self.assertTrue(all(row["status"] == "skipped" for row in report["results"][1:]))
                 self.assertFalse(report["passed"])
 
+    def test_media_page_budget_covers_the_child_and_parent_only_for_the_full_journey(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            assembly = Path(tmp) / "fake.dll"
+            assembly.touch()
+            ids = ["media-page", "media-page-booru-captures", "tagging-page"]
+            entries = [dict(id=name, mode="normal", scenario="normal+" + name,
+                            environment=[], error=None, skip=None) for name in ids]
+            with patch.object(runner.sys, "platform", "linux"):
+                args = runner.parse_args(["--assembly", str(assembly), "--output", str(Path(tmp) / "output"),
+                                          "--registry", "--require-passed", "--timeout", "300",
+                                          "--media-page-timeout", "480", *("--only=" + name for name in ids)])
+            with patch.object(runner, "registry_entries", return_value=entries), \
+                    patch.object(runner, "registry_command", return_value=["fake"]) as command, \
+                    patch.object(runner.subprocess, "run", return_value=SimpleNamespace(
+                        returncode=0, stdout="", stderr="")) as run, \
+                    patch.object(runner, "child_result", return_value=dict(child_passed=True)):
+                self.assertEqual(0, runner.run_registry(args))
+            self.assertEqual([480, 300, 300], [call.args[3] for call in command.call_args_list])
+            self.assertEqual([600, 420, 420], [call.kwargs["timeout"] for call in run.call_args_list])
+
     def test_registry_launch_failure_and_timeout_do_not_abort_next_scene(self):
         for failure, exit_code in ((OSError("fake scene launch denied"), 127),
                                    (subprocess.TimeoutExpired("fake", 1), 124)):

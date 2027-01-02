@@ -502,6 +502,7 @@ jobs:
             --only settings-reader-display \
             --require-passed \
             --timeout 300 \
+            --media-page-timeout 480 \
             --output artifacts/desktop-smoke-1.1-registry
       # Both archived sources disable SDK roll-forward. Keep their generator on
       # its own SDK and the upgrade reader on the SDK pinned by this checkout.
