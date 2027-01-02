@@ -1451,11 +1451,17 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (_terminalRetirement || !_nativeOverlayActive || TopLevel.GetTopLevel(_nativeVideoOverlay) is not Window overlay) return;
         BindNativeShortcutWindow(overlay);
         if (overlay.ActualTransparencyLevel == WindowTransparencyLevel.Transparent) return;
+        // The filmstrip or the picture can already own the keyboard in this
+        // window. Moving its controls and hiding it retires that focus scope.
+        bool returnFocus = overlay.IsActive || _nativeVideoOverlay.IsKeyboardFocusWithin;
         _nativeOverlayUnsupported = true;
         _nativeOverlayWindow = overlay;
         UseNativeVideoOverlay(false);
         SetVideoFallbackLayout(true);
         overlay.Hide();
+        // Keep any pending entry request. The normal entry policy waits for
+        // activation and leaves dialogs, editors and intervening focus alone.
+        if (returnFocus && _entryFocus == null) RequestEntryFocus(null);
     }
 
     private void SetVideoFallbackLayout(bool fallback)

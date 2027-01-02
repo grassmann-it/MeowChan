@@ -998,18 +998,45 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     private static async Task EscapeVideoGalleryAsync(MainWindow window, DownloadWindowFixture downloads,
         ContentControl gallery, GalleryEntryKey? expected = null)
     {
-        Window? target = null;
-        await UntilAsync(downloads, () =>
+        Window? previous = null;
+        try
         {
-            if (!gallery.IsVisible || gallery.Content is not GalleryViewer viewer
-                || viewer.CurrentEntry is not { Kind: SavedMediaKind.Video } entry
-                || (expected != null && entry.EntryKey != expected)) return false;
-            ContextGestures.CommitRender(window);
-            target = ContextGestures.FocusedGalleryWindow(window, viewer);
-            return target != null;
-        }, "keyboard focus in the selected video gallery or its native overlay", milliseconds: BooruTestSupport.SlowCiWaitMs);
-        ContextGestures.PressGalleryEscape(window, Assert.IsAssignableFrom<Window>(target));
+            await UntilAsync(downloads, () =>
+            {
+                ContextGestures.CommitRender(window);
+                if (!gallery.IsVisible || gallery.Content is not GalleryViewer viewer
+                    || viewer.CurrentEntry is not { Kind: SavedMediaKind.Video } entry
+                    || (expected != null && entry.EntryKey != expected)
+                    || viewer.GetVisualDescendants().OfType<GalleryVideoPlayer>().SingleOrDefault()
+                        ?.InspectPlaybackLifecycle().Generation is not > 0)
+                {
+                    previous = null;
+                    return false;
+                }
+                // Attaching the Windows video surface can transfer focus or
+                // retire the temporary overlay on the next dispatcher turn.
+                Window? target = ContextGestures.FocusedGalleryWindow(window, viewer);
+                if (target == null || !ReferenceEquals(target, previous))
+                {
+                    previous = target;
+                    return false;
+                }
+                ContextGestures.PressGalleryEscape(window, target);
+                return true;
+            }, "keyboard focus in the selected video gallery or its native overlay", milliseconds: BooruTestSupport.SlowCiWaitMs);
+        }
+        catch (TimeoutException error)
+        {
+            var viewer = gallery.Content as GalleryViewer;
+            throw new TimeoutException($"Gallery visible={gallery.IsVisible}, entry={viewer?.CurrentEntry?.Kind}, " +
+                $"focused={viewer?.IsKeyboardFocusWithin}, owner active={window.IsActive}, " +
+                $"focus={window.FocusManager?.GetFocusedElement()?.GetType().Name}, " +
+                $"active overlays={window.OwnedWindows.Count(w => w.IsActive && viewer?.OwnsOverlayWindow(w) == true)}.", error);
+        }
         downloads.Layout();
+        Assert.False(gallery.IsVisible, "The focused gallery did not close on a single Escape.");
+        await window.GalleryCleanupTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+        Assert.Null(gallery.Content);
     }
 
     private static async Task<(InspectorMediaGrid Grid, MediaStageBar Bar)> OpenStageBarAsync(DownloadWindowFixture downloads)
@@ -4284,7 +4311,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.Equal(Texts.T("detail.stageVideoHint"), AutomationProperties.GetHelpText(stage));
 
             await ClickStageControlAsync(window, downloads, slot.Activator);
-            await UntilAsync(downloads, () => slot.Player?.IsPlaybackRequested == true, "direct playback from the center button", milliseconds: BooruTestSupport.SlowCiWaitMs);
+            await UntilAsync(downloads, () => slot.Player is { IsPlaybackRequested: true, CanSeekNow: true },
+                "direct playback from the center button", milliseconds: BooruTestSupport.SlowCiWaitMs);
             Assert.False(gallery.IsVisible);
             Assert.True(stage.Focus());
             Press(window, Key.Space);

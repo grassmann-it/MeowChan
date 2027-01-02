@@ -309,6 +309,33 @@ public sealed class GalleryControlsHandleTests
     }, overlayPopups: false);
 
     [Fact]
+    public void RetiringAnOpaqueVideoOverlayReturnsKeyboardFocusToTheGallery() => WithGallery((viewer, owner, _) =>
+    {
+        var surface = Assert.IsType<NativeVideoOverlayRoot>(Field("_nativeVideoOverlay").GetValue(viewer));
+        Window overlay = new() { Width = 800, Height = 600, Content = surface, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            overlay.Show(owner);
+            overlay.PlatformImpl!.Activated?.Invoke();
+            Field("_nativeOverlayActive").SetValue(viewer, true);
+            Invoke(viewer, "ApplyOverlayPlacement");
+            Layout(overlay);
+            Assert.NotEqual(WindowTransparencyLevel.Transparent, overlay.ActualTransparencyLevel);
+            Assert.True(surface.Focus(NavigationMethod.Tab));
+            Assert.Same(overlay, ContextGestures.FocusedGalleryWindow(owner, viewer));
+
+            Invoke(viewer, "CheckNativeOverlayTransparency");
+            Assert.False(overlay.IsVisible);
+            Assert.False(viewer.OwnsOverlayWindow(overlay));
+            owner.PlatformImpl!.Activated?.Invoke();
+            Layout(owner);
+            Assert.Same(owner, ContextGestures.FocusedGalleryWindow(owner, viewer));
+            Assert.True(viewer.IsKeyboardFocusWithin);
+        }
+        finally { overlay.Close(); }
+    }, overlayPopups: false);
+
+    [Fact]
     public void SeparateVideoOverlayRootRoutesMotionAndKeysToTheSameHandleState() => WithGallery((viewer, owner, _) =>
     {
         var surface = Assert.IsType<NativeVideoOverlayRoot>(Field("_nativeVideoOverlay").GetValue(viewer));
