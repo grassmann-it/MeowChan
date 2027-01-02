@@ -165,7 +165,10 @@ internal static class MediaInteractionSmokeHelpers
     internal static Task MoveInGalleryAsync(MediaNativeInput native, GalleryViewer viewer, Control presentation, double horizontal) =>
         native.MoveAsync(() => Task.FromResult(TopLevel.GetTopLevel(presentation) is Window root
                 && !ReferenceEquals(root, TopLevel.GetTopLevel(viewer)) ? (Control)root : viewer),
-            surface => Task.FromResult<Point?>(new Point(surface.Bounds.Width * horizontal, surface.Bounds.Height * .35)),
+            // Use the middle of the picture on macOS. In the upper band Quartz
+            // moved the cursor but the gallery received only one of the two points.
+            surface => Task.FromResult<Point?>(new Point(surface.Bounds.Width * horizontal,
+                surface.Bounds.Height * (OperatingSystem.IsMacOS() ? .50 : .35))),
             requireEnabled: false);
 
     /// <summary>Reveal auto-hidden controls with real motion in their current native presentation.</summary>
