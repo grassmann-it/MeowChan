@@ -131,6 +131,7 @@ public sealed class VideoPosterCacheTests
     [Fact]
     public async Task OriginalChangedWhileWaitingCannotAuthorizeAStalePoster()
     {
+        VideoPosterAttemptDiagnostics diagnostics = new();
         using TempDirectory temp = new();
         var (manifest, asset) = await ManifestAsync(temp.Path);
         string cache = Path.Combine(temp.Path, "cache"); Directory.CreateDirectory(cache);
@@ -140,6 +141,7 @@ public sealed class VideoPosterCacheTests
         TaskCompletionSource<Task> waitStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         VideoPosterCacheTestSeam seam = new()
         {
+            Diagnostics = diagnostics,
             NativeGateWaitStarted = wait => waitStarted.TrySetResult(wait),
             Decoder = async (verified, token) =>
             {
@@ -154,24 +156,34 @@ public sealed class VideoPosterCacheTests
 
         SemaphoreSlim gate = VideoPosterCache.NativeDecodeGate;
         await gate.WaitAsync();
-        bool released = false;
+        Task<byte[]?>? request = null;
         try
         {
-            Task<byte[]?> request = VideoPosterCache.GetPngAsync(manifest, asset, cache, CancellationToken.None,
-                testSeam: seam);
-            Task gateWait = await waitStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            request = VideoPosterCache.GetPngAsync(manifest, asset, cache, CancellationToken.None,
+                testSeam: seam, joinWorker: true);
+            Task gateWait = await waitStarted.Task.WaitAsync(TimeSpan.FromSeconds(12));
             Assert.False(gateWait.IsCompleted);
             // The cache file appears while the request is actually waiting. It is stale once the recorded original changes.
             await File.WriteAllBytesAsync(cached, png);
             string replacement = asset.Path + ".replacement";
             await File.WriteAllBytesAsync(replacement, new byte[] { 9, 8, 7, 6 });
             File.Move(replacement, asset.Path, overwrite: true);
-            gate.Release(); released = true;
-            Assert.Null(await request.WaitAsync(TimeSpan.FromSeconds(2)));
-            Assert.Equal(0, decodeCalls);
-            Assert.Equal(png, await File.ReadAllBytesAsync(cached));
+            Assert.False(gateWait.IsCompleted);
         }
-        finally { if (!released) gate.Release(); }
+        finally
+        {
+            // A failed assertion must not race temporary directory deletion against
+            // a still-open verified stream. Keep the product's 12 s worker limit.
+            gate.Release();
+            if (request != null) await request.WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        Assert.Null(await request);
+        Assert.Equal("verify cached original", diagnostics.CachePhase);
+        // The replacement has the same length but a different checksum. A null
+        // result from cancellation, I/O failure or a timeout is not this proof.
+        Assert.StartsWith(nameof(InvalidDataException) + ": ", diagnostics.Failure, StringComparison.Ordinal);
+        Assert.Equal(0, decodeCalls);
+        Assert.Equal(png, await File.ReadAllBytesAsync(cached));
     }
 
     [Fact]

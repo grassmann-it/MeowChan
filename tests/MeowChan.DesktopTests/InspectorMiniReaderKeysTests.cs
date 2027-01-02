@@ -270,7 +270,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: { } entry }
                 && entry.EntryKey == expected.EntryKey, "the gallery at the current attachment");
             Press(window, Key.Escape);
-            await UntilAsync(downloads, () => !gallery.IsVisible, "the closed gallery");
+            await UntilAsync(downloads, () => !gallery.IsVisible && gallery.Content == null, "the closed gallery");
+            await window.GalleryCleanupTask.WaitAsync(BooruComponentDispatcher.Cancellation);
 
             downloads.SelectInspectorTab("InspectorMediaTab");
             InspectorMediaGrid tiles = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
@@ -296,7 +297,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: { } entry }
                 && entry.EntryKey == expected.EntryKey, "the tile opening the same attachment as the post action");
             Press(window, Key.Escape);
-            await UntilAsync(downloads, () => !gallery.IsVisible, "the closed tile gallery");
+            await UntilAsync(downloads, () => !gallery.IsVisible && gallery.Content == null, "the closed tile gallery");
+            await window.GalleryCleanupTask.WaitAsync(BooruComponentDispatcher.Cancellation);
 
             tiles.ScrollIntoView(index);
             downloads.Layout();
@@ -312,13 +314,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             TabControl previewTabs = downloads.Find<TabControl>("InspectorPreviewTabs");
             await UntilAsync(downloads, () => ReferenceEquals(previewTabs.SelectedItem, downloads.Find<TabItem>("InspectorPostTab"))
                 && recent.IsPostExpanded("104") && recent.ContainerFromIndex(Index(recent, "104")) is ListBoxItem { IsFocused: true } row
-                && IsVisibleInPostViewport(recent, row), "the tile's post in the Downloads dock");
+                && IsVisibleInPostViewport(recent, row) && !recent.DecodePaused && !window.SessionRowsApplying
+                && Part<Button>(row, "RecentPostGallery") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true },
+                "the tile's post and its gallery action in the Downloads dock");
             Assert.False(reader.IsVisible);
             Part<Button>(Row(recent, "104"), "RecentPostGallery").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: { } entry }
                 && entry.EntryKey == expected.EntryKey, "the attachment carried from the tile to the post");
             Press(window, Key.Escape);
-            await UntilAsync(downloads, () => !gallery.IsVisible, "the closed gallery after opening from the post");
+            await UntilAsync(downloads, () => !gallery.IsVisible && gallery.Content == null, "the closed gallery after opening from the post");
+            await window.GalleryCleanupTask.WaitAsync(BooruComponentDispatcher.Cancellation);
             Part<Button>(Row(recent, "104"), "RecentPostRead").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(downloads, () => reader.IsVisible && readerPosts.SelectedItem is ArchivePostRow { Id: "104" },
                 "the post action opening the reader");
@@ -966,6 +971,20 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     private static Task UntilAsync(DownloadWindowFixture downloads, Func<bool> condition, string what, int milliseconds = 5000) =>
         BooruTestSupport.WaitAsync(() => { downloads.Layout(); return condition(); }, what, milliseconds);
 
+    private static Task UntilSavedAsync(DownloadWindowFixture downloads, string profile, Func<Config, bool> matches, string what) =>
+        UntilAsync(downloads, () =>
+        {
+            Config saved;
+            try { saved = Config.LoadConfig(profile); }
+            // A Windows writer can own the file between the gesture and publication.
+            // Only a sharing violation means we have no snapshot to check yet.
+            catch (IOException error) when (OperatingSystem.IsWindows() && error.HResult == unchecked((int)0x80070020))
+            {
+                return false;
+            }
+            return matches(saved);
+        }, what);
+
     private static void Press(MainWindow window, Key key, KeyModifiers modifiers = KeyModifiers.None)
     {
         RawInputModifiers raw = (RawInputModifiers)modifiers;
@@ -974,6 +993,27 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
+    }
+
+    private static async Task EscapeVideoGalleryAsync(MainWindow window, DownloadWindowFixture downloads,
+        ContentControl gallery, GalleryEntryKey? expected = null)
+    {
+        Window? target = null;
+        await UntilAsync(downloads, () =>
+        {
+            if (!gallery.IsVisible || gallery.Content is not GalleryViewer viewer
+                || viewer.CurrentEntry is not { Kind: SavedMediaKind.Video } entry
+                || (expected != null && entry.EntryKey != expected)) return false;
+            ContextGestures.CommitRender(window);
+            target = ContextGestures.FocusedGalleryWindow(window, viewer);
+            return target != null;
+        }, "keyboard focus in the selected video gallery or its native overlay", milliseconds: BooruTestSupport.SlowCiWaitMs);
+        Window input = Assert.IsAssignableFrom<Window>(target);
+        input.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        // The key press may retire the overlay before key release.
+        Window release = input.IsVisible && input.IsActive ? input : window;
+        release.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        downloads.Layout();
     }
 
     private static async Task<(InspectorMediaGrid Grid, MediaStageBar Bar)> OpenStageBarAsync(DownloadWindowFixture downloads)
@@ -1855,12 +1895,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             int expectedRight = Config.InspectorStagePercentMinimum + 2 * StageKeyStep(mediaContent.Bounds.Height);
             Assert.Equal(DockStageMetrics.StackedStageWeight(mediaContent.Bounds.Height, expectedRight), mediaContent.RowDefinitions[0].Height.Value, 3);
             await UntilAsync(downloads, () => stageHost.Bounds.Height > smallerRightHeight, "the stage to grow again after Down");
-            await UntilAsync(downloads, () =>
-            {
-                Config saved = Config.LoadConfig(profile);
-                return saved.InspectorStageStackedPercent == expectedRight
-                    && saved.InspectorStageBottomPercent == Config.InspectorStageBottomPercentDefault;
-            }, "the saved right stage divider share without touching bottom");
+            await UntilSavedAsync(downloads, profile, saved => saved.InspectorStageStackedPercent == expectedRight
+                    && saved.InspectorStageBottomPercent == Config.InspectorStageBottomPercentDefault,
+                "the saved right stage divider share without touching bottom");
 
             await window.SessionHost.SaveViewPreferencesAsync(config =>
             {
@@ -1882,21 +1919,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             int expectedBottom = Config.InspectorStageBottomPercentDefault - 2 * StageKeyStep(mediaContent.Bounds.Width);
             Assert.Equal(expectedBottom, mediaContent.ColumnDefinitions[2].Width.Value, 0);
             await UntilAsync(downloads, () => stageHost.Bounds.Width < bottomWidth, "the reduced bottom stage width");
-            await UntilAsync(downloads, () =>
-            {
-                Config saved = Config.LoadConfig(profile);
-                return saved.InspectorStageStackedPercent == expectedRight
-                    && saved.InspectorStageBottomPercent == expectedBottom && saved.InspectorStageBottomPercentManual;
-            }, "independent right and bottom divider shares persisted in profile");
+            await UntilSavedAsync(downloads, profile, saved => saved.InspectorStageStackedPercent == expectedRight
+                    && saved.InspectorStageBottomPercent == expectedBottom && saved.InspectorStageBottomPercentManual,
+                "independent right and bottom divider shares persisted in profile");
 
             grip.ResetRequested!();
             Assert.Equal(Config.InspectorStageBottomPercentDefault, mediaContent.ColumnDefinitions[2].Width.Value, 0);
-            await UntilAsync(downloads, () =>
-            {
-                Config saved = Config.LoadConfig(profile);
-                return saved.InspectorStageStackedPercent == expectedRight
-                    && saved.InspectorStageBottomPercent == Config.InspectorStageBottomPercentDefault && !saved.InspectorStageBottomPercentManual;
-            }, "the saved bottom reset with the right share preserved");
+            await UntilSavedAsync(downloads, profile, saved => saved.InspectorStageStackedPercent == expectedRight
+                    && saved.InspectorStageBottomPercent == Config.InspectorStageBottomPercentDefault && !saved.InspectorStageBottomPercentManual,
+                "the saved bottom reset with the right share preserved");
 
             await window.SessionHost.SaveViewPreferencesAsync(config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right);
             window.PlatformImpl!.Resize(new Size(1440, 920), WindowResizeReason.User);
@@ -2379,11 +2410,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
         // A hidden host retains the old video until native playback has stopped.
         await ClickStagePictureAsync(window, downloads, stage, slot, () => stage.Frame, 0.5);
-        await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer viewer
-            && viewer.CurrentEntry?.EntryKey == selected.EntryKey && viewer.IsKeyboardFocusWithin,
-            "the focused gallery at the clicked stage video", milliseconds: BooruTestSupport.SlowCiWaitMs);
-        ContextGestures.CommitRender(window);
-        Press(window, Key.Escape);
+        await EscapeVideoGalleryAsync(window, downloads, gallery, selected.EntryKey);
         await UntilAsync(downloads, () => !gallery.IsVisible && gallery.Content == null
             && slot.Player?.TransportControl.IsEffectivelyVisible == true,
             "the video and transport returning after gallery close", milliseconds: BooruTestSupport.SlowCiWaitMs);
@@ -3135,13 +3162,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             grip.ResizeMoved!(10000);
             grip.ResizeCompleted!();
             Assert.Equal(DockStageMetrics.StackedStageWeight(mediaContent.Bounds.Height, Config.InspectorStagePercentMaximum), mediaContent.RowDefinitions[0].Height.Value, 3);
-            await UntilAsync(downloads, () => Config.LoadConfig(profile).InspectorStageStackedPercent == Config.InspectorStagePercentMaximum,
+            await UntilSavedAsync(downloads, profile, saved => saved.InspectorStageStackedPercent == Config.InspectorStagePercentMaximum,
                 "clamped maximum right stage percent persisted after drag");
 
             Assert.True(grip.Focus(NavigationMethod.Tab));
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Home });
             Assert.Equal(DockStageMetrics.StackedStageWeight(mediaContent.Bounds.Height, Config.InspectorStagePercentMinimum), mediaContent.RowDefinitions[0].Height.Value, 3);
-            await UntilAsync(downloads, () => Config.LoadConfig(profile).InspectorStageStackedPercent == Config.InspectorStagePercentMinimum,
+            await UntilSavedAsync(downloads, profile, saved => saved.InspectorStageStackedPercent == Config.InspectorStagePercentMinimum,
                 "clamped minimum right stage percent persisted after Home");
 
             // Stopping the stage directly must hide both host and divider grip.
@@ -3650,7 +3677,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.Equal(100 - expectedWider, mediaContent.ColumnDefinitions[0].Width.Value, 0);
             await UntilAsync(downloads, () => stageHost.Bounds.Width > initialStageWidth,
                 "the widened right-side stage after Left arrow");
-            await UntilAsync(downloads, () => Config.LoadConfig(profile).InspectorStageRightPercent == expectedWider,
+            await UntilSavedAsync(downloads, profile, saved => saved.InspectorStageRightPercent == expectedWider,
                 "the persisted widened right stage share");
 
             grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
@@ -4224,11 +4251,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
             async Task AssertGalleryAndReturn()
             {
-                await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer
-                    { CurrentEntry.Kind: SavedMediaKind.Video, IsKeyboardFocusWithin: true },
-                    "the focused gallery at the stage video", milliseconds: BooruTestSupport.SlowCiWaitMs);
-                ContextGestures.CommitRender(window);
-                Press(window, Key.Escape);
+                await EscapeVideoGalleryAsync(window, downloads, gallery);
                 await UntilAsync(downloads, () => !gallery.IsVisible && gallery.Content == null && stage.IsEffectivelyVisible,
                     "return to the stage after retiring the video", milliseconds: BooruTestSupport.SlowCiWaitMs);
             }
@@ -4778,6 +4801,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                     long createdBefore = controller.Created;
                     Assert.True(createdBefore > controller.Released);
 
+                    // Closing a native menu can leave the compact controls hidden.
+                    // Enter the picture first so the real pointer can reveal the bar
+                    // before we require its button to participate in hit testing.
+                    ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
+                    window.MouseMove(MediaPointer(window, stage.Frame));
+                    ContextGestures.CommitRender(window);
+                    more = Assert.IsType<Button>(StageBarOf(stageHost).More);
                     await ClickStageControlAsync(window, downloads, more, BooruTestSupport.SlowCiWaitMs);
                     MenuItem show = StageMenuItem(Assert.IsType<ContextMenu>(more.ContextMenu), "gallery.show-in-thread");
                     Assert.True(show.Command!.CanExecute(null));

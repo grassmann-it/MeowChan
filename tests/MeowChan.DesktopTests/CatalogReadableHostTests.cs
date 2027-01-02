@@ -6,6 +6,7 @@ using MeowChan.Persistence;
 namespace MeowChan.DesktopTests;
 
 /// <summary>The early archive read milestone: reads only, never write, command or engine readiness.</summary>
+[Collection("Avalonia global state")]
 public sealed class CatalogReadableHostTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
@@ -28,7 +29,7 @@ public sealed class CatalogReadableHostTests
     {
         using TempDirectory profile = new(); Seed(profile.Path);
         ObservedStore store = new();
-        await using DesktopSessionHost host = new(profile.Path, Array.Empty<IImageBoard>(), (_, _) => store);
+        await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(profile.Path, Array.Empty<IImageBoard>(), (_, _) => store));
         TaskCompletionSource preview = new(TaskCreationOptions.RunContinuationsAsynchronously), afterPreview = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously), release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int published = 0;
@@ -66,7 +67,7 @@ public sealed class CatalogReadableHostTests
     {
         using TempDirectory profile = new(); Seed(profile.Path);
         ObservedStore store = new();
-        DesktopSessionHost host = new(profile.Path, Array.Empty<IImageBoard>(), (_, _) => store);
+        DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(profile.Path, Array.Empty<IImageBoard>(), (_, _) => store));
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         host.AfterCatalogReadableForTests = async ct => { entered.SetResult(); await Task.Delay(Timeout.InfiniteTimeSpan, ct); };
         Task startup = host.StartAsync(); await entered.Task.WaitAsync(Deadline);
@@ -82,7 +83,7 @@ public sealed class CatalogReadableHostTests
     public async Task FailedRestoreWithdrawsReadability()
     {
         using TempDirectory profile = new(); Seed(profile.Path);
-        await using DesktopSessionHost host = new(profile.Path, Array.Empty<IImageBoard>(), (_, _) => new ObservedStore { Fail = true });
+        await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(profile.Path, Array.Empty<IImageBoard>(), (_, _) => new ObservedStore { Fail = true }));
         await host.StartAsync().WaitAsync(Deadline);
         Assert.Equal(DesktopSessionState.RecoveryFailed, host.State);
         Assert.False(host.CatalogReadable);

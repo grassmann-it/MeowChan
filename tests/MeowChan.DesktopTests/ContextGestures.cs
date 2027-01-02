@@ -7,12 +7,29 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Rendering.Composition;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 
 namespace MeowChan.DesktopTests;
 
 /// <summary>Delivers input through the arranged headless window or popup. Pointer coordinates are local to the target control.</summary>
 internal static class ContextGestures
 {
+    // On Windows a video can put the gallery's controls and keyboard focus in
+    // a separate native window. A dialog or an unrelated popup is never a target.
+    internal static Window? FocusedGalleryWindow(Window host, GalleryViewer viewer)
+    {
+        if (!ReferenceEquals(TopLevel.GetTopLevel(viewer), host) || !viewer.IsEffectivelyVisible
+            || host.OwnedWindows.Any(w => w.IsVisible && w.IsActive && !viewer.OwnsOverlayWindow(w))) return null;
+        foreach (Window overlay in host.OwnedWindows)
+        {
+            if (overlay.IsActive && overlay.IsEnabled && overlay.IsVisible && viewer.OwnsOverlayWindow(overlay)
+                && overlay.FocusManager?.GetFocusedElement() is Visual focused
+                && focused.GetSelfAndVisualAncestors().OfType<NativeVideoOverlayRoot>().Any())
+                return overlay;
+        }
+        return host.IsActive && host.IsEnabled && viewer.IsKeyboardFocusWithin ? host : null;
+    }
+
     internal static void RightClick(Control target, Point? point = null, RawInputModifiers modifiers = RawInputModifiers.None) =>
         Click(target, MouseButton.Right, point, modifiers);
 

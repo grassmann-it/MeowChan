@@ -338,8 +338,13 @@ public sealed class GalleryControlsHandleTests
 
             HideAfterIdle(viewer);
             Assert.True(surface.Focus(NavigationMethod.Tab));
-            overlay.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
-            overlay.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            Field("_nativeOverlayActive").SetValue(viewer, false);
+            Assert.Null(ContextGestures.FocusedGalleryWindow(owner, viewer));
+            Field("_nativeOverlayActive").SetValue(viewer, true);
+            Window keyTarget = Assert.IsType<Window>(ContextGestures.FocusedGalleryWindow(owner, viewer));
+            Assert.Same(overlay, keyTarget);
+            keyTarget.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            keyTarget.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
             Layout(overlay);
             Assert.True(footer.IsEffectivelyVisible);
             Assert.False(handle.IsHitTestVisible);
