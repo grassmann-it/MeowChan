@@ -1538,8 +1538,14 @@ public sealed class SidebarContextGestureTests
     {
         Navigate(window, Key.E, PhysicalKey.E, MainWindow.WorkspacePage.Media);
         MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        // A partial index with just the first file already has one tile, as
+        // does the complete index with both occurrences of the same bytes.
+        await BooruTestSupport.WaitAsync(() => page.Snapshot is { Complete: true }
+            && page.BuildTask.IsCompleted && page.PresentTask.IsCompleted && !page.IsIndexBlockingActions
+            && page.PublishedFilterRevision == page.FilterRevision && page.Grid.ItemCount == tileCount,
+            $"{tileCount} saved tiles in the published index");
         await page.BuildTask;
-        await BooruTestSupport.WaitAsync(() => page.Grid.ItemCount == tileCount, $"{tileCount} saved tiles");
+        await page.PresentTask;
         return page;
     }
 

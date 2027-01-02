@@ -1074,7 +1074,12 @@ public sealed class SavedMediaReaderTests
 
         Assert.True(list.IsKeyboardFocusWithin);
         PressKey(window, PhysicalKey.Q);
+        // The list projects the selected entries on a worker. Verify its
+        // complete ordered request before dispatching the independent sidebar action.
+        WaitUntil(() => queued.Count > 0);
+        Assert.Equal(rows.Select(row => row.Asset.Path), Assert.Single(queued));
         FocusSidebarFrame(sidebar);
+        Assert.True(ShowsRevision(sidebar, heading, rows[1], new PixelSize(19, 13)));
         PressKey(window, PhysicalKey.Q);
         // 73-2: the sidebar's queue key first checks the shown original.
         WaitUntil(() => queued.Count >= 2);
