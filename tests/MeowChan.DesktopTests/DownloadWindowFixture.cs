@@ -108,8 +108,7 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
                         await window.StartupTimingRestoreTask.WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
                         // Keep the real host ready while this fixture publishes controlled offline rows.
                         BooruComponentDispatcher.RecordPhase("closing live projection for controlled Downloads rows");
-                        await ((Task)typeof(DesktopSessionHost).GetMethod("CloseProjectionAsync", PrivateInstance)!.Invoke(host, null)!)
-                            .WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
+                        await StopLiveProjectionAsync(host);
                         DesktopSessionProjection original = host.Projection;
                         try
                         {
@@ -131,6 +130,10 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
                 }
             }
         });
+
+    internal static Task StopLiveProjectionAsync(DesktopSessionHost session) =>
+        ((Task)typeof(DesktopSessionHost).GetMethod("CloseProjectionAsync", PrivateInstance)!.Invoke(session, null)!)
+            .WaitAsync(Deadline, BooruComponentDispatcher.Cancellation);
 
     internal void ShowThreads(DesktopThreadEntry[] entries, params long[] checkable) =>
         ShowRows(entries, host.Projection.View.Boards, checkable);

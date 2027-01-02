@@ -1621,12 +1621,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         downloads.CallWindow("OpenWorkspaceDetails");
         await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the Downloads thread stage");
         Assert.True(recent.TryRevealPost("102", null));
+        ReaderMediaSidebar stage = window.InspectorSplitMedia;
         await UntilAsync(downloads, () => window.InspectorSplitCurrent?.Post?.PostId == "102"
-            && !window.InspectorSplitMedia.IsShowingStalePicture, "the image of post 102");
+            && stage is { Shown: not null, IsLocalPictureExposed: true, IsShowingStalePicture: false }
+            && stage.DescribedMediumKey != null && stage.Load.ShownKey == stage.DescribedMediumKey,
+            "the displayed image of post 102");
         GalleryEntry expected = window.InspectorSplitCurrent!;
         Button open = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => button.Name == "InspectorSplitGallery");
         Assert.True(open.IsEffectivelyVisible && open.IsEnabled);
-        ContextGestures.Click(open);
+        await ContextGestures.ClickStageButtonAsync(window, open);
 
         ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
         await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == expected.EntryKey,
@@ -1834,6 +1837,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 Assert.Contains(content.GetLogicalDescendants(), child => child is MediaStageBar);
             };
 
+            // A late live capture would erase the injected failure while the
+            // first picture is decoding. This fixture owns the projection from here.
+            await DownloadWindowFixture.StopLiveProjectionAsync(window.SessionHost);
             ThreadRow row = Assert.Single(window.SelectedThreadsForTests());
             downloads.ShowThreads(window.SessionHost.Projection.View.Threads.Select(entry => entry.WatchId == row.WatchId
                 ? entry with { Snapshot = entry.Snapshot with { LastCheckFailure = new(FailureKind.Network, "Fixture failure") } }
@@ -1845,6 +1851,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
             Assert.Equal(1, firstMount);
             Assert.Equal(2, Grid.GetRow(downloads.Find<Border>("WorkspaceInspector")));
+            Assert.NotNull(Assert.Single(window.SelectedThreadsForTests()).Snapshot.LastCheckFailure);
             Assert.True(downloads.Find<TabItem>("InspectorProblemsTab").IsEffectivelyVisible);
             Assert.Same(media.Items[0], media.PreviewSelection);
             cycles.AssertNoCycles("Downloads first stage mount after a move");
@@ -3359,6 +3366,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 player = Assert.IsType<GalleryVideoPlayer>(slot.Player);
                 Assert.True(player.SeekRelative(TimeSpan.FromSeconds(4)));
                 await UntilAsync(downloads, () => player.PositionMs >= 3000 && !player.IsSeekInteracting, "the new playback position");
+                // The displayed seek target can precede the first native time
+                // update. Require progress before moving the playing surface.
+                long position = player.PositionMs;
+                await UntilAsync(downloads, () => player.PositionMs > position && !player.IsSeekInteracting,
+                    "the video advancing from its seek position");
+                Assert.True((await player.InspectPlaybackAsync(cancellationToken: BooruComponentDispatcher.Cancellation)).Time >= 3000);
                 Assert.True(stage.Focus(NavigationMethod.Tab));
             }
 
@@ -3375,6 +3388,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 Assert.Same(player, slot.Player);
                 Assert.True(player.IsPlaybackRequested);
                 Assert.True(player.PositionMs >= 3000);
+                Assert.True((await player.InspectPlaybackAsync(cancellationToken: BooruComponentDispatcher.Cancellation)).Time >= 3000);
                 Assert.True(stage.IsKeyboardFocusWithin);
             }
             cycles.AssertNoCycles("Downloads Posts stage layout");
@@ -4669,7 +4683,16 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () => window.InspectorMediaStage?.IsEffectivelyVisible == true
                 && window.InspectorMediaStageVideo?.Player is { IsPlaybackRequested: true, CanSeekNow: true }, "the playing Downloads stage");
             ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
-            var player = window.InspectorMediaStageVideo!.Player;
+            // The real clip is twelve seconds long. Keep both focus traversals
+            // within a single playback even on a slow rendering host.
+            GalleryVideoPlayer player = Assert.IsType<GalleryVideoPlayer>(window.InspectorMediaStageVideo!.Player);
+            player.ChooseRate(VideoRates.Minimum);
+            Assert.Equal(VideoRates.Minimum, player.Rate);
+            // A temporary section can lead the focus cycle until the file
+            // metadata is published. Capture one stable target for both directions.
+            await UntilAsync(downloads, () => stage is { CanExposeStageSections: true, IsReadingMetadata: false,
+                MetadataTask.IsCompletedSuccessfully: true, SectionFocusTarget: not null }, "the playing stage sections");
+            ContextGestures.CommitRender(window);
             var anchor = grid.CaptureScrollAnchor();
             object? thread = downloads.Threads.SelectedItem;
             Rect dockBounds = dock.Bounds;
@@ -4683,10 +4706,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
             Assert.True(downloads.Threads.Focus());
             Control sections = Assert.IsAssignableFrom<Control>(stage.SectionFocusTarget);
+            Assert.True(player.IsPlaybackRequested);
             Expect(KeyModifiers.None, dockTab, stage, sections, downloads.Threads);
             Expect(KeyModifiers.Shift, sections, stage, dockTab, downloads.Threads);
             Assert.Same(player, window.InspectorMediaStageVideo.Player);
-            Assert.True(player!.IsPlaybackRequested);
+            Assert.True(player.IsPlaybackRequested);
+            Assert.Equal(VideoRates.Minimum, player.Rate);
             Assert.Same(thread, downloads.Threads.SelectedItem);
             Assert.Equal(videoIndex, grid.SelectedIndex);
             Assert.Equal(videoIndex, grid.PreviewIndex);
