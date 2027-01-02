@@ -412,14 +412,22 @@ internal static class DiagnosticsScopedRetryChecks
 
         async Task FocusFilterAsync()
         {
+            // The context menu has a separate native root on macOS. Wait for
+            // dismissal before giving the keyboard and pointer back to the owner.
+            await FlushAsync();
+            await Program.WaitUntilAsync(() => grid.ContextMenu?.IsOpen != true && !window.OpenedPopups.Any());
+            if (OperatingSystem.IsMacOS()) window.Activate();
             query.BringIntoView();
             await Program.WaitUntilAsync(() =>
             {
                 window.UpdateLayout();
                 Point? center = query.TranslatePoint(new Point(query.Bounds.Width / 2, query.Bounds.Height / 2), window);
-                return center is Point point && VisibleBounds(window, query).Contains(point)
+                return native.OwnerHasInputFocus() && center is Point point && VisibleBounds(window, query).Contains(point)
                     && window.InputHitTest(point) is Visual hit && hit.GetSelfAndVisualAncestors().Contains(query);
             }, () => $"diagnostic filter bounds={query.Bounds}; focus={query.IsKeyboardFocusWithin}");
+            await native.MoveAsync(query);
+            await Program.WaitUntilAsync(() => native.OwnerHasInputFocus() && query.IsPointerOver,
+                () => $"diagnostic filter hover={query.IsPointerOver}; owner active={window.IsActive}");
             await native.ClickAsync(query);
             await Program.WaitUntilAsync(() => query.IsKeyboardFocusWithin);
         }

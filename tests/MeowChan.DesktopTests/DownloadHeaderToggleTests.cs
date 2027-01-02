@@ -1233,10 +1233,17 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
                             Assert.True(window.StartupVerificationControl!.IsEffectivelyVisible);
                             Menu menu = fixture.Find<Menu>("WorkspaceMenuBar");
                             StackPanel captions = fixture.Find<StackPanel>("WindowCaptionButtons");
+                            Assert.True(menu.IsEffectivelyVisible && menu.Bounds.Width > 0);
+                            bool ownButtons = WindowChrome.ShowsOwnCaptionButtons(WindowChrome.Mode);
+                            Assert.Equal(ownButtons, captions.IsEffectivelyVisible);
+                            double menuLeft = menu.TranslatePoint(default, window)!.Value.X;
                             double menuRight = menu.TranslatePoint(new Point(menu.Bounds.Width, 0), window)!.Value.X;
-                            double captionsLeft = captions.TranslatePoint(default, window)!.Value.X;
-                            Assert.True(captionsLeft - menuRight >= 8,
-                                $"{language.Code}, {width}, {phase.Label}: gap {captionsLeft - menuRight}");
+                            // Native Mac buttons occupy the leading inset. A hidden custom
+                            // caption panel has no arranged position to measure against.
+                            double rightLimit = ownButtons ? captions.TranslatePoint(default, window)!.Value.X : window.ClientSize.Width;
+                            double leftGap = menuLeft - WindowChrome.LeadingInset(WindowChrome.Mode);
+                            Assert.True(leftGap >= 8 && rightLimit - menuRight >= 8,
+                                $"{language.Code}, {width}, {phase.Label}: left gap {leftGap}, right gap {rightLimit - menuRight}");
                         }
                     }
                 }
