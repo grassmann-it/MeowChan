@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using MeowChan.Desktop.Warmstart;
@@ -463,9 +462,10 @@ public sealed class WarmstartStoreTests(ITestOutputHelper output)
         output.WriteLine(FormattableString.Invariant($"median\t{median:F4}\t{samples.Select(s => s.Allocated).Order().ElementAt(samples.Length / 2)}"));
         output.WriteLine(FormattableString.Invariant($"max\t{samples.Max(s => s.Ms):F4}\t{samples.Max(s => s.Allocated)}"));
         Assert.All(samples, sample => Assert.InRange(sample.Allocated, bytes, 2L * bytes));
-        int budget = OperatingSystem.IsMacOS() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
-            == System.Runtime.InteropServices.Architecture.X64 ? 12 : 5;
-        Assert.True(median <= budget, median.ToString(CultureInfo.InvariantCulture));
+        // The native Mac runners measured comparable medians on both architectures.
+        int budget = OperatingSystem.IsMacOS() ? 12 : 5;
+        Assert.True(median <= budget, FormattableString.Invariant(
+            $"Warm 256 KiB read and validation took {median:F4} ms (median of {samples.Length}, limit {budget} ms)."));
     }
 
     private static void AssertPayload(WarmstartStore store, string expected)
