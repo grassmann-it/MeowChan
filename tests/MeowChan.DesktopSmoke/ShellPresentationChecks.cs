@@ -111,6 +111,15 @@ internal static class ShellPresentationChecks
                 Require(received && target.IsPointerOver,
                     $"The fullscreen header did not receive native hover on {name}. {State()} source={source}; capture={capture}.");
 
+                // Leaving the top edge retracts Cocoa's menu bar. During that
+                // transition Quartz and the client can disagree about Y even
+                // though the previous button received the exact native move.
+                if (mac && name == "BrandAboutButton")
+                    await WaitForSettledGeometryAsync(window, () => IsNativeFullscreen(window)
+                        && native.OwnerHasInputFocus() && Arranged(frame) && frame.IsPointerOver
+                        && target.PointToScreen(point) == window.PointToScreen(expected),
+                        "fullscreen header after leaving the menu edge");
+
                 string State() => $"active={native.OwnerHasInputFocus()}; frame={frame.IsVisible}; "
                     + System.Text.Json.JsonSerializer.Serialize(MediaInteractionSmokeHelpers.DescribeTarget(target));
             }

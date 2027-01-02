@@ -79,6 +79,8 @@ internal static class SourcesChecks
                 && window.RulesPage.SelectedScopeChoice?.Scope == MeowChan.Rules.MediaRuleScope.ForSource(selectedSource.Id),
                 "The productive Sources page did not open the shared canonical source rule editor.");
             SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Sources);
+            await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Sources
+                && !window.SessionRowsApplying && livePage.IsEffectivelyVisible);
             if (rows.FirstOrDefault(row => row.IsBooruOnly) is { } booru)
             {
                 MergedSourcesSmoke.OpenSourceRow(livePage, booru.Id);
@@ -91,6 +93,11 @@ internal static class SourcesChecks
                         "The Booru source offered the Chan add-in-Downloads action.");
                 }
                 finally { booruMenu.Close(); }
+                // Closing the native popup posts focus restoration to the
+                // dispatcher. Finish it before reusing the same More button.
+                await Program.WaitUntilAsync(() => !booruMenu.IsOpen && livePage.PluginManagement.PluginActionMenu == null
+                    && native.OwnerHasInputFocus());
+                await Dispatcher.UIThread.InvokeAsync(() => window.UpdateLayout(), DispatcherPriority.Background);
             }
             SourceListRow chan = rows.First(row => row.IsActive && !row.IsBooruOnly);
             MergedSourcesSmoke.OpenSourceRow(livePage, chan.Id);
@@ -348,7 +355,13 @@ internal static class SourcesChecks
             Require(action.IsEffectivelyEnabled && action.Icon is Control && label == Texts.T("sources.addInDownloads")
                 && AutomationProperties.GetName(action) == label,
                 "The Chan menu action lost its icon, localized label, accessible name or availability.");
+            await Program.WaitUntilAsync(() => menu.IsOpen && action.IsAttachedToVisualTree() && action.IsArrangeValid
+                && TopLevel.GetTopLevel(action) is { IsVisible: true },
+                () => $"Downloads action did not attach for {sourceId}. Menu open={menu.IsOpen}.");
             action.BringIntoView();
+            await Program.WaitUntilAsync(() => menu.IsOpen && MergedSourcesSmoke.SourceList(page).Current?.Id == sourceId
+                && MediaInteractionSmokeHelpers.IsPointerTargetReady(action),
+                () => $"Downloads action was not reachable for {sourceId}. Menu open={menu.IsOpen}.");
             await native.ClickAsync(action);
             await Program.WaitUntilAsync(() => !menu.IsOpen, () => "The Chan menu stayed open after the Downloads action.");
         }
