@@ -903,11 +903,18 @@ internal static class Program
         {
             Console.WriteLine($"SMOKE remaining owned window: type={ownedWindow.GetType().Name}, visible={ownedWindow.IsVisible}, enabled={ownedWindow.IsEnabled}.");
         }
+        RequireVisibleMacCaptionOwner(mainWindow);
         _checksPassed = true;
         Console.WriteLine("SMOKE requesting close through the custom window caption.");
         mainWindow.FindControl<Button>("WindowCloseButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Console.WriteLine($"SMOKE caption close returned: closed={_closed}, visible={mainWindow.IsVisible}.");
         FinishMacCaptionClose(mainWindow);
+    }
+
+    internal static void RequireVisibleMacCaptionOwner(MainWindow mainWindow)
+    {
+        if (OperatingSystem.IsMacOS() && (!mainWindow.IsVisible || mainWindow.SessionHost.IsProfileReleased))
+            throw new InvalidOperationException("The Mac close gesture must start with a visible window and a live session.");
     }
 
     internal static void FinishMacCaptionClose(MainWindow mainWindow)

@@ -339,6 +339,7 @@ internal static class DownloadSessionChecks
                 ?? throw new InvalidOperationException("The native window close callback was not available.");
             bool macMain = OperatingSystem.IsMacOS() && Application.Current?.ApplicationLifetime is
                 IClassicDesktopStyleApplicationLifetime desktop && ReferenceEquals(desktop.MainWindow, window);
+            if (macMain) Program.RequireVisibleMacCaptionOwner(window);
             requestClose(WindowCloseReason.WindowClosing);
             if (macMain)
             {

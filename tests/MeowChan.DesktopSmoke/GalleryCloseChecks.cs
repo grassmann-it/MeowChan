@@ -137,6 +137,7 @@ internal static class GalleryCloseChecks
         // the window. The dedicated native window-chrome scenario covers that OS
         // control; this journey must only probe the app-drawn caption when it is the
         // active chrome policy.
+        Program.RequireVisibleMacCaptionOwner(window);
         if (!WindowChrome.ShowsOwnCaptionButtons(WindowChrome.Mode))
         {
             if (exitFailure != null)
