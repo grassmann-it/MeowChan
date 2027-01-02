@@ -1008,11 +1008,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             target = ContextGestures.FocusedGalleryWindow(window, viewer);
             return target != null;
         }, "keyboard focus in the selected video gallery or its native overlay", milliseconds: BooruTestSupport.SlowCiWaitMs);
-        Window input = Assert.IsAssignableFrom<Window>(target);
-        input.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-        // The key press may retire the overlay before key release.
-        Window release = input.IsVisible && input.IsActive ? input : window;
-        release.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        ContextGestures.PressGalleryEscape(window, Assert.IsAssignableFrom<Window>(target));
         downloads.Layout();
     }
 

@@ -30,6 +30,14 @@ internal static class ContextGestures
         return host.IsActive && host.IsEnabled && viewer.IsKeyboardFocusWithin ? host : null;
     }
 
+    internal static void PressGalleryEscape(Window host, Window input)
+    {
+        input.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        // The key press may retire the overlay before key release.
+        Window release = input.IsVisible && input.IsActive ? input : host;
+        release.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+    }
+
     internal static void RightClick(Control target, Point? point = null, RawInputModifiers modifiers = RawInputModifiers.None) =>
         Click(target, MouseButton.Right, point, modifiers);
 

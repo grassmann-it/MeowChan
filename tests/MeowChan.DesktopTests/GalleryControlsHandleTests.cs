@@ -343,6 +343,18 @@ public sealed class GalleryControlsHandleTests
             Field("_nativeOverlayActive").SetValue(viewer, true);
             Window keyTarget = Assert.IsType<Window>(ContextGestures.FocusedGalleryWindow(owner, viewer));
             Assert.Same(overlay, keyTarget);
+            int escapes = 0;
+            void ObserveEscape(object? sender, KeyEventArgs e)
+            {
+                if (e.Key != Key.Escape) return;
+                Assert.Same(surface, e.Source);
+                escapes++;
+                e.Handled = true;
+            }
+            viewer.ShellKeyRequested += ObserveEscape;
+            try { ContextGestures.PressGalleryEscape(owner, keyTarget); }
+            finally { viewer.ShellKeyRequested -= ObserveEscape; }
+            Assert.Equal(1, escapes);
             keyTarget.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
             keyTarget.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
             Layout(overlay);
