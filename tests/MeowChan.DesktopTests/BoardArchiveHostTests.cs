@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using MeowChan.Boards.Base;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Updates;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Sources;
@@ -101,7 +102,9 @@ public sealed class BoardArchiveHostTests
     [InlineData(1)]
     [InlineData(8)]
     [InlineData(64)]
-    public async Task ProfileArchiveLimitControlsConditionalSnapshots(int limit)
+    // Applying a profile publishes shortcuts again after construction. Keep all
+    // publications on this fixture's dispatcher, including the async continuation.
+    public void ProfileArchiveLimitControlsConditionalSnapshots(int limit) => BooruComponentDispatcher.Run(async () =>
     {
         using TempDirectory profile = new();
         using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(35));
@@ -117,8 +120,8 @@ public sealed class BoardArchiveHostTests
             ReadIds = (_, _) => Task.FromResult<string[]>(["123"])
         };
         using PluginSourceImageBoard source = worker.CreateSource();
-        await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(profile.Path, [source],
-            updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1")));
+        await using DesktopSessionHost host = new(profile.Path, [source],
+            updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
         await host.StartAsync().WaitAsync(token);
         Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
 
@@ -139,11 +142,13 @@ public sealed class BoardArchiveHostTests
 
         Config draft = host.Config.Clone();
         draft.BoardArchiveCacheLimit = 1;
+        long revision = ShortcutService.Revision;
         await host.ApplySettingsAsync(draft).WaitAsync(token);
+        await BooruTestSupport.WaitAsync(() => ShortcutService.Revision > revision, "the settings shortcut publication");
         Assert.Same(last, await Read(limit - 1));
         Assert.NotSame(refreshedFirst, await Read(0));
         Assert.NotSame(last, await Read(limit - 1));
-    }
+    }, TimeSpan.FromSeconds(35));
 
     [Theory]
     [InlineData(PostOrderKind.StableOrdinal, "later", "a1", 10)]
