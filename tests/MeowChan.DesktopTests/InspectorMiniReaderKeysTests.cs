@@ -1273,6 +1273,48 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         window.MouseUp(center, MouseButton.Left);
     }
 
+    private static async Task<ContextMenu> OpenPlayingStageMenuAsync(MainWindow window, DownloadWindowFixture downloads,
+        ReaderMediaSidebar stage, MediaStageBar bar, int width, int height)
+    {
+        window.MouseMove(MediaPointer(window, stage.Frame));
+        Button more = Assert.IsType<Button>(bar.More);
+        Assert.False(more.ContextMenu?.IsOpen == true);
+        Point? hovered = null;
+        await UntilAsync(downloads, () =>
+        {
+            ContextGestures.CommitRender(window);
+            // The controls can fade out during layout after closing a localized
+            // menu. A stationary pointer cannot make them hit-testable again.
+            if (!bar.IsHitTestVisible || bar.Opacity == 0)
+            {
+                hovered = null;
+                Rect picture = PopupContentAssertions.VisibleBounds(stage.Frame, window);
+                if (picture.Width > 0 && picture.Height > 0
+                    && FindMediaPointer(window, stage.Frame, picture) is { } point)
+                    window.MouseMove(point);
+                return false;
+            }
+            if (!more.IsEffectivelyVisible || !more.IsEffectivelyEnabled
+                || more.Bounds.Width <= 0 || more.Bounds.Height <= 0
+                || more.TranslatePoint(new Rect(more.Bounds.Size).Center, window) is not { } center
+                || !PopupContentAssertions.VisibleBounds(more, window).Contains(center)
+                || window.InputHitTest(center) is not Visual hit
+                || !hit.GetSelfAndVisualAncestors().Contains(more)) return false;
+            if (hovered != center || !more.IsPointerOver)
+            {
+                hovered = center;
+                window.MouseMove(center);
+                return false;
+            }
+            window.MouseDown(center, MouseButton.Left);
+            window.MouseUp(center, MouseButton.Left);
+            return true;
+        }, $"the pointer to reach InspectorStageMore at {width}x{height}", BooruTestSupport.SlowCiWaitMs);
+        ContextMenu opened = Assert.IsType<ContextMenu>(more.ContextMenu);
+        Assert.True(opened.IsOpen);
+        return opened;
+    }
+
     private static MenuItem StageMenuItem(ContextMenu menu, string id) =>
         Assert.Single(MediaMenuBuilder.MenuItems(menu), item => Equals(item.Tag, id));
 
@@ -4824,15 +4866,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                     long createdBefore = controller.Created;
                     Assert.True(createdBefore > controller.Released);
 
-                    // Closing a native menu can leave the compact controls hidden.
-                    // Enter the picture first so the real pointer can reveal the bar
-                    // before we require its button to participate in hit testing.
                     ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
-                    window.MouseMove(MediaPointer(window, stage.Frame));
-                    ContextGestures.CommitRender(window);
-                    more = Assert.IsType<Button>(StageBarOf(stageHost).More);
-                    await ClickStageControlAsync(window, downloads, more, BooruTestSupport.SlowCiWaitMs);
-                    MenuItem show = StageMenuItem(Assert.IsType<ContextMenu>(more.ContextMenu), "gallery.show-in-thread");
+                    Assert.Same(bar, StageBarOf(stageHost));
+                    ContextMenu opened = await OpenPlayingStageMenuAsync(window, downloads, stage, bar, width, height);
+                    MenuItem show = StageMenuItem(opened, "gallery.show-in-thread");
                     Assert.True(show.Command!.CanExecute(null));
                     show.Command.Execute(null);
 
