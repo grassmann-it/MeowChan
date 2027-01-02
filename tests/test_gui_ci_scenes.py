@@ -181,8 +181,9 @@ class CollectionTests(unittest.TestCase):
         names = [name for name in gui.NORMAL if name.startswith('settings-fields-')]
         self.assertEqual(len(names), 4)
         for name in names:
-            self.assertEqual(gui.plan.scene_timeout(name, 180), 300)
-            self.assertEqual(gui.plan.scene_timeout(name, 400), 400)
+            minimum = 420 if name == 'settings-fields-de-1' else 300
+            for default in (180, 300, 400, 480):
+                self.assertEqual(gui.plan.scene_timeout(name, default), max(default, minimum))
         self.assertEqual(gui.plan.scene_timeout('settings-core', 180), 180)
 
     def test_only_the_complete_reader_navigation_journey_gets_the_longer_deadline(self):

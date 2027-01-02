@@ -52,6 +52,9 @@ def scene_timeout(name, default):
         # This one process also checks favorites, quote history and every toolbar
         # layout. A successful single-core run took nearly six minutes to close.
         return max(480, default)
+    if name == 'settings-fields-de-1':
+        # The Intel Mac reached field 20 of 22 after 300 seconds.
+        return max(420, default)
     if name.startswith('settings-fields-'):
         # These complete field matrices exceed 180 s on Windows and Linux ARM64.
         return max(300, default)

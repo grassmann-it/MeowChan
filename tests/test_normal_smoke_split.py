@@ -150,7 +150,7 @@ class NormalSplitTests(unittest.TestCase):
                     for identifier, (cmd, _) in zip(ALL, calls):
                         deadline = '300' if platform == 'macOS' or identifier in GIF + ERRORS else '180'
                         if identifier.startswith('settings-fields-'):
-                            deadline = '300'
+                            deadline = '420' if identifier == 'settings-fields-de-1' else '300'
                         if identifier == 'reader-navigation':
                             deadline = '480'
                         self.assertEqual(cmd[cmd.index('--timeout') + 1], deadline)
