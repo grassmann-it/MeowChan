@@ -8,13 +8,20 @@ using static MeowChan.DesktopTests.ArchiveCleanupFixtures;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Avalonia global state")]
 public sealed class MediaPersonCleanupTests
 {
     [Theory]
     [InlineData("")]
     [InlineData(".bak")]
-    public async Task AssignedOwnersAreProtectedAndCorruptEvidenceInvalidatesConfirmation(string damagedCopy)
+    public void AssignedOwnersAreProtectedAndCorruptEvidenceInvalidatesConfirmation(string damagedCopy) =>
+        BooruComponentDispatcher.Run(() => CheckCleanupAsync(damagedCopy));
+
+    private static async Task CheckCleanupAsync(string damagedCopy)
     {
+        // DesktopSessionHost publishes the profile's shortcut bindings on the UI
+        // dispatcher. Keep that dispatcher alive across the asynchronous setup.
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temp = new();
         string profile = Path.Combine(temp.Path, "profile");
         string root = Path.Combine(temp.Path, "downloads");
@@ -37,6 +44,7 @@ public sealed class MediaPersonCleanupTests
             people.SetAdmitted(person.PersonId, null, [new MediaTagSubject.Local(observation!, null)], true, 1, writer);
         }
 
+        Assert.True(Avalonia.Threading.Dispatcher.UIThread.CheckAccess());
         await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
         await host.StartAsync();
         var preview = await host.PrepareArchiveCleanupAsync();
