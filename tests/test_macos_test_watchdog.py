@@ -38,6 +38,20 @@ class WatchdogTests(unittest.TestCase):
         self.assertIn('--no-restore', command)
         self.assertIn('--results-directory', command)
 
+    def test_only_the_booru_render_worker_has_room_for_measurement_and_cleanup(self):
+        project = dict(watchdog.PROJECTS)['desktop']
+        prefix = 'MeowChan.DesktopTests.BooruResultActionsTests.'
+        unrelated = prefix + 'ClickingPlusAtCapacityLeavesEnterInTheSearchField'
+        legacy = prefix + 'LegacyListActionsUseTheExpectedUiProbesForOneHundredResults'
+        current = prefix + 'ListActionsUseOneWorkerReadAndNoUiProbesForOneHundredResults'
+        for methods, expected in ((None, '5min'), ([unrelated], '2min'),
+                                  ([unrelated, legacy], '5min'), ([current], '5min')):
+            with self.subTest(methods=methods):
+                command = watchdog.build_test_command(project, self.root / 'desktop', methods=methods)
+                self.assertEqual(expected, command[command.index('--blame-hang-timeout') + 1])
+                self.assertIn('--blame-hang', command)
+                self.assertEqual('mini', command[command.index('--blame-hang-dump-type') + 1])
+
     def test_real_timeout_cleanup_and_later_success_remain_distinct(self):
         failed = watchdog.run_one('failed', [sys.executable, '-c', 'raise SystemExit(7)'],
                                   self.root / 'failed', 2)

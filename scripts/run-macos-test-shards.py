@@ -527,7 +527,7 @@ def run_suite(name, project, output, shard, budget, shard_count=SHARD_COUNT):
         require(remaining > 0, 'Suite deadline exhausted during discovery')
         target = output / 'run'
         phase = 'execution'
-        command = watchdog.build_test_command(str(project), target) + ['--settings', str(settings)]
+        command = watchdog.build_test_command(str(project), target, methods=assigned) + ['--settings', str(settings)]
         report['run'] = watchdog.run_one(name, command, target, remaining)
         # A post-cleanup exit 0 is NEVER acceptance after a timeout.
         if not process_passed(report['run']) and name == 'desktop':

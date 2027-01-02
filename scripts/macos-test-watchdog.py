@@ -25,12 +25,10 @@ CANDIDATE_DESKTOP_TIMEOUT = 1410
 # Keep MSBuild single-node and let vstest terminate a genuinely stalled test host
 # before the suite watchdog has to kill the whole process group. The latter is
 # diagnostic/containment, not a suite timeout or a skipped-test mechanism.
-DOTNET_TEST_OPTIONS = (
-    '-m:1',
-    '--blame-hang',
-    '--blame-hang-timeout', '2min',
-    '--blame-hang-dump-type', 'mini',
-)
+BOORU_RENDER_MEASUREMENTS = {
+    'MeowChan.DesktopTests.BooruResultActionsTests.LegacyListActionsUseTheExpectedUiProbesForOneHundredResults',
+    'MeowChan.DesktopTests.BooruResultActionsTests.ListActionsUseOneWorkerReadAndNoUiProbesForOneHundredResults',
+}
 
 
 def processes(group):
@@ -108,9 +106,15 @@ def capture_timeout(group, output):
         (output / 'capture-error.txt').write_text(repr(exc))
 
 
-def build_test_command(project, target):
+def build_test_command(project, target, *, methods=None):
+    # VSTest sees no progress inside one 20-render measurement. Allow its
+    # four-minute dispatcher deadline and 25-second shutdown grace to fire first.
+    measures_rendering = (project == dict(PROJECTS)['desktop'] if methods is None
+                          else not BOORU_RENDER_MEASUREMENTS.isdisjoint(methods))
     return ['dotnet', 'test', project, '--configuration', 'Release',
-            '--no-build', '--no-restore', *DOTNET_TEST_OPTIONS,
+            '--no-build', '--no-restore', '-m:1', '--blame-hang',
+            '--blame-hang-timeout', '5min' if measures_rendering else '2min',
+            '--blame-hang-dump-type', 'mini',
             '--logger', 'trx', '--logger', 'console;verbosity=normal',
             '--diag', str(target / 'vstest-diag.log'),
             '--results-directory', str(target / 'results')]

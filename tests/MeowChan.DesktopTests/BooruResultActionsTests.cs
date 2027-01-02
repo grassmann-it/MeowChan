@@ -46,6 +46,8 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
     [Fact]
     public void LegacyListActionsUseTheExpectedUiProbesForOneHundredResults() => CheckListActions(measureLegacy: true);
 
+    // The native Mac runner exhausted two minutes during the 20 full renders.
+    // Keep both the sample count and the per-write rendezvous deadlines intact.
     private void CheckListActions(bool measureLegacy) => Run(() =>
         WithCatalogResults((catalog, port, posts, settings, content, now) =>
         {
@@ -158,7 +160,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             AssertPublishedMenus(production, settings, content);
             Assert.Empty(production.LocallyOpened);
             Assert.Equal(0, similarityInvocations);
-        }), timeout: TimeSpan.FromMinutes(2));
+        }), timeout: TimeSpan.FromMinutes(OperatingSystem.IsMacOS() ? 4 : 2));
 
     // Verify the live menu independently of the longer concurrent watcher measurements.
     [Fact]
