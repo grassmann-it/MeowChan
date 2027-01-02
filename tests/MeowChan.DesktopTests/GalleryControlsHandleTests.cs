@@ -308,6 +308,73 @@ public sealed class GalleryControlsHandleTests
         }
     }, overlayPopups: false);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ActiveNativeVideoWindowReceivesFocusWhenTheGalleryBindsIt(bool alreadyActive) =>
+        WithSeparateVideoWindow((viewer, owner, overlay) =>
+        {
+            Assert.True(overlay.IsActive);
+            Assert.Null(overlay.FocusManager!.GetFocusedElement());
+            if (!alreadyActive) overlay.PlatformImpl!.Deactivated?.Invoke();
+            Invoke(viewer, "BindNativeShortcutWindow", overlay);
+            if (!alreadyActive)
+            {
+                Layout(overlay);
+                Assert.Null(overlay.FocusManager.GetFocusedElement());
+                overlay.PlatformImpl!.Activated?.Invoke();
+            }
+            Layout(overlay);
+            Assert.Same(overlay, ContextGestures.FocusedGalleryWindow(owner, viewer));
+        }, multipleEntries: false);
+
+    [Fact]
+    public void EscapeFromTheNativeVideoFilmstripReachesTheShellOnce() =>
+        WithSeparateVideoWindow((viewer, owner, overlay) =>
+        {
+            Invoke(viewer, "BindNativeShortcutWindow", overlay);
+            Layout(overlay);
+            Assert.Same(overlay, TopLevel.GetTopLevel(viewer.Filmstrip));
+            Assert.True(viewer.Filmstrip.RevealAndFocusCurrentTile(NavigationMethod.Tab));
+            Assert.Same(overlay, ContextGestures.FocusedGalleryWindow(owner, viewer));
+            int escapes = 0;
+            void ShellKey(object? sender, KeyEventArgs e)
+            {
+                if (e.Key != Key.Escape) return;
+                escapes++;
+                e.Handled = true;
+            }
+            viewer.ShellKeyRequested += ShellKey;
+            try { ContextGestures.PressGalleryEscape(owner, overlay); }
+            finally { viewer.ShellKeyRequested -= ShellKey; }
+            Assert.Equal(1, escapes);
+        }, multipleEntries: true);
+
+    private static void WithSeparateVideoWindow(Action<GalleryViewer, Window, Window> exercise, bool multipleEntries) =>
+        WithGallery((viewer, owner, _) =>
+        {
+            var surface = Assert.IsType<NativeVideoOverlayRoot>(Field("_nativeVideoOverlay").GetValue(viewer));
+            Window overlay = new() { Width = 800, Height = 600, Content = surface, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                overlay.Show(owner);
+                overlay.PlatformImpl!.Activated?.Invoke();
+                Field("_nativeOverlayActive").SetValue(viewer, true);
+                Invoke(viewer, "ApplyOverlayPlacement");
+                Layout(owner);
+                Layout(overlay);
+                exercise(viewer, owner, overlay);
+            }
+            finally
+            {
+                Invoke(viewer, "UnbindNativeShortcutWindow");
+                Field("_nativeOverlayActive").SetValue(viewer, false);
+                Invoke(viewer, "ApplyOverlayPlacement");
+                Layout(owner);
+                overlay.Close();
+            }
+        }, multipleEntries: multipleEntries, overlayPopups: false);
+
     [Fact]
     public void RetiringAnOpaqueVideoOverlayReturnsKeyboardFocusToTheGallery() => WithGallery((viewer, owner, _) =>
     {

@@ -743,6 +743,8 @@ internal sealed partial class GalleryViewer
     private void OnHostWindowActivated(object? sender, EventArgs e)
     {
         _lastOverlayActivity = Stopwatch.GetTimestamp();
+        if (sender is Window window && ReferenceEquals(window, _nativeShortcutWindow))
+            RequestNativeWindowFocus(window);
         QueueEntryFocus();
         RefreshBlurredBackdropEnvironment();
         UpdateViewerInteractionTimer();

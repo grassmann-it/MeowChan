@@ -653,6 +653,13 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             InitializeRatingIndicators(); // the five stars right of the heart, a badge of their own in each root (Tom, 25.11.2026)
             InitializeFavoriteConfirm();
         }
+        _nativeVideoOverlay.AttachedToVisualTree += (_, _) =>
+        {
+            // VideoView can attach the floating window after the initial
+            // transparency check has already run.
+            if (_nativeOverlayActive && _video != null)
+                Dispatcher.UIThread.Post(CheckNativeOverlayTransparency, DispatcherPriority.Loaded);
+        };
         _nativeVideoOverlay.AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         _nativeVideoOverlay.AddHandler(GotFocusEvent, OnTagLayerFocus, RoutingStrategies.Bubble, handledEventsToo: true);
         _nativeVideoOverlay.AddHandler(KeyUpEvent, (_, _) => _tagSurface?.ClearChordPreview(), RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -2501,6 +2508,15 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             if (_video.MatchesTransportShortcut(e, "video.volume-down")) { AdjustVideoVolume(-1); e.Handled = true; return; }
         }
         if (!IsGalleryShortcutInput(e)) return;
+        // In the main window the shell sees Escape in the tunnel. A separate
+        // video window must offer it to the same handler before the filmstrip
+        // consumes the key to move focus back to the picture.
+        if (ReferenceEquals(routingOwner, _nativeVideoOverlay) && _filmstrip.IsKeyboardFocusWithin
+            && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+        {
+            OnNativeOverlayKeyDown(_nativeVideoOverlay, e);
+            if (e.Handled) return;
+        }
         if (CommandBindings.Matches(e, "media.sidebar.info")) { TogglePostFacts(); e.Handled = true; return; }
         if (HandleFilmstripKey(e) || HandleLayoutKey(e)) return;
         if (CommandBindings.Matches(e, "gallery.mode-toggle")) { RequestGalleryMode(!IsTagMode); e.Handled = true; return; }
@@ -2677,6 +2693,17 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         window.AddHandler(KeyUpEvent, OnFavoriteKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         window.Deactivated += OnHostWindowDeactivated;
         window.Activated += OnHostWindowActivated;
+        // The native window may be active before its handlers are installed.
+        RequestNativeWindowFocus(window);
+    }
+
+    private void RequestNativeWindowFocus(Window window)
+    {
+        if (_terminalRetirement || _viewerInteractionStopped || !window.IsActive || !window.IsVisible
+            || !window.IsEnabled || !OwnsOverlayWindow(window) || window.FocusManager?.GetFocusedElement() != null)
+            return;
+        if (_entryFocus == null) RequestEntryFocus(null);
+        else QueueEntryFocus();
     }
 
     private void UnbindNativeShortcutWindow()

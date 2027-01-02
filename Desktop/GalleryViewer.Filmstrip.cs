@@ -239,7 +239,7 @@ internal sealed partial class GalleryViewer
         }
 
         bool selected = _filmstrip.CurrentIndex >= 0;
-        if (selected && FilmstripEffective)
+        if (selected && FilmstripEffective && ReferenceEquals(TopLevel.GetTopLevel(_filmstrip), TopLevel.GetTopLevel(surface)))
         {
             RevealControlsForCommand();
             if (_filmstrip.RevealAndFocusCurrentTile(entry.Method))
