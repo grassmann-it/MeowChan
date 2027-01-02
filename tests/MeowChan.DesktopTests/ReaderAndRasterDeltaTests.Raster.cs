@@ -168,9 +168,15 @@ public partial class ReaderAndRasterDeltaTests
         {
             Assert.Null(page.AddFilterTerm(MediaFilterTerm.Source("s3")));
             // Primary+A while the filter runs means every tile of the coming list.
-            KeyEventArgs selectAll = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.A, KeyModifiers = KeyModifiers.Control, Source = page.Grid };
+            int priorSelection = page.Grid.Selection.Count;
+            KeyEventArgs selectAll = new()
+            {
+                RoutedEvent = InputElement.KeyDownEvent, Key = Key.A, Source = page.Grid,
+                KeyModifiers = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control
+            };
             page.Grid.RaiseEvent(selectAll);
             Assert.True(selectAll.Handled);
+            Assert.Equal(priorSelection, page.Grid.Selection.Count);
             // The own tags change while the filter is still running: no patch onto the old filter, the newest revision wins.
             library.Tag(target);
             page.RefreshUserData();

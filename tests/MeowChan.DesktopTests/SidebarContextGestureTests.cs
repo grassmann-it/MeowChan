@@ -1112,6 +1112,18 @@ public sealed class SidebarContextGestureTests
 
     internal static async Task AdvanceReaderStageAsync(TopLevel root, ArchivePage page, ReaderMediaSidebar sidebar, string file, bool pointer = true)
     {
+        if (pointer)
+        {
+            // The controls can auto-hide while the first picture is loading.
+            // Enter the picture before looking for a hit on its Next button.
+            await page.MediaSidebarTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+            ContextGestures.Settle(root);
+            ContextGestures.CommitRender(root);
+            Rect frame = PopupContentAssertions.VisibleBounds(sidebar.Frame, root);
+            Assert.True(frame.Width > 0 && frame.Height > 0);
+            root.MouseMove(frame.Center);
+            ContextGestures.Settle(root);
+        }
         Button next = Assert.IsType<MediaStageBar>(sidebar.StageBar).Next;
         Assert.True(next.IsEffectivelyVisible && next.IsEffectivelyEnabled);
         if (pointer) await ContextGestures.ClickStageButtonAsync(root, next);
