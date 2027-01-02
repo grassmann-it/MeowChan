@@ -418,17 +418,21 @@ internal static class DiagnosticsScopedRetryChecks
             await Program.WaitUntilAsync(() => grid.ContextMenu?.IsOpen != true && !window.OpenedPopups.Any());
             if (OperatingSystem.IsMacOS()) window.Activate();
             query.BringIntoView();
+            Point textPoint = default;
             await Program.WaitUntilAsync(() =>
             {
                 window.UpdateLayout();
-                Point? center = query.TranslatePoint(new Point(query.Bounds.Width / 2, query.Bounds.Height / 2), window);
-                return native.OwnerHasInputFocus() && center is Point point && VisibleBounds(window, query).Contains(point)
+                // Aim inside the typed query regardless of the amount of empty
+                // space in this stretching field. Use the same point for the click.
+                textPoint = new Point(Math.Min(40, query.Bounds.Width / 2), query.Bounds.Height / 2);
+                return native.OwnerHasInputFocus() && query.TranslatePoint(textPoint, window) is Point point
+                    && VisibleBounds(window, query).Contains(point)
                     && window.InputHitTest(point) is Visual hit && hit.GetSelfAndVisualAncestors().Contains(query);
             }, () => $"diagnostic filter bounds={query.Bounds}; focus={query.IsKeyboardFocusWithin}");
-            await native.MoveAsync(query);
+            await native.MoveAsync(query, textPoint);
             await Program.WaitUntilAsync(() => native.OwnerHasInputFocus() && query.IsPointerOver,
                 () => $"diagnostic filter hover={query.IsPointerOver}; owner active={window.IsActive}");
-            await native.ClickAsync(query);
+            await native.ClickAsync(query, textPoint);
             await Program.WaitUntilAsync(() => query.IsKeyboardFocusWithin);
         }
 
