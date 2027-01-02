@@ -597,13 +597,19 @@ public sealed class MediaTrashWorkflowTests
         ProfileLease lease = host.ProfileLeaseForTests;
         using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
             lease.RunStoreWrite(admission, () => { new LegacyTrashStore(lease).Insert(reservation); return true; });
+        Assert.Equal(2, page.Tiles.Count);
         page.Grid.Selection.SelectRange(0, 1);
-        await BooruTestSupport.WaitAsync(() => page.GetVisualDescendants().OfType<Button>().SingleOrDefault(button =>
-            button.Name == "MediaSelectionTrash") is { IsEffectivelyEnabled: true, IsEffectivelyVisible: true }, "batch command available");
-        Click(Find<Button>(page, "MediaSelectionTrash"));
+        ContextGestures.Settle(window);
+        Button move = Find<Button>(page, "MediaSelectionTrash");
+        await BooruTestSupport.WaitAsync(() => page.SelectedTiles.Count() == 2
+            && move.IsEffectivelyEnabled && move.IsEffectivelyVisible, "batch command for both files");
+        ContextGestures.Click(move);
+        // Distinguish the file operation from publishing its undo notification.
+        await BooruTestSupport.WaitAsync(() => files.Count(File.Exists) == 1, "exactly one original to leave the library");
         await BooruTestSupport.WaitAsync(() => Undo() != null, "one parked file can be undone after hitting capacity");
         Assert.Equal(Texts.T("mediaTrash.moved", 1), Undo()!.Message);
         LegacyTrashEntry parked = Assert.Single(await host.ReadLegacyTrashAsync(), entry => entry.Phase == LegacyTrashPhase.Parked);
+        Assert.Contains(parked.OriginalPath, files);
         Assert.False(File.Exists(parked.OriginalPath));
         Assert.True(File.Exists(files.Single(file => file != parked.OriginalPath)));
         await Undo()!.RunActionAsync();
