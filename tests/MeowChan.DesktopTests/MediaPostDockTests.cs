@@ -9,6 +9,7 @@ using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Localization")]
 public sealed class MediaPostDockTests
 {
     [Theory]

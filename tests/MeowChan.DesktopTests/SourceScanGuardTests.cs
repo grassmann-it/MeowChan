@@ -65,7 +65,7 @@ public sealed class SourceScanGuardTests
     // ---- G7: classes that swap process-global Avalonia state must be serialized -----------------------------------------------------------------------
 
     private static readonly Regex SwapperToken = new(
-        @"AppBuilder|SetupWithoutStarting|AvaloniaLocator|ShortcutTestState|BooruComponentDispatcher\.Run|OwnedUiDispatcher\.(?:Run|CreateHost)|AvaloniaTestPlatform\.EnterSkia|TokenApplication\.Bind");
+        @"AppBuilder|SetupWithoutStarting|AvaloniaLocator|ShortcutTestState|BooruComponentDispatcher\.Run|ReaderMediaSidebarLayoutTests\.OnDispatcher|OwnedUiDispatcher\.(?:Run|CreateHost)|AvaloniaTestPlatform\.EnterSkia|TokenApplication\.Bind");
     [Fact]
     public void G7_EveryTestClassThatSwapsTheLocatorOrTheDispatcherIsInASerializedCollection()
     {
