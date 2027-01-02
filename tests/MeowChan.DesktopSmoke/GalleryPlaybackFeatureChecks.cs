@@ -576,12 +576,40 @@ internal static partial class GalleryPlaybackFeatureChecks
             return;
         }
         // Windows video chrome can live in VideoView's owned window.
-        Task MoveInPictureAsync(double x, double y)
+        async Task MoveInPictureAsync(double x, double y, bool verifyDelivery = false)
         {
             Control surface = (Control?)controls.GetVisualAncestors().OfType<NativeVideoOverlayRoot>().FirstOrDefault() ?? viewer;
-            return native.MoveAsync(surface, new Point(surface.Bounds.Width * x, surface.Bounds.Height * y));
+            Point point = new(surface.Bounds.Width * x, surface.Bounds.Height * y);
+            if (!verifyDelivery)
+            {
+                await native.MoveAsync(surface, point);
+                return;
+            }
+            // Posting a native move can return before the window receives it.
+            // A footer that was already hidden cannot prove that the first move arrived.
+            PixelPoint expected = surface.PointToScreen(point);
+            TaskCompletionSource arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            void Observe(object? sender, PointerEventArgs e)
+            {
+                if (e.Pointer.Type != PointerType.Mouse) return;
+                PixelPoint actual = surface.PointToScreen(e.GetPosition(surface));
+                if (Math.Abs(actual.X - expected.X) <= 1 && Math.Abs(actual.Y - expected.Y) <= 1)
+                    arrived.TrySetResult();
+            }
+            surface.AddHandler(InputElement.PointerMovedEvent, Observe, RoutingStrategies.Tunnel, handledEventsToo: true);
+            try
+            {
+                await native.MoveAsync(surface, point);
+                await arrived.Task.WaitAsync(Deadline);
+            }
+            catch (TimeoutException error)
+            {
+                throw new TimeoutException($"The gallery did not receive native motion at {expected}. "
+                    + JsonSerializer.Serialize(ObserveEdges()), error);
+            }
+            finally { surface.RemoveHandler(InputElement.PointerMovedEvent, Observe); }
         }
-        Task CenterAsync() => MoveInPictureAsync(.45, .3);
+        Task CenterAsync() => MoveInPictureAsync(.42, .50);
         object ObserveEdges() => new
         {
             viewer = viewer.Bounds.ToString(), body = Find<Grid>(viewer, "GalleryViewport").Bounds.ToString(),
@@ -599,7 +627,8 @@ internal static partial class GalleryPlaybackFeatureChecks
             await native.MoveAsync(target, requireHitTest: false);
             Console.WriteLine("EDGE after move: " + JsonSerializer.Serialize(ObserveEdges()));
         }
-        await CenterAsync();
+        await LayoutAsync(fixture.Window);
+        await MoveInPictureAsync(.42, .50, verifyDelivery: true);
         await UntilAsync(() => !Visible(controls), "A stored automatic overlay did not start collapsed.");
         Button controlsHint = RequireEdgeIndicator(viewer, "GalleryControlsEdgeIndicator");
         Button postIndicator = RequireEdgeIndicator(viewer, "GalleryPostEdgeIndicator");
@@ -610,7 +639,7 @@ internal static partial class GalleryPlaybackFeatureChecks
         bool CenterMotionHidden() => !Visible(controls)
             && !MediaInteractionSmokeHelpers.EdgeHintVisible(controlsHint)
             && !MediaInteractionSmokeHelpers.EdgeHintVisible(postIndicator);
-        await MoveInPictureAsync(.40, .32);
+        await MoveInPictureAsync(.50, .50, verifyDelivery: true);
         await UntilAsync(CenterMotionVisible, "Actual center motion did not show the footer, remove its reveal target and show the post hint.");
         Require(!Visible(post), "Center motion opened the post panel.");
         Program.CaptureWindow(fixture.Window, "smoke-gallery-edge-motion-hints.png");
@@ -623,7 +652,7 @@ internal static partial class GalleryPlaybackFeatureChecks
         await HoldAsync(TimeSpan.FromMilliseconds(1600), () => Require(CenterMotionHidden()
             && !Visible(controls) && !Visible(post), "Stationary timer ticks revived controls or opened panels."));
         Program.CaptureWindow(fixture.Window, "smoke-gallery-edge-idle-hints.png");
-        await MoveInPictureAsync(.48, .34);
+        await MoveInPictureAsync(.45, .55, verifyDelivery: true);
         await UntilAsync(CenterMotionVisible, "New native center motion did not reveal the footer and post hint with the controls target removed.");
         Require(!Visible(post), "Renewing center motion opened the post panel.");
         Console.WriteLine("SMOKE edge hint lifecycle PASS: native center motion reveals the footer and post hint, with the controls target removed; idle hides the footer until fresh motion.");
