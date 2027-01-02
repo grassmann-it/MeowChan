@@ -1044,12 +1044,13 @@ internal static class Program
             if (DateTime.UtcNow >= deadline)
             {
                 string location = Path.GetFileName(callerFile) + ":" + callerLine;
-                if (state == null) throw new TimeoutException($"Desktop condition timed out after fifteen seconds at {location}.");
+                string message = $"Desktop condition timed out after {timeout.TotalSeconds:0.###} seconds at {location}";
+                if (state == null) throw new TimeoutException(message + ".");
                 string observed;
                 try { observed = state(); }
                 catch (Exception failure) { observed = "state unavailable: " + failure.GetType().Name + ": " + failure.Message; }
                 Console.Error.WriteLine("SMOKE wait timeout state at " + location + ": " + observed + "; " + SmokeLoad.Describe());
-                throw new TimeoutException($"Desktop condition timed out after fifteen seconds at {location}; state: {observed}");
+                throw new TimeoutException($"{message}; state: {observed}");
             }
             await Task.Delay(50);
         }

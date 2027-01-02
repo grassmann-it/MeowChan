@@ -47,6 +47,25 @@ public partial class ArchivePage
 
     internal Task OpenFavoritesOverviewAsync() => OpenFavoritesOverviewAsync(null);
 
+    // A native sheet may deliver Closed after the modal task has unwound during
+    // owner shutdown. Stop on whichever happens first, while the caller still
+    // owns the cancellation source and preview controls.
+    internal static async Task RunFavoriteDialogAsync(Window dialog, Func<Task> show, Action stop)
+    {
+        bool stopped = false;
+        void Stop(object? sender, EventArgs args)
+        {
+            if (stopped) return;
+            stopped = true;
+            dialog.Closed -= Stop;
+            stop();
+        }
+
+        dialog.Closed += Stop;
+        try { await show(); }
+        finally { Stop(dialog, EventArgs.Empty); }
+    }
+
     private async Task OpenFavoritesOverviewAsync(FavoriteOverviewState? restore)
     {
         if (_ended || GetFavorites == null || ResolveFavoriteAssets == null
@@ -171,12 +190,12 @@ public partial class ArchivePage
             try { await task; }
             finally { operations.Remove(task); }
         }
-        dialog.Closed += (_, _) =>
+        void StopOverview()
         {
             loading.Cancel();
             list.SetDecodePaused(true);
             stage.Clear();
-        };
+        }
         FavoriteEntry? SelectedFavorite() => (list.SelectedItem as InspectorDialogMediaItem)?.Value as FavoriteEntry;
         string FileName(FavoriteEntry favorite) => favorite.OriginalFileName
             ?? previews.GetValueOrDefault(favorite.Key)?.Asset.RequestedFileName ?? Texts.T("filename.search.unknown");
@@ -385,12 +404,15 @@ public partial class ArchivePage
         FavoritePreviewRulesChanged += RefreshOverview;
         FavoriteContentChanged += RefreshOverview;
         dialog.Opened += (_, _) => search.Focus();
-        Render();
         try
         {
-            Task shown = dialog.ShowDialog(owner);
-            await TrackAsync(LoadScopeAsync());
-            await shown;
+            await RunFavoriteDialogAsync(dialog, async () =>
+            {
+                Render();
+                Task shown = dialog.ShowDialog(owner);
+                await TrackAsync(LoadScopeAsync());
+                await shown;
+            }, StopOverview);
         }
         finally
         {
@@ -399,7 +421,6 @@ public partial class ArchivePage
             _readerView.Changed -= OnPreviewRulesChanged;
             _postFilter.Changed -= OnPostPreviewRulesChanged;
             // Closing a window does not await its async event handlers. Drain every consumer before disposing the source.
-            loading.Cancel();
             await Task.WhenAll(operations.ToArray());
         }
         if (galleryStart != null && galleryEntries != null && OpenFavoritesGallery != null && !_ended)
@@ -605,6 +626,10 @@ public partial class ArchivePage
             MeowChan.Desktop.Controls.DialogFrame.ErrorStrip(error)), modal: true);
         using CancellationTokenSource run = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         CancellationToken token = run.Token;
+        void CancelExport()
+        {
+            if (!token.IsCancellationRequested) run.Cancel();
+        }
         bool CanUpdateDialog() => dialog.IsVisible && !token.IsCancellationRequested;
         bool running = false;
         bool exportStarted = false;
@@ -613,22 +638,20 @@ public partial class ArchivePage
         {
             if (!running) return;
             args.Cancel = true;
-            run.Cancel();
+            CancelExport();
         };
         void RevokeExport()
         {
             if (AllowsSidecarExport is null || assets.All(AllowsSidecarExport)) return;
-            run.Cancel();
+            CancelExport();
             dialog.Content = null;
             if (!running) dialog.Close();
         }
-        FavoriteContentChanged += RevokeExport;
-        dialog.Closed += (_, _) => { FavoriteContentChanged -= RevokeExport; run.Cancel(); };
         // Escape stops a running copy first (a local cancel), then closes the dialog.
         MeowChan.Desktop.Controls.DialogEscape.Attach(dialog, tryCancelLocal: () =>
         {
             if (!running) return false;
-            run.Cancel();
+            CancelExport();
             return true;
         });
         openFolder.Click += async (_, _) =>
@@ -723,26 +746,26 @@ public partial class ArchivePage
                     if (sourceTags.IsChecked == true)
                     {
                         if (_sourceTagSuggestions.Read is { } read)
-                            source = await Task.Run(read, run.Token);
+                            source = await Task.Run(read, token);
                         if (source == null) { Fail(Texts.T("booru.media.details.unavailable")); return; }
                     }
                     IReadOnlyDictionary<FavoriteAssetKey, int>? ratings = null;
                     IReadOnlyDictionary<FavoriteAssetKey, string>? labels = null;
                     if ((withRatings || withLabels) && ReadSidecarExportRatings is { } readRatings)
-                        (ratings, labels) = await Task.Run(readRatings, run.Token);
+                        (ratings, labels) = await Task.Run(readRatings, token);
                     sidecar = new OriginalExportSidecarOptions(limit, own, source, xmp, withRatings ? ratings : null,
                         withLabels ? labels : null, AllowsSidecarExport);
                 }
                 exportStarted = true;
                 FavoriteExportResult result = await FavoriteOriginalExporter.ExportAsync(assets, destination.Text,
-                    ExportFilenameTemplate?.Invoke(), sidecar, run.Token, PublishFavoriteOriginal, FavoriteExportContentStagingDirectory);
+                    ExportFilenameTemplate?.Invoke(), sidecar, token, PublishFavoriteOriginal, FavoriteExportContentStagingDirectory);
                 List<string> summary = [Texts.T("viewer.export.result", result.Copied, result.AlreadyExists,
                     result.Missing + missingCount, result.Failed, result.Cancelled)];
                 foreach (FavoriteExportItem item in result.Items)
                     if (item.PreservedSidecarPath is { } path)
                         summary.Add(Texts.T("export.sidecar.preserved", path));
                 Notice(string.Join('\n', summary));
-                if (!run.IsCancellationRequested)
+                if (!token.IsCancellationRequested)
                 {
                     BackgroundNotification?.Invoke(new SystemNotificationRequest(
                         SystemNotificationKind.Export,
@@ -755,7 +778,7 @@ public partial class ArchivePage
                 cancel.Classes.Set("subtle", false);
                 cancel.Classes.Set("primary", true);
             }
-            catch (OperationCanceledException) when (run.IsCancellationRequested) { Notice(Texts.T("viewer.export.cancelled")); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { Notice(Texts.T("viewer.export.cancelled")); }
             catch (Exception ex) { Fail(ex.Message); }
             finally
             {
@@ -771,9 +794,14 @@ public partial class ArchivePage
                 openFolder.IsEnabled = !string.IsNullOrWhiteSpace(destination.Text);
             }
         };
-        cancel.Click += (_, _) => { if (running) run.Cancel(); else dialog.Close(); };
+        cancel.Click += (_, _) => { if (running) CancelExport(); else dialog.Close(); };
         dialog.Opened += (_, _) => (browse.IsEnabled ? browse : cancel).Focus();
-        await dialog.ShowDialog(owner);
+        FavoriteContentChanged += RevokeExport;
+        await RunFavoriteDialogAsync(dialog, () => dialog.ShowDialog(owner), () =>
+        {
+            FavoriteContentChanged -= RevokeExport;
+            CancelExport();
+        });
     }
 
     private static CheckBox OriginalExportOption(string id, string textKey)

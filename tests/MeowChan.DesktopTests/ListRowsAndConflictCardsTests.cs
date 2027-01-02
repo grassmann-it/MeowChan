@@ -22,6 +22,54 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class ListRowsAndConflictCardsTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FavoriteDialogCancelsOnceEvenWhenNativeCloseFollowsModalCompletion(bool closeFirst) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Window dialog = new() { Width = 480, Height = 320 };
+            int stops = 0, closed = 0;
+            dialog.Closed += (_, _) => closed++;
+            TaskCompletionSource modal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                using (CancellationTokenSource operations = new())
+                {
+                    Task lifetime = ArchivePage.RunFavoriteDialogAsync(dialog, () =>
+                    {
+                        dialog.Show();
+                        return modal.Task;
+                    }, () =>
+                    {
+                        stops++;
+                        operations.Cancel();
+                    });
+                    Assert.False(operations.IsCancellationRequested);
+                    if (closeFirst)
+                    {
+                        dialog.Close();
+                        Assert.True(operations.IsCancellationRequested);
+                        Assert.False(lifetime.IsCompleted);
+                    }
+                    modal.SetResult();
+                    await lifetime.WaitAsync(BooruComponentDispatcher.Cancellation);
+                    Assert.True(operations.IsCancellationRequested);
+                    Assert.Equal(1, stops);
+                }
+                // This was an ObjectDisposedException in the delayed AppKit callback.
+                if (!closeFirst) dialog.Close();
+                Assert.Equal(1, closed);
+                Assert.Equal(1, stops);
+            }
+            finally
+            {
+                modal.TrySetResult();
+                if (dialog.IsVisible) dialog.Close();
+            }
+        });
+
     [Fact]
     public void FavoritesGridKeepsIdentityInSelectionDetailsAndUsesTheRemainingFilterWidth() => BooruComponentDispatcher.Run(async () =>
     {

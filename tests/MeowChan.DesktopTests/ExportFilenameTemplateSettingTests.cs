@@ -4,6 +4,7 @@ using MeowChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace MeowChan.DesktopTests;
 
@@ -103,10 +104,16 @@ public sealed class ExportFilenameTemplateSettingTests : IDisposable
         Assert.Contains("[\"ExportFilenameTemplate\"]", Source("Desktop", "Views", "Settings", "SettingsSearchAliases.cs"));
         Assert.Contains("_archivePage.ExportFilenameTemplate = () => _config.ExportFilenameTemplate;", Source("Desktop", "Shell", "MainWindow.Navigation.cs"));
         var favorites = CSharpSource.Parse(Source("Desktop", "Views", "Archive", "ArchivePage.Favorites.cs"));
-        var arguments = Assert.Single(favorites.Calls("ExportAsync", "FavoriteOriginalExporter")).ArgumentList.Arguments;
+        var export = Assert.Single(favorites.Calls("ExportAsync", "FavoriteOriginalExporter"));
+        var arguments = export.ArgumentList.Arguments;
         int destination = ArgumentPosition("destination.Text");
         int template = ArgumentPosition("ExportFilenameTemplate?.Invoke()");
-        int cancellation = ArgumentPosition("run.Token");
+        int cancellation = ArgumentPosition("token");
+        var method = export.Ancestors().OfType<MethodDeclarationSyntax>().First();
+        var token = Assert.Single(method.DescendantNodes().OfType<VariableDeclaratorSyntax>(),
+            variable => variable.Identifier.ValueText == "token");
+        Assert.Equal("run.Token", token.Initializer?.Value.ToString());
+        Assert.True(token.Span.End < export.SpanStart);
         Assert.True(destination < template && template < cancellation);
 
         int ArgumentPosition(string expression)

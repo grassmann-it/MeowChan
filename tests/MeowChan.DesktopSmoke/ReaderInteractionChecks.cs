@@ -921,11 +921,27 @@ internal static class ReaderInteractionChecks
         GalleryEntry remaining = entry with { Key = entry.Key with { Thread = thread with { Thread = "1001" } } };
         await window.SessionHost.SetFavoriteAsync(entry, true);
         await window.SessionHost.SetFavoriteAsync(remaining, true);
+        await FlushAsync();
+        Require(window.SessionHost.GetFavorites().Count == 2 && window.SessionHost.IsFavorite(entry)
+            && window.SessionHost.IsFavorite(remaining) && entry.Key != remaining.Key,
+            "The two distinct favorites were not committed before opening their overview.");
         Task overview = page.OpenFavoritesOverviewAsync();
         await Program.WaitUntilAsync(() => window.OwnedWindows.Any(dialog => dialog.Name == "FavoritesOverviewDialog"));
         Window dialog = window.OwnedWindows.Single(dialog => dialog.Name == "FavoritesOverviewDialog");
         ListBox list = Named<ListBox>(dialog, "FavoritesList");
-        await Program.WaitUntilAsync(() => list.ItemCount == 2 && Named<Button>(dialog, "FavoritesExportOriginals").IsEnabled);
+        Button export = Named<Button>(dialog, "FavoritesExportOriginals");
+        await Program.WaitUntilAsync(() =>
+        {
+            if (overview.IsCompleted)
+            {
+                overview.GetAwaiter().GetResult();
+                throw new InvalidOperationException("The favorites overview closed before publishing its rows.");
+            }
+            if (dialog.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "FavoritesReload" && b.IsEffectivelyVisible))
+                throw new InvalidOperationException("Loading the favorites failed before export became available.");
+            return list.ItemCount == 2 && export.IsEnabled;
+        }, TimeSpan.FromSeconds(30), () =>
+            $"favorites rows={list.ItemCount}, export enabled={export.IsEnabled}, scope={Named<ComboBox>(dialog, "FavoritesScope").SelectedIndex}");
         list.SelectedIndex = 0;
         Require(Equals(Named<Button>(dialog, "FavoritesExportOriginals").Content, Texts.T("viewer.favorites.exportShown", 2)),
             "Selecting one favorite hid the actual two-item export scope.");
