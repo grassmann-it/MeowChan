@@ -89,7 +89,8 @@ internal sealed partial class GalleryViewer
     private PixelPoint? _lastPointerScreen;
     private bool _controlsHot, _postHot, _pointerInControls, _pointerInPost;
     private bool _pointerOnControlsIndicator, _pointerOnPostIndicator;
-    private bool _hoverContextOpen, _suppressPostHoverUntilExit;
+    private bool _hoverContextOpen;
+    private PixelPoint? _postHoverDismissedAt;
     private long _lastPostActivity = Stopwatch.GetTimestamp();
     private bool _swallowRevealTap;
     private long? _revealPointerId;
@@ -831,7 +832,10 @@ internal sealed partial class GalleryViewer
         long now = Stopwatch.GetTimestamp();
         if (_controlsHot || _pointerInControls || _pointerOnControlsIndicator || wasControls) _lastOverlayActivity = now;
         if (_postHot || _pointerInPost || _pointerOnPostIndicator || wasPost) _lastPostActivity = now;
-        if (!_postHot && !_pointerInPost && !_pointerOnPostIndicator) _suppressPostHoverUntilExit = false;
+        // Revealing the footer moves the post handle. A layout tick at the
+        // dismissal pixel is not a pointer exit, even if the handle moved away.
+        if (!_postHot && !_pointerInPost && !_pointerOnPostIndicator && _lastPointerScreen != _postHoverDismissedAt)
+            _postHoverDismissedAt = null;
         RefreshFilmstripHover();
     }
 
@@ -847,7 +851,7 @@ internal sealed partial class GalleryViewer
     {
         if (_controlsHot || _pointerInControls || _pointerOnControlsIndicator || _pointerInFilmstrip)
             _lastOverlayActivity = Stopwatch.GetTimestamp();
-        if (!HasCurrentGalleryPointer) _lastPointerScreen = null;
+        if (!HasCurrentGalleryPointer) _lastPointerScreen = _postHoverDismissedAt = null;
         _decisionRow?.Preview(null);
         _postDecision?.Preview(null);
         _lastCornerMotion = _lastFavoriteFlash = null;
@@ -910,7 +914,7 @@ internal sealed partial class GalleryViewer
         if (!GalleryEdgeHover.CanReveal(captured && !allowControlsContact,
             HasSelectedPostText || HasSelectedControlsText, KeyboardPanelFocus, _helpOpen)) return;
         if (controls && _overlayHidden && OverlayControlsEffective) RevealOverlayControls();
-        if (post && !captured && PostOverlayEffective && !_contextOpen && !_suppressPostHoverUntilExit && _entry != null)
+        if (post && !captured && PostOverlayEffective && !_contextOpen && _postHoverDismissedAt == null && _entry != null)
             OpenEdgePostContext();
         UpdateViewerInteractionTimer();
     }

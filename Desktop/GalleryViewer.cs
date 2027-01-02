@@ -1304,7 +1304,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         bool hadFocus = _contextPanel.IsKeyboardFocusWithin;
         _hoverContextOpen = hover && open;
-        if (!hover && !open && notify) _suppressPostHoverUntilExit = true;
+        if (!hover && !open && notify)
+            _postHoverDismissedAt = _postHot || _pointerInPost || _pointerOnPostIndicator ? _lastPointerScreen : null;
         if (_contextOpen == open)
         {
             if (open) OnFooterWorkChanged();

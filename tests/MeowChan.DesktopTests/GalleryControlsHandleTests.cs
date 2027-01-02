@@ -225,6 +225,43 @@ public sealed class GalleryControlsHandleTests
     });
 
     [Fact]
+    public void DismissingThePostAtTheEdgeKeepsTheShiftedHandleClickableUntilExit() => WithGallery((viewer, host, _) =>
+    {
+        viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: true, AutoHideControls: true, OverlayPostContext: true));
+        MoveInPicture(host);
+        HideAfterIdle(viewer);
+        Layout(host);
+        Button handle = Find<Button>(viewer, "GalleryPostEdgeIndicator");
+        Point idle = BoundsIn(handle, host).Center;
+        host.MouseMove(idle);
+        Layout(host);
+        Assert.True(viewer.CaptureState().ContextOpen);
+        Assert.True(viewer.TryDismissOverlay());
+        Layout(host);
+        Assert.True(handle.Focus(NavigationMethod.Tab));
+        Invoke(viewer, "OnViewerInteractionTick");
+        Layout(host);
+        Point current = BoundsIn(handle, host).Center;
+        Assert.NotEqual(idle, current);
+        host.MouseMove(current);
+        Layout(host);
+        Assert.False(viewer.CaptureState().ContextOpen);
+        Assert.True(Hits(host.InputHitTest(current) as Visual, handle));
+        int clicks = 0;
+        handle.AddHandler(Button.ClickEvent, (_, _) => clicks++, RoutingStrategies.Bubble, handledEventsToo: true);
+        host.MouseDown(current, MouseButton.Left);
+        host.MouseUp(current, MouseButton.Left);
+        Layout(host);
+        Assert.Equal(1, clicks);
+        Assert.True(viewer.CaptureState().ContextOpen);
+        Assert.True(viewer.TryDismissOverlay());
+        MoveInPicture(host);
+        host.MouseMove(BoundsIn(handle, host).Center);
+        Layout(host);
+        Assert.True(viewer.CaptureState().ContextOpen);
+    });
+
+    [Fact]
     public void GalleryMenusUseNativePopupsAboveTheVideoAndReturnToClientOverlaysForImages() => WithGallery((viewer, host, _) =>
     {
         int closeRequests = 0;
