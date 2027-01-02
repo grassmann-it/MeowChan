@@ -296,7 +296,10 @@ public sealed class TaggingPageShellTests
     {
         TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
         TagQueueItem queued = Assert.Single(page.Queue.Items);
-        await WaitAsync(window, () => page.PanelForTests is { IsEffectivelyVisible: true, CanUseMediaActions: true } panel
+        // Finishing the metadata read can replace the decision target and
+        // temporarily disable the stars even after the image is visible.
+        await WaitAsync(window, () => page.PanelForTests is { IsEffectivelyVisible: true, CanUseMediaActions: true,
+                IsReadingMetadata: false, MetadataTask.IsCompletedSuccessfully: true, IsShowingStalePicture: false } panel
             && panel.HeaderLine.Contains(queued.Name, StringComparison.Ordinal)
             && panel.FavoriteButton.IsEffectivelyEnabled
             && panel.StageBar?.VisibleControls().OfType<ToggleButton>()

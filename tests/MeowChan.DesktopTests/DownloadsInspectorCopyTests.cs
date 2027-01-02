@@ -280,14 +280,14 @@ public sealed class DownloadsInspectorCopyTests
             MainWindow window = fixture.Window;
             BooruReviewTestPlatform.Resize(window, 1920);
             window.SessionHost.Config.DownloadToastLevel = ToastLevel.IncludeSuccesses;
-            using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
             if (filter)
             {
                 window.FocusDownloadSearch();
                 fixture.Find<TextBox>("DownloadSearchInput").Text = "Thread 1";
                 // The thread slice can finish before boards and selection repair enable commands.
-                while (window.SessionRowsApplying || window.VisibleThreads.Count != 1)
-                    await Task.Delay(10, deadline.Token);
+                await BooruComponentDispatcher.WaitUntilAsync(
+                    () => !window.SessionRowsApplying && window.VisibleThreads.Count == 1,
+                    "the filtered download list to finish publishing");
             }
 
             TaskCompletionSource<string> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -311,8 +311,10 @@ public sealed class DownloadsInspectorCopyTests
             }
             try
             {
-                Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
-                ContextGestures.Click(button);
+                // The new result count changes the button width. Confirm one click
+                // on the rendered button before timing the clipboard operation.
+                await ContextGestures.ClickStageButtonAsync(window, button);
+                using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
                 Assert.Equal(expected, await started.Task.WaitAsync(deadline.Token));
                 AssertNoSuccess();
                 Assert.Empty(clipboard.Writes);

@@ -88,11 +88,27 @@ internal static class ContextGestures
             await AtRenderedCenterAsync(root, target, hover: true, point =>
             {
                 position = point;
-                route = TracePointer(root, () => ClickAt(root, point, MouseButton.Left, RawInputModifiers.None));
+                route = TracePointer(root, () =>
+                {
+                    root.MouseDown(point, MouseButton.Left);
+                    try
+                    {
+                        // Capture alone can send both events to a button that
+                        // has moved. Check the pressed frame at the same pixel.
+                        if (target.ClickMode == ClickMode.Release)
+                        {
+                            CommitRender(root);
+                            Assert.True(target.IsPressed, $"{DescribeVisual(target)} lost its press at {point}.");
+                            Assert.Contains(target, Assert.IsAssignableFrom<Visual>(root.InputHitTest(point))
+                                .GetSelfAndVisualAncestors());
+                        }
+                    }
+                    finally { root.MouseUp(point, MouseButton.Left); }
+                });
             });
+            Settle(root);
         }
         finally { target.RemoveHandler(Button.ClickEvent, Count); }
-        Settle(root);
         Assert.True(clicks == 1, $"{DescribeVisual(target)} at {position} received {clicks} clicks, {route}");
     }
 
