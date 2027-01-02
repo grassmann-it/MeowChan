@@ -80,16 +80,44 @@ public sealed class BooruListTagTooltipLimitTests
 
         Click(ButtonById(window, "SettingsNavigationButton"));
         Assert.True(window.SettingsPageVisible);
-        SettingsEditor settings = window.SettingsEditor;
+        // Navigation can present a loading frame before the editor is mounted.
+        ContentControl host = window.FindControl<ContentControl>("SettingsPageHost")!;
+        await BooruComponentDispatcher.WaitUntilAsync(() =>
+        {
+            ContextGestures.CommitRender(window);
+            return host.Content is SettingsEditor { IsEditable: true } editor
+                && ReferenceEquals(TopLevel.GetTopLevel(editor), window);
+        }, "the mounted Booru limits editor", TimeSpan.FromSeconds(15));
+        var settings = Assert.IsType<SettingsEditor>(host.Content);
         settings.SelectCategory("settings.worker-budgets");
         settings.FindControl<Expander>("SettingsLimitsGroup")!.IsExpanded = true;
+        ContextGestures.Settle(window);
         NumericUpDown limit = Assert.Single(settings.GetLogicalDescendants().OfType<NumericUpDown>(),
             input => AutomationProperties.GetAutomationId(input) == "BooruHiddenTagTooltipLimitInput");
         limit.Value = 1;
-        Click(ButtonById(settings, "SaveSettingsButton"));
-        await BooruTestSupport.WaitAsync(() => !settings.IsBusy, "the new tooltip limit to be saved");
+        Button save = ButtonById(settings, "SaveSettingsButton");
+        await BooruComponentDispatcher.WaitUntilAsync(() =>
+        {
+            ContextGestures.CommitRender(window);
+            return settings.CanCommit && save.IsEffectivelyVisible && save.IsEffectivelyEnabled
+                && ReferenceEquals(TopLevel.GetTopLevel(save), window);
+        }, "the edited tooltip limit to be ready to save");
+        // Saving the whole profile also publishes the changes to the open pages.
+        // An idle editor alone does not establish that the save was accepted.
+        TaskCompletionSource saved = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnSaved(object? sender, EventArgs args) => saved.TrySetResult();
+        settings.Saved += OnSaved;
+        try
+        {
+            ContextGestures.Click(save);
+            Assert.False(settings.HasError, settings.ErrorMessage);
+            await saved.Task.WaitAsync(TimeSpan.FromSeconds(15), BooruComponentDispatcher.Cancellation);
+        }
+        finally { settings.Saved -= OnSaved; }
+        Assert.False(settings.IsBusy);
         Assert.False(settings.HasError, settings.ErrorMessage);
         Assert.Equal(1, session.Config.BooruHiddenTagTooltipLimit);
+        Assert.Equal(1, Config.LoadConfig(profile.Path).BooruHiddenTagTooltipLimit);
 
         Click(ButtonById(window, "BooruNavigationButton"));
         Assert.Equal(MainWindow.WorkspacePage.Booru, window.SelectedPage);
