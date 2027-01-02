@@ -106,8 +106,14 @@ public sealed class TaggingPagePanelTests
         await fixture.ShowsAsync(1);
         await WaitForPreviewAsync(1, BooruPreviewTreatment.Show, "initial preview");
         string previewKey = Assert.IsType<string>(fixture.Panel.Load.ShownKey);
+        // The first preview may have replaced the queue containers since
+        // the last rendered frame. Publish their positions before the click.
+        ContextGestures.Settle(fixture.Window);
+        ContextGestures.CommitRender(fixture.Window);
         fixture.ClickEntry(1);
         TagQueueKey selected = fixture.Items[0].Key;
+        Assert.Equal(selected, Assert.IsType<TaggingQueueRow>(Assert.Single(fixture.List.Selection.SelectedItems)).Key);
+        Assert.Equal(previewKey, fixture.Panel.Load.ShownKey);
         fixture.Session.LocalMediaContent.SetPreviewPrivacy(true);
         await WaitForPreviewAsync(1, BooruPreviewTreatment.Blur, "live privacy change", previewKey);
         AssertProtectedThumbnail();

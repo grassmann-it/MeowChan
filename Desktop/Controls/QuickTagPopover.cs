@@ -177,8 +177,9 @@ internal sealed class QuickTagPopover
         double.IsNaN(hostWidth) || double.IsInfinity(hostWidth) || hostWidth <= 0 ? Width : Math.Min(Width, Math.Max(MinimumWidth, hostWidth - 2 * HostMargin));
     /// <summary>Height bound when the host size is unavailable.</summary>
     internal const double FallbackMaximumHeight = 520;
-    // Keep the rating and footer in place while the tag field and both empty states load.
-    private const double DecisionEditorHeight = 400;
+    // Both empty states plus padding need 400.2 DIP with macOS font metrics.
+    // Reserve the next spacing step before publishing the rating and tags.
+    private const double DecisionEditorHeight = 408;
     private static readonly TimeSpan GuardInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly Flyout _flyout = CreateFlyout(IsCompositionKey);
