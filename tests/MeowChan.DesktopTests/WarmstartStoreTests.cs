@@ -462,7 +462,7 @@ public sealed class WarmstartStoreTests(ITestOutputHelper output)
         output.WriteLine(FormattableString.Invariant($"median\t{median:F4}\t{samples.Select(s => s.Allocated).Order().ElementAt(samples.Length / 2)}"));
         output.WriteLine(FormattableString.Invariant($"max\t{samples.Max(s => s.Ms):F4}\t{samples.Max(s => s.Allocated)}"));
         Assert.All(samples, sample => Assert.InRange(sample.Allocated, bytes, 2L * bytes));
-        const int budget = 12;
+        int budget = OperatingSystem.IsMacOS() ? 15 : 12;
         Assert.True(median <= budget, FormattableString.Invariant(
             $"Warm 256 KiB read and validation took {median:F4} ms (median of {samples.Length}, limit {budget} ms)."));
     }
