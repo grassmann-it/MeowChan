@@ -254,7 +254,8 @@ public sealed class GalleryFilmstripInteractionTests
             Button back = main.ArchivePage.FindControl<Button>("ArchiveGalleryReturn")!;
             Assert.True(back.IsEffectivelyVisible);
             if (route == "Reader button") ContextGestures.Click(back);
-            else Press(main, Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+            else Press(main, Key.Left, PhysicalKey.ArrowLeft,
+                OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Alt);
         }
 
         Assert.Same(viewer, await WaitForGalleryAsync(main, "second.png"));

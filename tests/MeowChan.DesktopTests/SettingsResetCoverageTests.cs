@@ -647,6 +647,21 @@ public sealed class SettingsResetCoverageTests : IDisposable
         {
             Control twin = Twin(defaults, probe.Name);
             ContextMenuBuilder? initialMenu = editor.ComposeRowMenu(probe.Control);
+            if (probe.Name == "MinimizeToTrayInput" && !WindowChrome.ShowsOwnCaptionButtons(WindowChrome.Mode))
+            {
+                // Native window controls do not expose this row. Its saved value
+                // still participates in the Behavior section reset.
+                Assert.False(editor.FindControl<Border>("MinimizeToTrayRow")!.IsVisible);
+                Assert.False(editor.HasSetting(nameof(Config.MinimizeToTray)));
+                Assert.Null(initialMenu);
+                Assert.Equal(KeyOf(twin), KeyOf(probe.Control));
+                Assert.True(Perturb(probe.Control, twin));
+                Assert.NotEqual(KeyOf(twin), KeyOf(probe.Control));
+                editor.ResetDraft(SettingsEditor.SettingsResetScope.Behavior);
+                Assert.Equal(KeyOf(twin), KeyOf(probe.Control));
+                Assert.Null(editor.ComposeRowMenu(probe.Control));
+                continue;
+            }
             if (initialMenu == null)
             {
                 problems.Add(probe.Name + ": ComposeRowMenu returned null");
