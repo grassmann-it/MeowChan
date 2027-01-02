@@ -230,8 +230,8 @@ public partial class MainWindow
         if (visibilityChanged) ApplyHeaderMonitorVisibility();
     }
 
-    // Cocoa can reveal the system menu over our floating header. Keep the
-    // activation strip at the very top and reserve that band inside the frame.
+    // At the top edge Cocoa can reveal both the menu and the native caption.
+    // Keep the activation strip at the edge and move only the floating controls.
     private void UpdateMacFullscreenInset()
     {
         if (!OperatingSystem.IsMacOS()) return;
@@ -243,7 +243,7 @@ public partial class MainWindow
     }
 
     internal static double FullscreenMenuInset(PixelRect bounds, PixelRect work, double scaling) =>
-        Math.Max(0, work.Y - bounds.Y) / scaling;
+        work.Y > bounds.Y ? (work.Y - bounds.Y) / scaling + WindowChrome.TitleBarHeight : 0;
 
     private void RevealTitleBar()
     {

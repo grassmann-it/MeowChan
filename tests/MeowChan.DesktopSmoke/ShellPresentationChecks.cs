@@ -84,8 +84,12 @@ internal static class ShellPresentationChecks
                 {
                     var screen = window.Screens.ScreenFromWindow(window)
                         ?? throw new InvalidOperationException("The fullscreen window has no screen.");
-                    Require(target.PointToScreen(default).Y >= screen.WorkingArea.Y,
-                        $"The fullscreen {name} extends behind the macOS menu bar. {State()}");
+                    int menuPixels = Math.Max(0, screen.WorkingArea.Y - screen.Bounds.Y);
+                    double inset = menuPixels > 0 ? menuPixels / screen.Scaling + WorkspaceMetrics.TitleBarHeight : 0;
+                    Require(frame.Padding.Top == inset
+                        && window.FindControl<Panel>("WorkspaceTitleBarHost")!.Height == WorkspaceMetrics.TitleBarHeight + inset
+                        && target.PointToScreen(default).Y >= screen.Bounds.Y + Math.Round(inset * screen.Scaling),
+                        $"The fullscreen {name} must clear the macOS menu and caption ({inset} DIP). {State()}");
                 }
                 Point expected = window.PointToClient(target.PointToScreen(point));
                 double pixel = 1 / window.RenderScaling;

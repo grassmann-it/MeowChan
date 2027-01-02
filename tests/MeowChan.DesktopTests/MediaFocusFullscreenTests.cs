@@ -434,12 +434,13 @@ public sealed class MediaFocusFullscreenTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0, 25, 1, 25)]
-    [InlineData(0, 50, 2, 25)]
-    [InlineData(-2160, -2084, 2, 38)]
+    [InlineData(0, 25, 1, 65)]
+    [InlineData(0, 50, 2, 65)]
+    [InlineData(-2160, -2084, 2, 78)]
+    [InlineData(1080, 1116, 1.5, 64)]
     [InlineData(1080, 1080, 1, 0)]
     [InlineData(0, -1, 1, 0)]
-    public void FullscreenMenuInsetUsesOnlyTheScreensTopReservation(int top, int workTop, double scale, double expected)
+    public void FullscreenMenuInsetAddsOneCaptionInDipsOnlyBelowAReservedMenu(int top, int workTop, double scale, double expected)
     {
         PixelRect bounds = new(0, top, 1920, 1080);
         PixelRect work = new(0, workTop, 1920, 970);
