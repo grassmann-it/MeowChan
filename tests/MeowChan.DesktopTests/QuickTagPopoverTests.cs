@@ -516,6 +516,7 @@ public sealed class QuickTagPopoverTests : IDisposable
             ContextGestures.Settle(window);
             foreach (QuickTagInitialFocus focus in new[] { QuickTagInitialFocus.Rating, new RateAndTagRequest().InitialFocus })
             {
+                ContextGestures.CommitRender(window);
                 Assert.True(anchor.Focus(NavigationMethod.Tab));
                 using QuickTagSession session = fixture.Session();
                 QuickTagPopover popover = QuickTagPopover.Open(anchor, session, "photo", new QuickTagPopoverOptions
@@ -524,14 +525,19 @@ public sealed class QuickTagPopoverTests : IDisposable
                 });
                 try
                 {
+                    // CommitRender drains Input first. Arrange the new overlay before
+                    // the popover's one initial-focus callback gets that turn.
+                    window.UpdateLayout();
                     ContextGestures.CommitRender(window);
+                    PopupContentAssertions.Rendered(popover.Flyout.Popup, "Quick tag editor");
+                    ToggleButton star = popover.DecisionRow!.FocusStar;
+                    Assert.True(star.IsEffectivelyVisible && star.IsEffectivelyEnabled && star.Bounds is { Width: > 0, Height: > 0 });
                     await BooruTestSupport.WaitAsync(() => focus == QuickTagInitialFocus.Rating
                         ? popover.DecisionRow?.IsRatingFocused == true : popover.Surface?.Input.IsKeyboardFocusWithin == true,
                         $"initial {focus} focus in the rendered tag editor");
-                    PopupContentAssertions.Rendered(popover.Flyout.Popup, "Quick tag editor");
                     Assert.False(popover.DecisionRow!.FavoriteVisible);
                     Assert.False(popover.Surface!.FocusOnAttach);
-                    if (focus == QuickTagInitialFocus.Rating) Assert.True(popover.DecisionRow.FocusStar.IsFocused);
+                    if (focus == QuickTagInitialFocus.Rating) Assert.True(star.IsFocused);
                 }
                 finally { popover.Close(); }
             }
