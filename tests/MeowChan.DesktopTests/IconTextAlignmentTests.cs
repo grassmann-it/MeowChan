@@ -414,9 +414,11 @@ public sealed class IconTextAlignmentTests
                 Near(content.LabelGap, Bounds(content.Children[1], window).Left - slot.Right);
                 IconInkProbe.Ink iconInk = CaptureInk(window, content.Icon, slot.Inflate(0.25));
                 IconInkProbe.Ink capitalInk = CaptureInk(window, label, text);
-                Assert.True(Math.Abs(capitalInk.Bounds.Center.Y - iconInk.OpticalCenter.Y) <= 0.5,
+                // Give partially covered edge pixels the same weight on both sides.
+                Assert.True(Math.Abs(capitalInk.OpticalCenter.Y - iconInk.OpticalCenter.Y) <= 0.5,
                     $"{label.FontWeight} {label.FontSize} DIP, {content.Icon.GetType().Name} in {slot}: " +
-                    $"capital {capitalInk.Bounds}, icon {iconInk.Bounds}, optical center {iconInk.OpticalCenter}.");
+                    $"capital {capitalInk.Bounds} centered at {capitalInk.OpticalCenter}, " +
+                    $"icon {iconInk.Bounds} centered at {iconInk.OpticalCenter}.");
                 double heightRatio = iconInk.Bounds.Height / capitalInk.Bounds.Height;
                 // A half-pixel difference in ink height can put the 12 DIP Inter DemiBold sample below 1.25.
                 double minimumRatio = fontSize == 12 && label.FontWeight == FontWeight.DemiBold ? 1.20 : 1.25;

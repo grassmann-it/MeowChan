@@ -15,28 +15,42 @@ public sealed class HeaderGraphSaveTests
             DesktopSessionHost host = fixture.Window.SessionHost;
             ContextMenuHost menu = fixture.Window.HeaderIoMenuHost!;
             string original = host.Config.StatsHeaderGraph;
+            await BooruComponentDispatcher.WaitUntilAsync(() => host.PreferenceWriteCounts == (0, 0, 0), "initial writes");
             menu.Show();
             ContextMenu choices = Assert.IsType<ContextMenu>(menu.OpenMenu);
+            // Hold the writer until the UI has exercised both pending-state guards.
+            TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            using ManualResetEventSlim resume = new();
             host.BeforeFinalWriteIoForTests = unit =>
             {
-                if (unit == "view") throw new IOException("Simulated write failure");
+                if (unit != "view") return;
+                entered.TrySetResult();
+                if (!resume.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("Header write was not released.");
+                throw new IOException("Simulated write failure");
             };
             try
             {
                 Choose(choices, "Disk");
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
                 Choose(choices, "Network");
                 Assert.Equal("Disk", host.Config.StatsHeaderGraph);
                 menu.Show();
                 Assert.Null(menu.OpenMenu);
-                await BooruComponentDispatcher.WaitUntilAsync(() => host.Config.StatsHeaderGraph == original, "header rollback");
-                Assert.Equal(original, Config.LoadConfig(host.ProfileDirectory).StatsHeaderGraph);
             }
-            finally { host.BeforeFinalWriteIoForTests = null; }
+            finally
+            {
+                host.BeforeFinalWriteIoForTests = null;
+                resume.Set();
+            }
+            await BooruComponentDispatcher.WaitUntilAsync(() => host.Config.StatsHeaderGraph == original, "header rollback");
+            Assert.Equal((0, 0, 1), host.PreferenceWriteCounts);
+            Assert.Equal(original, Config.LoadConfig(host.ProfileDirectory).StatsHeaderGraph);
 
+            int writes = host.ViewPreferenceWrites;
             menu.Show();
             Choose(Assert.IsType<ContextMenu>(menu.OpenMenu), "Network");
             menu.Close();
-            await BooruComponentDispatcher.WaitUntilAsync(() => host.ViewPreferenceWrites > 0 && host.PreferenceWriteCounts == (0, 0, 0),
+            await BooruComponentDispatcher.WaitUntilAsync(() => host.ViewPreferenceWrites > writes && host.PreferenceWriteCounts == (0, 0, 0),
                 "successful retry");
             Assert.Equal("Network", Config.LoadConfig(host.ProfileDirectory).StatsHeaderGraph);
         });
