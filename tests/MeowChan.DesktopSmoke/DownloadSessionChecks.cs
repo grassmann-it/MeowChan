@@ -337,7 +337,15 @@ internal static class DownloadSessionChecks
         {
             Func<WindowCloseReason, bool> requestClose = window.PlatformImpl?.Closing
                 ?? throw new InvalidOperationException("The native window close callback was not available.");
+            bool macMain = OperatingSystem.IsMacOS() && Application.Current?.ApplicationLifetime is
+                IClassicDesktopStyleApplicationLifetime desktop && ReferenceEquals(desktop.MainWindow, window);
             requestClose(WindowCloseReason.WindowClosing);
+            if (macMain)
+            {
+                Require(!window.IsVisible && !closed.Task.IsCompleted && !window.SessionHost.IsProfileReleased,
+                    "Closing the primary Mac window must hide it without releasing the session.");
+                window.RequestMacQuit();
+            }
             await closed.Task.WaitAsync(Timeout);
             Require(!window.IsVisible, "A native Closed event left the download window visible.");
         }
