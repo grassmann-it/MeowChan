@@ -1610,23 +1610,37 @@ internal static class TaggingPageChecks
                 && media is { IsEffectivelyVisible: true, Snapshot.Complete: true, BuildTask.IsCompletedSuccessfully: true,
                     PresentTask.IsCompletedSuccessfully: true });
             media.ApplyLayout(media.PageLayout with { Panel = true }, save: false);
-            int index = Enumerable.Range(0, media.Tiles.Count).Single(position =>
-                media.Tiles[position].Entry.Thread == images[0].Thread && media.Tiles[position].Entry.AssetId == images[0].AssetId);
-            media.Grid.ScrollIntoView(index);
+            bool IsPicture(MediaLibraryEntry entry) => entry.Thread == images[0].Thread && entry.AssetId == images[0].AssetId;
+            int scrolled = -1;
             ListBoxItem? tile = null;
             Point point = default;
             await Program.WaitUntilAsync(() =>
             {
+                // Reactivation can replace the grid after the previous build has completed.
+                // Resolve the unique picture again in the published filter revision.
+                if (media is not { IsEffectivelyVisible: true, Snapshot.Complete: true, BuildTask.IsCompletedSuccessfully: true,
+                        PresentTask.IsCompletedSuccessfully: true, IsIndexBlockingActions: false }
+                    || media.PublishedFilterRevision != media.FilterRevision) return false;
+                int index = Enumerable.Range(0, media.Tiles.Count)
+                    .SingleOrDefault(position => IsPicture(media.Tiles[position].Entry), -1);
+                if (index < 0) return false;
+                if (index != scrolled || media.Grid.ContainerFromIndex(index) == null)
+                {
+                    media.Grid.ScrollIntoView(index);
+                    scrolled = index;
+                }
                 tile = media.Grid.ContainerFromIndex(index) as ListBoxItem;
-                if (tile is not { IsArrangeValid: true, DataContext: MediaLibraryTileRow row } || row.Entry.AssetId != images[0].AssetId)
+                if (tile is not { IsArrangeValid: true, DataContext: MediaLibraryTileRow row } || !IsPicture(row.Entry))
                     return false;
                 point = new Point(tile.Bounds.Width / 2, 55);
                 return tile.TranslatePoint(point, window) is Point client && window.InputHitTest(client) is Visual hit
                     && hit.GetSelfAndVisualAncestors().Contains(tile);
-            }, () => "The saved sidebar picture was not reachable in the Media grid.");
+            }, () => $"The saved sidebar picture {images[0].Name} was not reachable in the Media grid. " +
+                $"Tiles={media.Tiles.Count}, complete={media.Snapshot?.Complete}, blocked={media.IsIndexBlockingActions}, " +
+                $"filters={media.PublishedFilterRevision}/{media.FilterRevision}, index={scrolled}.");
             await input.ClickAsync(tile!, point);
             await Program.WaitUntilAsync(() => media.SelectedTiles.Count == 1
-                && media.SelectedTiles.Single().Entry.AssetId == images[0].AssetId && media.IsPanelShown
+                && IsPicture(media.SelectedTiles.Single().Entry) && media.IsPanelShown
                 && media.Panel is { IsEffectivelyVisible: true, CanUseMediaActions: true, Picture.Source: not null },
                 () => $"Expected {images[0].Name} on the Media stage. Selected {media.Grid.Selection.Count}, header {media.Panel?.HeaderLine}.");
             ReaderMediaSidebar mediaPanel = media.Panel!;
