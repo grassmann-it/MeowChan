@@ -4726,6 +4726,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         });
 
     [Fact]
+    // All language changes and three live resizes share one window. With 90 s
+    // for the test, cleanup expires at 105 s and the thread join at 115 s.
     public Task StageGoToPostAcross1920And1380And900PausesStageVideoWithoutLeakAndPreservesSelectionOnEscape() =>
         RunAsync(async (window, downloads, recent) =>
         {
@@ -4854,7 +4856,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             config.DownloadsDetailsDockSize = DetailsDockSize.Large;
             config.InspectorStartupTab = InspectorDetailTab.Media;
             config.Animations = MotionPolicy.On;
-        });
+        }, timeout: TimeSpan.FromSeconds(90));
 
     private static bool IsVisibleInPostViewport(InspectorRecentPostList recent, ListBoxItem row) =>
         recent.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(viewer => viewer.Name == "PART_ScrollViewer") is { } scroll
@@ -5039,7 +5041,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         bool videoOnNewestPost = false, Action<Config>? configure = null, bool mixedPost = false,
         bool openingHasMedia = false, bool twoThreads = false, bool extraQuoteCases = false, bool extraMedia = false,
         bool gifOnNewestPost = false, bool unreadableFavorites = false, int additionalImages = 0, bool bindTags = false,
-        bool mediaReplyToPost102 = false)
+        bool mediaReplyToPost102 = false, TimeSpan? timeout = null)
     {
         BooruComponentDispatcher.Run(async () =>
         {
@@ -5131,7 +5133,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             {
                 if (Directory.Exists(media)) Directory.Delete(media, true);
             }
-        });
+        }, timeout: timeout);
         return Task.CompletedTask;
     }
 
